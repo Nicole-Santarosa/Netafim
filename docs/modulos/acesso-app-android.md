@@ -40,7 +40,7 @@ Telas com quadro no Figma (arquivo "Netafim", seção Acesso): Login (quadro "HD
 | Detalhe do usuário | `acesso/usuarios/{id}` | Admins | Gestão, cartão do usuário | `GET usuarios/{id}`, `POST .../situacao`, `POST .../perfil`, `POST .../reenviar-convite`, `DELETE usuarios/{id}`, `POST usuarios/{id}/mfa/resetar`, `GET usuarios/{id}/dispositivos`, `POST dispositivos/{id}/revogar` |
 | Editar usuário | `acesso/usuarios/{id}/editar` | Admins | Detalhe, "Editar dados" | `PATCH usuarios/{id}` |
 | Permissões por perfil | `acesso/permissoes` | Netafim Admin | Início | `GET perfis`, `GET permissoes` |
-| Domínios de e-mail | `acesso/dominios` | Netafim Admin | Início | `GET/POST dominios`, `PATCH dominios/{id}` |
+| Domínios de e-mail | `acesso/dominios` | Netafim Admin | Início | `GET/POST dominios`, `PATCH dominios/{id}`, `GET distribuidores` (nomes e escolha) |
 | Editar permissões de um perfil | `acesso/permissoes/{id}` | Netafim Admin | Lista de perfis | `PUT perfis/{id}/permissoes` |
 
 O Início (`InicioTela`) pertence ao módulo `app`; ele mostra os atalhos conforme a permissão da pessoa.

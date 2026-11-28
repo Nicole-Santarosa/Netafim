@@ -6,7 +6,6 @@ import com.example.netafim.acesso.dominio.DadosNovoDominio
 import com.example.netafim.acesso.dominio.Dominio
 import com.example.netafim.acesso.dominio.ErroAcesso
 import com.example.netafim.acesso.dominio.Opcao
-import com.example.netafim.acesso.dominio.RepositorioCadastros
 import com.example.netafim.acesso.dominio.RepositorioDominios
 import com.example.netafim.acesso.dominio.Resultado
 import com.example.netafim.acesso.dominio.TiposOrganizacao
@@ -48,7 +47,6 @@ data class DominiosEstado(
  */
 class DominiosViewModel(
     private val repositorio: RepositorioDominios,
-    private val cadastros: RepositorioCadastros,
 ) : ViewModel() {
 
     private val _estado = MutableStateFlow(DominiosEstado())
@@ -62,16 +60,16 @@ class DominiosViewModel(
         _estado.update { it.copy(carregando = true, erro = null) }
         viewModelScope.launch {
             // Lista e nomes dos distribuidores vêm juntos: antes a lista aparecia primeiro e os domínios de
-            // distribuidor mostravam "distribuidor N" até `opcoes()` (perfis + distribuidores + clientes,
-            // todas as páginas) terminar. Os nomes são um complemento: se falharem, a lista aparece do mesmo jeito.
-            val (lista, opcoes) = coroutineScope {
+            // distribuidor mostravam "distribuidor N" até os nomes chegarem. Só os distribuidores são buscados
+            // (sem perfis nem clientes). Os nomes são um complemento: se falharem, a lista aparece do mesmo jeito.
+            val (lista, nomes) = coroutineScope {
                 val lista = async { repositorio.listar() }
-                val opcoes = async { cadastros.opcoes() }
-                lista.await() to opcoes.await()
+                val nomes = async { repositorio.distribuidoresAtivos() }
+                lista.await() to nomes.await()
             }
             _estado.update { atual ->
-                val comNomes = if (opcoes is Resultado.Sucesso) {
-                    atual.copy(distribuidores = opcoes.valor.distribuidores)
+                val comNomes = if (nomes is Resultado.Sucesso) {
+                    atual.copy(distribuidores = nomes.valor)
                 } else {
                     atual
                 }
