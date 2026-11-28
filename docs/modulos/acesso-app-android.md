@@ -74,8 +74,8 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 ### 2.3.1 MFA e aparelhos no detalhe do usuário
 
 - **Redefinir verificação em duas etapas** (só Netafim Admin): `POST usuarios/{id}/mfa/resetar`, com confirmação. Desativa o MFA da pessoa e encerra as sessões dela, para quem perdeu o aparelho e os códigos de recuperação. Sem MFA ativo a API responde 409 `mfa_inativo`.
-- **Ver aparelhos**: quem gerencia a pessoa vê a lista (modelo, versão do app, último acesso, se foi revogado). **Revogar o acesso** de um aparelho é só do Netafim Admin (`POST dispositivos/{id}/revogar`), com confirmação.
-- As ações seguem o servidor: as rotas ficam em `UsuarioViewSet`, que exige uma das permissões de gestão (editar, criar ou aprovar cadastro); revogar aparelho e redefinir MFA são só do Netafim Admin.
+- **Ver aparelhos** (só Netafim Admin, como a API: `GET usuarios/{id}/dispositivos`): a lista mostra modelo, versão do app, último acesso e se foi revogado. **Revogar o acesso** de um aparelho é só do Netafim Admin (`POST dispositivos/{id}/revogar`), com confirmação.
+- As ações seguem o servidor: as rotas ficam em `UsuarioViewSet`, que exige uma das permissões de gestão (editar, criar ou aprovar cadastro); ver e revogar aparelhos e redefinir MFA são só do Netafim Admin.
 
 ### 2.3.2 Domínios de e-mail (Netafim Admin)
 
