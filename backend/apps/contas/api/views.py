@@ -5,7 +5,11 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -13,7 +17,7 @@ from rest_framework.response import Response
 
 from ..constantes import Permissao as P
 from ..constantes import TipoOrganizacao
-from ..escopo import RequerPermissao, SomenteNetafimAdmin, pode_gerenciar, usuarios_visiveis
+from ..escopo import RequerPermissao, SomenteNetafimAdmin, usuarios_visiveis
 from ..excecoes import ErroNegocio, SemPermissao
 from ..models import (
     Cliente,
@@ -151,9 +155,11 @@ class UsuarioViewSet(
     @extend_schema(responses=s.DispositivoSerializer(many=True))
     @action(detail=True, methods=["get"], pagination_class=None)
     def dispositivos(self, request, id_usuario=None):
-        alvo = self.get_object()
-        if not (request.user.eh_netafim_admin or pode_gerenciar(request.user, alvo)):
+        """Aparelhos do usuário. Gestão de aparelhos é só do Netafim Admin."""
+        # antes do get_object: quem não é Netafim Admin não descobre se o usuário existe
+        if not request.user.eh_netafim_admin:
             raise SemPermissao()
+        alvo = self.get_object()
         return Response(s.DispositivoSerializer(alvo.dispositivos.all(), many=True).data)
 
 
