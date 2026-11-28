@@ -204,8 +204,8 @@ private fun Formulario(
                 modifier = Modifier
                     .widthIn(max = larguraConteudo())
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(start = esc(20), end = esc(20), bottom = esc(24)),
                 verticalArrangement = Arrangement.spacedBy(esc(12)),
             ) {

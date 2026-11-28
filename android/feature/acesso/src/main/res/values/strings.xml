@@ -5,9 +5,9 @@
 
     <!-- Login -->
     <string name="acesso_login_titulo">Acessar sua conta</string>
-    <string name="acesso_login_subtitulo">Entre com seu e-mail corporativo Netafim</string>
-    <string name="acesso_email_corporativo">E-mail corporativo</string>
-    <string name="acesso_email_dica">seunome@netafim.com</string>
+    <string name="acesso_login_subtitulo">Entre com seu e-mail e senha</string>
+    <string name="acesso_email_corporativo">E-mail</string>
+    <string name="acesso_email_dica">seunome@email.com</string>
     <string name="acesso_senha_dica">••••••••</string>
     <string name="acesso_ou">ou</string>
     <string name="acesso_email">E-mail</string>
@@ -48,8 +48,6 @@
     <string name="acesso_cadastro_titulo">Cadastro</string>
     <string name="acesso_nome">Nome completo</string>
     <string name="acesso_telefone">Telefone / WhatsApp</string>
-    <string name="acesso_propriedade">Nome da propriedade</string>
-    <string name="acesso_distribuidor">Distribuidor / revenda que atende você</string>
     <string name="acesso_confirmar_senha">Confirmar senha</string>
     <string name="acesso_trocar_senha_titulo">Trocar senha</string>
     <string name="acesso_trocar_senha_explicacao">Informe a senha atual e escolha uma nova. Depois de trocar, você entra de novo com a nova senha.</string>

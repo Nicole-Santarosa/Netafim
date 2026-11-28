@@ -129,8 +129,8 @@ fun LoginTela(
                     Modifier
                         .widthIn(max = larguraConteudo())
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
                         .padding(start = esc(24), end = esc(24), top = esc(36), bottom = esc(32)),
                 ) {
                     FormularioLogin(estado, aoMudarEmail, aoMudarSenha, aoAlternarSenha, aoEntrar, aoSolicitarAcesso, aoEsquecerSenha)

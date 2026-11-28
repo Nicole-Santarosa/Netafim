@@ -21,6 +21,7 @@ import com.example.netafim.acesso.dominio.ValidacaoDominio
 import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.ui.dominios.AvisoDominio
 import com.example.netafim.acesso.ui.dominios.DominiosViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -124,6 +125,25 @@ class DominiosViewModelTest {
         assertFalse(e.carregando)
         assertEquals(listOf("agroirriga.com.br", "netafim.com.br"), e.dominios.map { it.dominio })
         assertEquals(listOf("Agro Irriga Ltda", "Campo Verde"), e.distribuidores.map { it.nome })
+    }
+
+    @Test
+    fun `a lista so aparece junto com os nomes dos distribuidores`() {
+        val portao = CompletableDeferred<Unit>()
+        val lentos = object : RepositorioCadastros by cadastros {
+            override suspend fun opcoes(): Resultado<OpcoesAprovacao> {
+                portao.await()
+                return cadastros.opcoes()
+            }
+        }
+        val vm = DominiosViewModel(repo, lentos)
+        assertTrue(vm.estado.value.carregando)
+        assertTrue(vm.estado.value.dominios.isEmpty())
+        portao.complete(Unit)
+        val e = vm.estado.value
+        assertFalse(e.carregando)
+        assertEquals(listOf("agroirriga.com.br", "netafim.com.br"), e.dominios.map { it.dominio })
+        assertEquals("Agro Irriga Ltda", e.distribuidores.first { it.id == 3 }.nome)
     }
 
     @Test
