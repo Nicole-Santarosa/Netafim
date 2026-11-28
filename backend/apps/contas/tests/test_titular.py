@@ -422,3 +422,70 @@ def test_sem_a_migracao_010_a_exportacao_continua_funcionando(
     assert r.status_code == 200
     assert r.data["conta"]["email"] == cliente_usuario.email
     assert r.data["solicitacoes_lgpd"] == []
+
+
+# --------------------------------------------------------------------------- revisão #10 e #11
+
+
+def test_admin_exporta_titular_ja_anonimizado(como, netafim_admin, cliente_usuario):
+    acesso = pedir(como, cliente_usuario, "acesso").data["id_solicitacao"]
+    apagar = pedir(como, cliente_usuario, "anonimizacao").data["id_solicitacao"]
+    admin = como(netafim_admin)
+    assert admin.post(f"/api/v1/solicitacoes-lgpd/{apagar}/atender").status_code == 200
+    r = admin.get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados")
+    assert r.status_code == 200
+    assert r.data["conta"]["email"].endswith("@anonimizado.invalid")
+
+
+def test_admin_exporta_titular_inativo(como, banco_sql, netafim_admin, cliente_usuario):
+    acesso = pedir(como, cliente_usuario, "acesso").data["id_solicitacao"]
+    banco_sql.executar(
+        "update usuario set situacao = 'inativo' where id_usuario = %s", cliente_usuario.pk
+    )
+    r = como(netafim_admin).get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados")
+    assert r.status_code == 200
+    assert r.data["conta"]["email"] == cliente_usuario.email
+
+
+def test_pedido_sem_usuario_nao_tem_exportacao(como, banco_sql, netafim_admin, cliente_usuario):
+    acesso = pedir(como, cliente_usuario, "acesso").data["id_solicitacao"]
+    banco_sql.executar(
+        "update solicitacao_titular set id_usuario = null, nome_titular = 'Sem Conta', "
+        "email_contato = 'sem.conta@exemplo.com' where id_solicitacao = %s",
+        acesso,
+    )
+    r = como(netafim_admin).get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados")
+    assert r.status_code == 400
+    assert r.data["codigo"] == "titular_sem_conta"
+
+
+def _exportacoes(banco_sql):
+    return banco_sql.um("select count(*) from log_auditoria where acao = 'exportacao_dados'")
+
+
+def test_cada_exportacao_do_admin_gera_um_registro_inclusive_apos_atendido(
+    como, banco_sql, netafim_admin, cliente_usuario
+):
+    acesso = pedir(como, cliente_usuario, "acesso").data["id_solicitacao"]
+    admin = como(netafim_admin)
+    assert admin.get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados").status_code == 200
+    assert _exportacoes(banco_sql) == 1
+    assert admin.post(f"/api/v1/solicitacoes-lgpd/{acesso}/atender").status_code == 200
+    assert admin.get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados").status_code == 200
+    assert _exportacoes(banco_sql) == 2
+
+
+def test_se_a_auditoria_falha_a_exportacao_nao_e_entregue(
+    como, banco_sql, netafim_admin, cliente_usuario
+):
+    acesso = pedir(como, cliente_usuario, "acesso").data["id_solicitacao"]
+    banco_sql.executar(
+        "alter table log_auditoria add constraint tmp_sem_exportacao "
+        "check (acao <> 'exportacao_dados') not valid"
+    )
+    admin = como(netafim_admin)
+    admin.raise_request_exception = False
+    r = admin.get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados")
+    assert r.status_code == 500
+    assert b"dispositivos" not in r.content
+    assert _exportacoes(banco_sql) == 0
