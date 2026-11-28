@@ -22,6 +22,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from django.contrib.auth.hashers import make_password
+from django.core.cache import cache, caches
 from django.db import connections
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -72,6 +73,16 @@ def _modelo():
     yield nome
     with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
         adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))
+
+
+@pytest.fixture(autouse=True)
+def _cache_limpo():
+    """O limite de tentativas usa um cache em arquivo, que sobrevive entre testes e execuções."""
+    cache.clear()
+    caches["seguranca"].clear()
+    yield
+    cache.clear()
+    caches["seguranca"].clear()
 
 
 @pytest.fixture(autouse=True)

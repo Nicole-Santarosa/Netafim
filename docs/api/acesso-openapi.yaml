@@ -1038,9 +1038,7 @@ paths:
   /api/v1/usuarios/{id_usuario}/dispositivos:
     get:
       operationId: v1_usuarios_dispositivos_list
-      description: |-
-        Lista e gerencia usuários no escopo do ator: o Netafim Admin vê todos; admins de
-        distribuidor e de cliente veem só a própria organização.
+      description: Aparelhos do usuário. Gestão de aparelhos é só do Netafim Admin.
       parameters:
       - in: path
         name: id_usuario
