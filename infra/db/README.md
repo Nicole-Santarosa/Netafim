@@ -33,17 +33,6 @@ backend/db/testes/
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
 
-## Migração 016: aplicada antes do acordo do grupo
-
-A `016_auditoria_dominio_email_corporativo.sql` foi aplicada no Supabase em 21/11/2026, por decisão da Pessoa 1, **antes** de o número e o "de acordo" do grupo estarem registrados, fora do que dizem as regras 2 e 5. A confirmação veio depois, em novembro, e está registrada no PR #33.
-
-Para desfazer (os eventos já gravados em `log_auditoria` permanecem, porque a trilha é imutável):
-
-```sql
-drop trigger if exists trg_dominio_depois on dominio_email_corporativo;
-drop function if exists fn_dominio_depois();
-```
-
 ## Registro das migrações aplicadas
 
 A migração `006_registro_de_migracoes.sql` (em PR próprio, junto das propostas 002 e 003) cria a tabela `migracao_aplicada` e a função
@@ -61,6 +50,17 @@ A função recusa o mesmo arquivo duas vezes (execução duplicada) e recusa o m
 diferente (arquivo alterado depois de aplicado). Dados registrados: arquivo, checksum, data e quem aplicou.
 Os scripts que **já estão** aplicados no Supabase (a base) precisam ser registrados à mão uma vez, por quem
 tem acesso ao banco e sabe o estado real.
+
+## Migração 016: aplicada antes do acordo do grupo
+
+A `016_auditoria_dominio_email_corporativo.sql` foi aplicada no Supabase em 21/11/2026, por decisão da Pessoa 1, **antes** de o número e o "de acordo" do grupo estarem registrados, fora do que dizem as regras 2 e 5. A confirmação veio depois, em novembro, e está registrada no PR #33.
+
+Para desfazer (os eventos já gravados em `log_auditoria` permanecem, porque a trilha é imutável):
+
+```sql
+drop trigger if exists trg_dominio_depois on dominio_email_corporativo;
+drop function if exists fn_dominio_depois();
+```
 
 ## Banco de teste
 
