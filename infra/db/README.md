@@ -37,6 +37,15 @@ proposta anterior, que agendava o encerramento automático e nunca foi aplicada.
 passagem manual para `encerrado_sem_avaliacao`. A verificação diária da seção 9.3 da Documentação Técnica
 ainda depende de o grupo definir o que ela faz.
 
+## 022: quem responde a pesquisa é conferido pelo banco
+
+`022_resposta_pesquisa_validada.sql` depende da 012. `fn_registrar_resposta_pesquisa` passa a aceitar só
+usuário logado que seja o solicitante, com `responder_atendimento`, em atendimento resolvido, não excluído
+e dentro do prazo; e `app_django` deixa de escrever direto em `pesquisa_satisfacao`. A resposta por link,
+sem login, fica para uma migração própria. Pendências: a coluna `atendimento.data_conclusao`, de onde o
+prazo é contado, ainda pode ser alterada por `app_django`; e a versão final da 014 precisa continuar
+criando a pesquisa em função `SECURITY DEFINER`.
+
 ## Ordem de 008 e 013
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
