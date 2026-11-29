@@ -1,15 +1,31 @@
 package com.example.netafim.feature.relatorio.domain
 
+import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
 import com.example.netafim.feature.relatorio.model.CatalogoMotivoCampoRelatorio
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
+import java.io.File
 
 object ValidadorRelatorio {
 
+    fun arquivoValidoPadrao(caminho: String?): Boolean {
+        if (caminho.isNullOrBlank()) return false
+        val file = File(caminho)
+        return file.exists() && file.isFile && file.length() > 0L
+    }
+
+    fun assinaturaValida(
+        registro: AssinaturaRegistro,
+        arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
+    ): Boolean {
+        return registro.confirmada && arquivoValido(registro.caminhoImagemLocal)
+    }
+
     fun validarEtapa(
         etapa: EtapaRelatorio,
-        rascunho: RelatorioRascunho
+        rascunho: RelatorioRascunho,
+        arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
     ): String? {
         val config = CatalogoMotivoCampoRelatorio.configuracaoPara(rascunho.motivo)
         return when (etapa) {
@@ -22,10 +38,13 @@ object ValidadorRelatorio {
                 }
                 if (config.evidenciaConstatacaoObrigatoria) {
                     val temEvidenciaValida = rascunho.evidencias.any {
-                        it.etapa == EtapaEvidencia.CONSTATACAO && it.disponivel && it.caminhoLocal.isNotBlank()
+                        it.etapa == EtapaEvidencia.CONSTATACAO &&
+                                it.disponivel &&
+                                it.tamanhoBytes > 0L &&
+                                arquivoValido(it.caminhoLocal)
                     }
                     if (!temEvidenciaValida) {
-                        return "Adicione ao menos uma foto ou vídeo de constatação."
+                        return "Adicione ao menos uma evidência válida de constatação."
                     }
                 }
                 if (config.tipoTreinamentoObrigatorio && rascunho.tipoTreinamento.isBlank()) {
@@ -49,10 +68,13 @@ object ValidadorRelatorio {
                 }
                 if (config.evidenciaAtividadeObrigatoria) {
                     val temEvidenciaAtividade = rascunho.evidencias.any {
-                        it.etapa == EtapaEvidencia.ATIVIDADE && it.disponivel && it.caminhoLocal.isNotBlank()
+                        it.etapa == EtapaEvidencia.ATIVIDADE &&
+                                it.disponivel &&
+                                it.tamanhoBytes > 0L &&
+                                arquivoValido(it.caminhoLocal)
                     }
                     if (!temEvidenciaAtividade) {
-                        return "Adicione ao menos uma foto ou vídeo das atividades."
+                        return "Adicione ao menos uma evidência válida das atividades."
                     }
                 }
                 null
@@ -68,43 +90,44 @@ object ValidadorRelatorio {
                 if (config.evidenciaGeralObrigatoria) {
                     val temEvidenciaGeral = rascunho.evidencias.any {
                         (it.etapa == EtapaEvidencia.GERAL || it.etapa == EtapaEvidencia.ANEXO_EXTRA) &&
-                                it.disponivel && it.caminhoLocal.isNotBlank()
+                                it.disponivel &&
+                                it.tamanhoBytes > 0L &&
+                                arquivoValido(it.caminhoLocal)
                     }
                     if (!temEvidenciaGeral) {
-                        return "Adicione ao menos uma evidência para ${rascunho.motivo.titulo}."
+                        return "Adicione ao menos uma evidência válida para ${rascunho.motivo.titulo}."
                     }
                 }
                 null
             }
 
-            EtapaRelatorio.ASSINATURA -> validarFinalizacao(rascunho)
+            EtapaRelatorio.ASSINATURA -> validarFinalizacao(rascunho, arquivoValido)
         }
     }
 
-    fun validarFinalizacao(rascunho: RelatorioRascunho): String? {
+    fun validarFinalizacao(
+        rascunho: RelatorioRascunho,
+        arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
+    ): String? {
         for (etapa in listOf(
             EtapaRelatorio.CONSTATACOES,
             EtapaRelatorio.ATIVIDADES,
             EtapaRelatorio.PLANO_ACAO
         )) {
-            val erroEtapa = validarEtapa(etapa, rascunho)
+            val erroEtapa = validarEtapa(etapa, rascunho, arquivoValido)
             if (erroEtapa != null) return erroEtapa
         }
 
         val config = CatalogoMotivoCampoRelatorio.configuracaoPara(rascunho.motivo)
         if (config.assinaturaEspecialistaObrigatoria) {
-            val especialistaOk = rascunho.assinaturaEspecialista.confirmada &&
-                    !rascunho.assinaturaEspecialista.caminhoImagemLocal.isNullOrBlank()
-            if (!especialistaOk) {
-                return "A assinatura do especialista é obrigatória para finalizar o relatório."
+            if (!assinaturaValida(rascunho.assinaturaEspecialista, arquivoValido)) {
+                return "A assinatura do especialista com arquivo válido é obrigatória para finalizar o relatório."
             }
         }
 
         if (config.assinaturaClienteObrigatoria) {
-            val clienteOk = rascunho.assinaturaCliente.confirmada &&
-                    !rascunho.assinaturaCliente.caminhoImagemLocal.isNullOrBlank()
-            if (!clienteOk) {
-                return "A assinatura do cliente é obrigatória para este motivo."
+            if (!assinaturaValida(rascunho.assinaturaCliente, arquivoValido)) {
+                return "A assinatura do cliente com arquivo válido é obrigatória para este motivo."
             }
         }
 

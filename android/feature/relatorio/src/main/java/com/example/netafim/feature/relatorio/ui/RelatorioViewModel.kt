@@ -18,7 +18,8 @@ import kotlinx.coroutines.launch
 
 class RelatorioViewModel(
     private val repositorio: RelatorioRepositorio,
-    private val escopoAssincrono: CoroutineScope? = null
+    private val escopoAssincrono: CoroutineScope? = null,
+    private val verificadorArquivo: (String?) -> Boolean = ValidadorRelatorio::arquivoValidoPadrao
 ) : ViewModel() {
 
     private fun scope(): CoroutineScope = escopoAssincrono ?: viewModelScope
@@ -56,9 +57,23 @@ class RelatorioViewModel(
             repositorio.recuperarRelatorio(idAtendimento)
                 .onSuccess { recuperado ->
                     if (recuperado != null) {
+                        val espValida = verificadorArquivo(recuperado.assinaturaEspecialista.caminhoImagemLocal)
+                        val cliValida = verificadorArquivo(recuperado.assinaturaCliente.caminhoImagemLocal)
+                        val rascunhoSaneado = recuperado.copy(
+                            assinaturaEspecialista = recuperado.assinaturaEspecialista.copy(
+                                confirmada = recuperado.assinaturaEspecialista.confirmada && espValida
+                            ),
+                            assinaturaCliente = recuperado.assinaturaCliente.copy(
+                                confirmada = recuperado.assinaturaCliente.confirmada && cliValida
+                            ),
+                            evidencias = recuperado.evidencias.map { ev ->
+                                val ok = ev.disponivel && ev.tamanhoBytes > 0L && verificadorArquivo(ev.caminhoLocal)
+                                ev.copy(disponivel = ok)
+                            }
+                        )
                         _uiState.update {
                             it.copy(
-                                rascunho = recuperado,
+                                rascunho = rascunhoSaneado,
                                 mensagemErro = null,
                                 salvoComSucesso = false
                             )
@@ -67,7 +82,10 @@ class RelatorioViewModel(
                 }
                 .onFailure { erro ->
                     _uiState.update {
-                        it.copy(mensagemErro = erro.message ?: "Não foi possível recuperar o relatório.")
+                        it.copy(
+                            mensagemErro = erro.message ?: "Não foi possível recuperar o relatório.",
+                            salvoComSucesso = false
+                        )
                     }
                 }
         }
@@ -84,43 +102,45 @@ class RelatorioViewModel(
     }
 
     fun atualizarTipoAtendimento(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoAtendimento = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoAtendimento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarTipoTreinamento(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoTreinamento = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoTreinamento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarLocalTreinamento(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(localTreinamento = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(localTreinamento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarQtdPessoasTreinadas(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(qtdPessoasTreinadas = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(qtdPessoasTreinadas = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarDescricaoConstatacoes(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(descricaoConstatacoes = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(descricaoConstatacoes = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarAtividadesExecutadas(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(atividadesExecutadas = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(atividadesExecutadas = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarPlanoAcao(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(planoAcao = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(planoAcao = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun atualizarConclusaoVisita(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(conclusaoVisita = valor), mensagemErro = null) }
+        _uiState.update { it.copy(rascunho = it.rascunho.copy(conclusaoVisita = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
     fun adicionarEvidencia(item: EvidenciaItem) {
+        val valida = item.disponivel && item.tamanhoBytes > 0L && verificadorArquivo(item.caminhoLocal)
+        val itemNormalizado = item.copy(disponivel = valida)
         _uiState.update { atual ->
-            val novaLista = atual.rascunho.evidencias.filterNot { it.id == item.id } + item
+            val novaLista = atual.rascunho.evidencias.filterNot { it.id == itemNormalizado.id } + itemNormalizado
             atual.copy(
                 rascunho = atual.rascunho.copy(evidencias = novaLista),
-                mensagemErro = null,
+                mensagemErro = if (!valida) "Evidência sem arquivo válido ou indisponível." else null,
                 salvoComSucesso = false
             )
         }
@@ -144,23 +164,25 @@ class RelatorioViewModel(
             }
             atual.copy(
                 rascunho = atual.rascunho.copy(evidencias = novaLista),
-                mensagemErro = motivoErro
+                mensagemErro = motivoErro,
+                salvoComSucesso = false
             )
         }
     }
 
-    fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String, nomeAssinante: String = "") {
+    fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String?, nomeAssinante: String = "") {
+        val arquivoOk = verificadorArquivo(caminhoImagemLocal)
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
                     assinaturaEspecialista = AssinaturaRegistro(
                         tipoAssinante = "especialista",
-                        caminhoImagemLocal = caminhoImagemLocal,
+                        caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
                         nomeAssinante = nomeAssinante,
-                        confirmada = caminhoImagemLocal.isNotBlank()
+                        confirmada = arquivoOk
                     )
                 ),
-                mensagemErro = null,
+                mensagemErro = if (!arquivoOk) "Arquivo da assinatura do especialista não encontrado ou inválido." else null,
                 salvoComSucesso = false
             )
         }
@@ -183,18 +205,19 @@ class RelatorioViewModel(
         }
     }
 
-    fun confirmarAssinaturaCliente(caminhoImagemLocal: String, nomeAssinante: String = "") {
+    fun confirmarAssinaturaCliente(caminhoImagemLocal: String?, nomeAssinante: String = "") {
+        val arquivoOk = verificadorArquivo(caminhoImagemLocal)
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
                     assinaturaCliente = AssinaturaRegistro(
                         tipoAssinante = "cliente",
-                        caminhoImagemLocal = caminhoImagemLocal,
+                        caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
                         nomeAssinante = nomeAssinante,
-                        confirmada = caminhoImagemLocal.isNotBlank()
+                        confirmada = arquivoOk
                     )
                 ),
-                mensagemErro = null,
+                mensagemErro = if (!arquivoOk) "Arquivo da assinatura do cliente não encontrado ou inválido." else null,
                 salvoComSucesso = false
             )
         }
@@ -230,7 +253,7 @@ class RelatorioViewModel(
 
     fun avancarEtapa(): Boolean {
         val atual = _uiState.value
-        val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho)
+        val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho, verificadorArquivo)
         if (erro != null) {
             _uiState.update { it.copy(mensagemErro = erro, salvoComSucesso = false) }
             return false
@@ -246,7 +269,7 @@ class RelatorioViewModel(
         val snapshot = _uiState.value
         if (snapshot.salvando) return
 
-        val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho)
+        val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho, verificadorArquivo)
         if (erroValidacao != null) {
             _uiState.update {
                 it.copy(

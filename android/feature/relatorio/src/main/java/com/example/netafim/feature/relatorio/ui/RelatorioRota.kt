@@ -14,13 +14,64 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
+import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.PlanoAcaoEtapa
+
+@Composable
+fun RelatorioRota(
+    viewModel: RelatorioViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val armazenamento = remember(context) { EvidenciaArmazenamentoLocal(context) }
+    val evidenciasControlador = rememberRelatorioEvidenciasControlador(viewModel = viewModel)
+    val abrirSeletorPdf = rememberPdfAnexoLauncher(viewModel = viewModel)
+
+    RelatorioRota(
+        viewModel = viewModel,
+        onCapturarFotoConstatacao = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.CONSTATACAO)
+        },
+        onCapturarVideoConstatacao = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.CONSTATACAO)
+        },
+        onCapturarFotoAtividade = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.ATIVIDADE)
+        },
+        onCapturarVideoAtividade = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.ATIVIDADE)
+        },
+        onSelecionarPdfAnexo = abrirSeletorPdf,
+        onExportarAssinaturaEspecialista = { tracos, largura, altura ->
+            armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "especialista")
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaEspecialista(caminho) }
+                .onFailure { erro ->
+                    viewModel.registrarFalhaEvidenciaOuAssinatura(
+                        erro.message ?: "Falha ao exportar assinatura do especialista."
+                    )
+                }
+        },
+        onExportarAssinaturaCliente = { tracos, largura, altura ->
+            armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "cliente")
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaCliente(caminho) }
+                .onFailure { erro ->
+                    viewModel.registrarFalhaEvidenciaOuAssinatura(
+                        erro.message ?: "Falha ao exportar assinatura do cliente."
+                    )
+                }
+        },
+        modifier = modifier
+    )
+}
 
 @Composable
 fun RelatorioRota(
@@ -57,7 +108,7 @@ fun RelatorioRota(
 
             if (state.salvoComSucesso) {
                 Text(
-                    text = "Relatório gravado com sucesso.",
+                    text = "Fluxo validado e enviado ao repositório.",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodyMedium
                 )
