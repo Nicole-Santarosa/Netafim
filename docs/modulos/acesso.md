@@ -74,6 +74,7 @@ A pessoa pode pedir, pelo app, acesso, correção, anonimização, eliminação,
 - **Cópia pelo administrador:** pode ser gerada de novo para um pedido já atendido, e vale para titular inativo ou anonimizado (sai o que restou). Cada leitura gera **um** registro `exportacao_dados` na trilha; se a gravação falhar, a cópia não é entregue.
 - **Por que há funções no banco (migração `010`):** as policies de `solicitacao_titular` só deixam o Netafim Admin ler e gravar, então o titular não conseguiria registrar o próprio pedido. As funções `fn_titular_registrar_solicitacao` e `fn_titular_minhas_solicitacoes` fazem isso só para o usuário logado, sem afrouxar nenhuma policy. Sem a `010` aplicada, as rotas do titular falham (a função não existe).
 - **Auditoria:** o banco registra `solicitacao_titular`, `exportacao_dados` e `dados_anonimizados` na trilha encadeada. A trilha não aceita e-mail nem segredo em `detalhes`.
+- **Edição de usuário:** quando um administrador muda o nome ou o telefone de alguém (`PATCH usuarios/{id}`), a API grava `configuracao_alterada` com quem fez, quem foi editado e os **nomes** dos campos alterados, nunca os valores. Sem mudança, não há evento.
 - **Limite:** não há notificação por e-mail ao titular quando o pedido é concluído (depende do SMTP).
 
 ## Fluxo de cadastro (Regras de Negócio)
