@@ -300,6 +300,7 @@ def alterar_senha(usuario: Usuario, senha_atual: str, nova_senha: str, *, reques
     )
     # Encerra as sessões (o app pede login com a nova senha), se o banco já tiver a função.
     tokens.revogar_todos(usuario.pk, tipo=TipoToken.REFRESH)
+    tokens.invalidar_acessos(usuario.pk)  # o access já emitido não espera vencer
     mfa.invalidar_desafios(usuario.pk)
     auditoria.registrar(Acao.SENHA_ALTERADA, usuario=usuario, request=request)
 
@@ -344,6 +345,7 @@ def definir_senha_por_token(token: str, nova_senha: str, tipo: str, *, request=N
         # Ainda com o dono do token como ator: a função do banco só aceita o titular ou o Netafim
         # Admin.
         tokens.revogar_todos(usuario.pk, tipo=TipoToken.REFRESH)
+        tokens.invalidar_acessos(usuario.pk)
         mfa.invalidar_desafios(usuario.pk)
     auditoria.registrar(Acao.SENHA_ALTERADA, usuario=usuario, request=request, via=tipo)
     return usuario
