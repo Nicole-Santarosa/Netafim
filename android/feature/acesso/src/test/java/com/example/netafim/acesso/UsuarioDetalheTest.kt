@@ -101,6 +101,15 @@ class AcoesPermitidasTest {
     }
 
     @Test
+    fun `reenvio do convite aparece para pendente e ativo e nao para inativo ou bloqueado`() {
+        fun reenvio(situacao: String) = acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, situacao)).reenviarConvite
+        assertTrue(reenvio(SituacoesUsuario.PENDENTE))
+        assertTrue(reenvio(SituacoesUsuario.ATIVO))
+        assertFalse(reenvio(SituacoesUsuario.INATIVO))
+        assertFalse(reenvio(SituacoesUsuario.BLOQUEADO))
+    }
+
+    @Test
     fun `usuario pendente recebe so o reenvio do convite (alem do que o perfil permite)`() {
         val acoes = acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, SituacoesUsuario.PENDENTE))
         assertTrue(acoes.reenviarConvite)

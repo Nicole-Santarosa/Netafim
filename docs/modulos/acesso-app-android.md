@@ -27,7 +27,7 @@ Telas com quadro no Figma (arquivo "Netafim", seção Acesso): Login (quadro "HD
 | Login e segundo fator | `acesso/login` | Todos | Abertura do app sem sessão | `POST auth/login`, `POST auth/mfa/verificar` |
 | Cadastro | `acesso/cadastro` | Cliente final | Login, "Criar conta" | `GET auth/termo`, `POST auth/cadastro` |
 | Recuperar senha | `acesso/esqueci-senha` | Todos | Login, "Esqueci minha senha" | `POST auth/senha/esqueci` |
-| Convite e redefinição | `acesso/link` (deep link `netafim://convite?acao=&token=`) | Todos | Link do e-mail | `POST auth/convite/aceitar`, `POST auth/senha/redefinir` |
+| Convite e redefinição | `acesso/link` (no release, App Link `https://<domínio>/convite?acao=&token=`; só no debug, `netafim://convite?acao=&token=`) | Todos | Link do e-mail | `POST auth/convite/aceitar`, `POST auth/senha/redefinir` |
 | Meu perfil | `acesso/perfil` | Todos | Início, foto de perfil | `GET me`, `GET/POST me/mfa/*` |
 | Trocar senha | `acesso/perfil/senha` | Todos | Meu perfil | `POST me/senha` |
 | **Privacidade** | `acesso/privacidade` | Todos | Meu perfil, "Privacidade e meus dados" | `GET me/solicitacoes-lgpd`, `GET me/dados` |

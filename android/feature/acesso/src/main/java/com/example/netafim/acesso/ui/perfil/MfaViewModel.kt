@@ -87,7 +87,7 @@ class MfaViewModel(private val repositorio: RepositorioAcesso) : ViewModel() {
     fun confirmarAtivacao() {
         val atual = _estado.value
         if (atual.carregando) return
-        val erroCodigo = Validacao.codigoMfa(atual.codigo)
+        val erroCodigo = Validacao.codigoDoAplicativo(atual.codigo)
         if (erroCodigo != null) {
             _estado.update { it.copy(erroCodigo = erroCodigo) }
             return
