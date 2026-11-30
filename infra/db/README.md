@@ -37,6 +37,27 @@ proposta anterior, que agendava o encerramento automático e nunca foi aplicada.
 passagem manual para `encerrado_sem_avaliacao`. A verificação diária da seção 9.3 da Documentação Técnica
 ainda depende de o grupo definir o que ela faz.
 
+## 023: o banco autoriza a anonimização (aplicada em 29/11/2026)
+
+`023_anonimizacao_exige_netafim_admin.sql` foi aplicada no Supabase pela Pessoa 1, depois do "de acordo" do
+grupo. Como `migracao_aplicada` não existe no banco, o registro é este:
+
+| Item | Valor |
+|---|---|
+| Commit de referência | `efd62645821d767fbca0d0a647ce70e96552561e` (última alteração do arquivo em `bdc7d80`) |
+| MD5 do arquivo (conteúdo do Git, LF) | `d3ca814bf0179a084f9f0e024faf8f62` |
+| SHA-256 do arquivo (conteúdo do Git, LF) | `f81ca80e1b7db4fd916279aeb800c7eeebf834a4839311e0adbac99fc61274e0` |
+| Conferido em | 29/11/2026 23:27 (Brasília) |
+| MD5 do corpo da função (sem CR) | antes `0eb73dc323a9a808f3391f71c8eb7ca6`, depois `b147cb6cd2708635c0d2d6acac18573d` |
+
+Foi executado o bloco de `begin` a `commit`. Depois da aplicação, dono (`postgres`), `security definer`,
+`search_path` e permissões (`postgres` e `app_django`) continuam iguais. No banco real, uma chamada sem
+usuário identificado, com `rollback`, foi recusada com `42501`. A anonimização feita por um Netafim Admin
+não foi executada no banco real (alteraria uma conta); está coberta pelos testes no banco local. O
+cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3).
+
+A proteção do último Netafim Admin ativo continua só na API (pendência).
+
 ## Ordem de 008 e 013
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
