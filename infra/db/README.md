@@ -56,7 +56,15 @@ usuário identificado, com `rollback`, foi recusada com `42501`. A anonimizaçã
 não foi executada no banco real (alteraria uma conta); está coberta pelos testes no banco local. O
 cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3).
 
-A proteção do último Netafim Admin ativo continua só na API (pendência).
+A proteção do último Netafim Admin ativo está na `024`, abaixo.
+
+## 024: o banco protege o último Netafim Admin ativo (não aplicada)
+
+`024_protege_ultimo_netafim_admin.sql` cria um gatilho em `usuario` que recusa (`23514`) tirar do último
+Netafim Admin ativo a situação, o perfil ou a organização, ou excluí-lo. Vale para todas as sessões,
+inclusive o SQL Editor. **Ainda não foi aplicada no banco compartilhado**: até lá a regra vale só na API.
+Limites no cabeçalho do arquivo (não cobre edição de `perfil` nem `TRUNCATE`; a garantia contra duas
+operações simultâneas vale em `READ COMMITTED`).
 
 ## Ordem de 008 e 013
 

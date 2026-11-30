@@ -228,7 +228,13 @@ def atender(ator: Usuario, id_solicitacao: int, *, request=None) -> dict:
         _exigir_aberta(pedido)
         anonimizou = pedido["tipo"] in TIPOS_QUE_ANONIMIZAM
         if anonimizou:
-            _anonimizar_titular(ator, pedido)
+            try:
+                _anonimizar_titular(ator, pedido)
+            except DatabaseError as exc:  # recusa do banco (023 e 024), por exemplo em corrida
+                traduzido = banco.traduzir(exc)
+                if traduzido is exc:
+                    raise
+                raise traduzido from exc
         with connection.cursor() as cursor:
             cursor.execute(
                 "update solicitacao_titular set status = 'atendida', data_conclusao = now(), "
