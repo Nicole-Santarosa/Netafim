@@ -1,60 +1,70 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
+// Módulo do relatório de resolução: etapas, evidências (foto, vídeo e anexo),
+// assinaturas e validações por motivo. Segue o mesmo padrão de build do módulo
+// de acesso: plugins e dependências vêm sempre do catálogo (libs.versions.toml),
+// sem versão escrita aqui.
 plugins {
-    id("com.android.library")
-    id("org.jetbrains.kotlin.plugin.compose")
+    // Transforma este módulo em uma biblioteca Android (não gera APK sozinho,
+    // quem gera é o :app).
+    alias(libs.plugins.android.library)
+    // Compilador do Compose: necessário para as telas das etapas funcionarem.
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
+    // Pacote base do módulo, usado para gerar a classe R e identificar o código.
     namespace = "com.example.netafim.feature.relatorio"
-    compileSdk = 35
+    // Versão do SDK usada para compilar, igual à do restante do projeto.
+    compileSdk {
+        version = release(37)
+    }
 
     defaultConfig {
-        minSdk = 24
+        // Menor versão do Android suportada, igual à do módulo de acesso e do app.
+        minSdk = 26
+        // Runner dos testes instrumentados (rodam no aparelho ou emulador).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-        }
-    }
-
     compileOptions {
+        // Java 17 no código Java e no bytecode, como no módulo de acesso.
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
     buildFeatures {
+        // Liga o suporte ao Compose neste módulo.
         compose = true
-    }
-
-    lint {
-        checkReleaseBuilds = false
-        abortOnError = false
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
-    implementation(composeBom)
-    androidTestImplementation(composeBom)
+    // Extensões Kotlin do Android; aqui traz o FileProvider usado para entregar
+    // à câmera o arquivo onde a foto ou o vídeo será gravado.
+    implementation(libs.androidx.core.ktx)
+    // Lista de versões compatíveis do Compose: as bibliotecas de Compose abaixo
+    // ficam sem versão própria porque herdam a deste BOM.
+    implementation(platform(libs.androidx.compose.bom))
+    // Base do Compose (layouts, desenho, gestos), usada em todas as telas
+    // e no campo de assinatura.
+    implementation(libs.androidx.compose.ui)
+    // Componentes visuais do Material 3 (botões, campos de texto, tema).
+    implementation(libs.androidx.compose.material3)
+    // Ponte entre o Compose e as Activities: fornece o seletor de arquivos
+    // e o lançador da câmera (rememberLauncherForActivityResult).
+    implementation(libs.androidx.activity.compose)
+    // ViewModel com ciclo de vida: o RelatorioViewModel guarda o estado do
+    // relatório e usa o viewModelScope para salvar sem travar a tela.
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // Coroutines para Android: dá o dispatcher principal (Main) que o
+    // viewModelScope usa e as ferramentas de fluxo (StateFlow).
+    implementation(libs.kotlinx.coroutines.android)
 
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.navigation:navigation-compose:2.8.4")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Testes unitários do ViewModel, do validador e do armazenamento local.
+    testImplementation(libs.junit)
+}
 
-    testImplementation("junit:junit:4.13.2")
+kotlin {
+    compilerOptions {
+        // Alvo do bytecode Kotlin em Java 17, igual ao compileOptions acima.
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
