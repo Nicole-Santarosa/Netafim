@@ -502,3 +502,103 @@ def test_confirmar_sem_segredo_pendente_no_banco_responde_409(
     )
     assert r.status_code == 409
     assert r.data["codigo"] == "mfa_nao_iniciado"
+
+
+# --------------------------------------------------------------------- aparelho no login com MFA
+
+
+def _login_no_aparelho(api, pessoa, id_aparelho):
+    return login(api, pessoa, dispositivo={"id_dispositivo": id_aparelho})
+
+
+def _aparelho_usado_por(api, pessoa) -> str:
+    """Registra um aparelho em nome de ``pessoa`` (que entra sem MFA) e devolve o identificador."""
+    id_aparelho = str(uuid.uuid4())
+    assert _login_no_aparelho(api, pessoa, id_aparelho).status_code == 200
+    return id_aparelho
+
+
+def _recuperacao_usados(banco_sql) -> int:
+    return banco_sql.um("select count(*) from usuario_mfa_recuperacao where usado_em is not null")
+
+
+# Netafim Admin enxerga o aparelho alheio; os demais não (o RLS o esconde). São dois caminhos.
+@pytest.mark.parametrize(
+    ("quem_entra", "dono_do_aparelho"),
+    [("netafim_admin", "netafim_usuario"), ("netafim_usuario", "netafim_admin")],
+)
+def test_aparelho_de_outro_usuario_da_409_ja_no_primeiro_passo_do_mfa(
+    request, api, ativar_mfa, banco_sql, quem_entra, dono_do_aparelho
+):
+    pessoa = request.getfixturevalue(quem_entra)
+    dono = request.getfixturevalue(dono_do_aparelho)
+    _, codigos = ativar_mfa(pessoa)
+    api.credentials()
+    id_aparelho = _aparelho_usado_por(api, dono)
+
+    r = _login_no_aparelho(api, pessoa, id_aparelho)
+
+    assert r.status_code == 409, r.data
+    assert r.data["codigo"] == "dispositivo_de_outro_usuario"
+    assert "desafio" not in r.data
+    # o app gera outro identificador e repete: agora o login em dois passos completa
+    novo = _login_no_aparelho(api, pessoa, str(uuid.uuid4()))
+    assert novo.status_code == 200, novo.data
+    assert _verificar(api, novo.data["desafio"], codigos[0]).status_code == 200
+
+
+def test_aparelho_revogado_e_recusado_ja_no_primeiro_passo_do_mfa(
+    api, ativar_mfa, banco_sql, netafim_usuario
+):
+    id_aparelho = _aparelho_usado_por(api, netafim_usuario)
+    ativar_mfa(netafim_usuario)
+    api.credentials()
+    banco_sql.executar(
+        "update dispositivo set revogado_em = now() where id_dispositivo = %s", id_aparelho
+    )
+
+    r = _login_no_aparelho(api, netafim_usuario, id_aparelho)
+
+    assert r.status_code == 403, r.data
+    assert r.data["codigo"] == "dispositivo_revogado"
+    assert "desafio" not in r.data
+
+
+def test_primeiro_passo_do_mfa_nao_registra_o_aparelho(api, ativar_mfa, banco_sql, netafim_usuario):
+    ativar_mfa(netafim_usuario)
+    api.credentials()
+    id_aparelho = str(uuid.uuid4())
+
+    assert _login_no_aparelho(api, netafim_usuario, id_aparelho).status_code == 200
+
+    assert (
+        banco_sql.um("select count(*) from dispositivo where id_dispositivo = %s", id_aparelho) == 0
+    )
+
+
+@pytest.mark.parametrize("tipo", ["totp", "recuperacao"])
+def test_aparelho_tomado_entre_os_passos_nao_gasta_codigo_nem_desafio(
+    api, ativar_mfa, relogio, banco_sql, netafim_usuario, netafim_admin, tipo
+):
+    segredo, codigos = ativar_mfa(netafim_usuario)
+    api.credentials()
+    id_aparelho = str(uuid.uuid4())
+    desafio = _login_no_aparelho(api, netafim_usuario, id_aparelho).data["desafio"]
+    codigo = totp.codigo_em(segredo, relogio.agora) if tipo == "totp" else codigos[0]
+    # outra pessoa entra com o mesmo identificador antes do segundo passo
+    assert _login_no_aparelho(api, netafim_admin, id_aparelho).status_code == 200
+
+    r = _verificar(api, desafio, codigo)
+
+    assert r.status_code == 409, r.data
+    assert r.data["codigo"] == "dispositivo_de_outro_usuario"
+    assert _recuperacao_usados(banco_sql) == 0
+    assert (
+        banco_sql.um("select falhas_login from usuario where id_usuario = %s", netafim_usuario.pk)
+        == 0
+    )
+    # liberado o identificador, o MESMO desafio e o MESMO código ainda valem
+    banco_sql.executar("delete from token_acesso where id_dispositivo = %s", id_aparelho)
+    banco_sql.executar("delete from dispositivo where id_dispositivo = %s", id_aparelho)
+    de_novo = _verificar(api, desafio, codigo)
+    assert de_novo.status_code == 200, de_novo.data
