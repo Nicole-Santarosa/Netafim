@@ -46,7 +46,7 @@ sem login, fica para uma migração própria. A 022 também protege `atendimento
 prazo é contado: o banco grava o relógio do servidor quando o atendimento passa a resolvido (o valor
 informado é ignorado) e depois recusa qualquer mudança, para todos os papéis. Pendência: a versão final
 da 014 precisa continuar criando a pesquisa em função `SECURITY DEFINER`; o teste com ela ainda não foi
-feito.
+feito. O cenário está em `backend/db/testes/testar_022_com_014.sql`: com a 014 final (de 01/12) e a 022, resolver um atendimento como `app_django` ainda cria a pesquisa.
 
 ## Ordem de 008 e 013
 
