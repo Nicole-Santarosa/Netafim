@@ -54,7 +54,7 @@ Foi executado o bloco de `begin` a `commit`. Depois da aplicação, dono (`postg
 `search_path` e permissões (`postgres` e `app_django`) continuam iguais. No banco real, uma chamada sem
 usuário identificado, com `rollback`, foi recusada com `42501`. A anonimização feita por um Netafim Admin
 não foi executada no banco real (alteraria uma conta); está coberta pelos testes no banco local. O
-cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3).
+cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3). O bloco "como desfazer" foi testado em banco local em 30/11/2026: a função volta ao corpo da 011 e a reaplicação restaura a 023, sem mudar permissões.
 
 A proteção do último Netafim Admin ativo está na `024`, abaixo.
 
