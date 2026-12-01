@@ -42,9 +42,11 @@ ainda depende de o grupo definir o que ela faz.
 `022_resposta_pesquisa_validada.sql` depende da 012. `fn_registrar_resposta_pesquisa` passa a aceitar só
 usuário logado que seja o solicitante, com `responder_atendimento`, em atendimento resolvido, não excluído
 e dentro do prazo; e `app_django` deixa de escrever direto em `pesquisa_satisfacao`. A resposta por link,
-sem login, fica para uma migração própria. Pendências: a coluna `atendimento.data_conclusao`, de onde o
-prazo é contado, ainda pode ser alterada por `app_django`; e a versão final da 014 precisa continuar
-criando a pesquisa em função `SECURITY DEFINER`.
+sem login, fica para uma migração própria. A 022 também protege `atendimento.data_conclusao`, de onde o
+prazo é contado: o banco grava o relógio do servidor quando o atendimento passa a resolvido (o valor
+informado é ignorado) e depois recusa qualquer mudança, para todos os papéis. Pendência: a versão final
+da 014 precisa continuar criando a pesquisa em função `SECURITY DEFINER`; o teste com ela ainda não foi
+feito.
 
 ## Ordem de 008 e 013
 

@@ -20,12 +20,15 @@
 --   * app_django perde INSERT, UPDATE, DELETE e TRUNCATE em pesquisa_satisfacao; fica a leitura.
 --     A criação automática da pesquisa (migração 014) roda em função SECURITY DEFINER e não
 --     depende desse privilégio. Conferir isso na versão final da 014.
+--   * novo gatilho trg_atendimento_conclusao: data_conclusao passa a ser sempre o relógio do
+--     servidor no momento em que o atendimento passa a "resolvido" (valor informado é ignorado,
+--     também na abertura, em que fica nula) e depois não muda (erro 23514). Vale para todos os
+--     papéis; uma correção administrativa exige desligar o gatilho. Quem resolve sem conexão
+--     fica com a data em que o servidor recebeu a mudança.
 --
 -- Fora desta migração:
 --   * resposta por link, sem login (MER/DER, anexo A.4): terá função e migração próprias quando o
---     fluxo do token estiver definido. Até lá, uma resposta sem usuário logado é recusada;
---   * proteger atendimento.data_conclusao: app_django ainda pode alterar a coluna, e o prazo é
---     contado a partir dela.
+--     fluxo do token estiver definido. Até lá, uma resposta sem usuário logado é recusada.
 --
 -- Depende da 012 (prazo de 30 dias). A guarda recusa rodar se fn_prazo_avaliacao_dias() não for
 -- a da 012 ou se o corpo de fn_registrar_resposta_pesquisa() não for o da base nem o desta
@@ -40,6 +43,8 @@
 -- "create or replace function", e executar:
 --   alter table public.pesquisa_satisfacao drop constraint if exists ck_pesquisa_respondente;
 --   grant insert on public.pesquisa_satisfacao to app_django;
+--   drop trigger if exists trg_atendimento_conclusao on public.atendimento;
+--   drop function if exists public.fn_atendimento_protege_conclusao();
 -- Respostas já registradas permanecem.
 -- =====================================================================
 begin;
@@ -138,5 +143,28 @@ alter table public.pesquisa_satisfacao
   check (data_resposta is not null or id_usuario_respondente is null);
 
 revoke insert, update, delete, truncate on public.pesquisa_satisfacao from public, app_django;
+
+-- data_conclusao é a referência do prazo: quem define é o banco, uma única vez.
+create or replace function public.fn_atendimento_protege_conclusao() returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.data_conclusao := null;       -- atendimento nasce aberto; o valor informado é ignorado
+  elsif new.status = 'resolvido' and old.status is distinct from 'resolvido' then
+    new.data_conclusao := now();      -- relógio do servidor; o valor informado é ignorado
+  elsif new.data_conclusao is distinct from old.data_conclusao then
+    raise exception 'data_conclusao é definida pelo banco quando o atendimento é resolvido e não pode mudar'
+      using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+
+-- Os gatilhos BEFORE rodam em ordem alfabética: este vem depois de trg_atendimento_antes.
+drop trigger if exists trg_atendimento_conclusao on public.atendimento;
+create trigger trg_atendimento_conclusao before insert or update on public.atendimento
+  for each row execute function public.fn_atendimento_protege_conclusao();
 
 commit;
