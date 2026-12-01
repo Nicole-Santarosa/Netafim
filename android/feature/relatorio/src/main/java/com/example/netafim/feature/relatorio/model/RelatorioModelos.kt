@@ -80,7 +80,12 @@ data class ConfiguracaoMotivoRelatorio(
 )
 
 object CatalogoMotivoCampoRelatorio {
-    // Espelha as regras documentadas em "Fluxo formulário do relatório.docx" e na tabela MOTIVO_CAMPO_RELATORIO do MER/DER.
+    // Espelha o seed da tabela motivo_campo_relatorio em infra/db/base/001_schema_inicial.sql
+    // (linhas 3455 a 3494), que é a fonte da verdade. A função fn_valida_finalizacao do banco
+    // percorre essa tabela para recusar a finalização; aqui o app avisa antes, campo por campo.
+    // Se o seed mudar, este catálogo precisa mudar junto.
+    // Assinatura do cliente: obrigatória em todos os motivos, menos Programação de Feiras,
+    // como está no seed (ainda a confirmar com a Netafim).
     fun configuracaoPara(motivo: MotivoAtendimento): ConfiguracaoMotivoRelatorio =
         when (motivo) {
             MotivoAtendimento.DIGITAL_FARMING -> ConfiguracaoMotivoRelatorio(
@@ -91,10 +96,10 @@ object CatalogoMotivoCampoRelatorio {
                 planoAcaoObrigatorio = true,
                 conclusaoVisitaObrigatoria = true,
                 evidenciaConstatacaoObrigatoria = true,
-                evidenciaAtividadeObrigatoria = false,
+                evidenciaAtividadeObrigatoria = true,
                 evidenciaGeralObrigatoria = false,
                 assinaturaEspecialistaObrigatoria = true,
-                assinaturaClienteObrigatoria = false
+                assinaturaClienteObrigatoria = true
             )
             MotivoAtendimento.DUVIDAS -> ConfiguracaoMotivoRelatorio(
                 motivo = motivo,
@@ -107,7 +112,7 @@ object CatalogoMotivoCampoRelatorio {
                 evidenciaAtividadeObrigatoria = false,
                 evidenciaGeralObrigatoria = false,
                 assinaturaEspecialistaObrigatoria = true,
-                assinaturaClienteObrigatoria = false
+                assinaturaClienteObrigatoria = true
             )
             MotivoAtendimento.ENTREGA_TECNICA -> ConfiguracaoMotivoRelatorio(
                 motivo = motivo,
@@ -117,10 +122,10 @@ object CatalogoMotivoCampoRelatorio {
                 planoAcaoObrigatorio = true,
                 conclusaoVisitaObrigatoria = true,
                 evidenciaConstatacaoObrigatoria = false,
-                evidenciaAtividadeObrigatoria = false,
+                evidenciaAtividadeObrigatoria = true,
                 evidenciaGeralObrigatoria = false,
                 assinaturaEspecialistaObrigatoria = true,
-                assinaturaClienteObrigatoria = false
+                assinaturaClienteObrigatoria = true
             )
             MotivoAtendimento.POS_VENDA -> ConfiguracaoMotivoRelatorio(
                 motivo = motivo,
@@ -130,10 +135,10 @@ object CatalogoMotivoCampoRelatorio {
                 planoAcaoObrigatorio = true,
                 conclusaoVisitaObrigatoria = true,
                 evidenciaConstatacaoObrigatoria = true,
-                evidenciaAtividadeObrigatoria = false,
+                evidenciaAtividadeObrigatoria = true,
                 evidenciaGeralObrigatoria = false,
                 assinaturaEspecialistaObrigatoria = true,
-                assinaturaClienteObrigatoria = false
+                assinaturaClienteObrigatoria = true
             )
             MotivoAtendimento.PROGRAMACAO_FEIRAS -> ConfiguracaoMotivoRelatorio(
                 motivo = motivo,
@@ -162,7 +167,7 @@ object CatalogoMotivoCampoRelatorio {
                 evidenciaAtividadeObrigatoria = false,
                 evidenciaGeralObrigatoria = true,
                 assinaturaEspecialistaObrigatoria = true,
-                assinaturaClienteObrigatoria = false
+                assinaturaClienteObrigatoria = true
             )
         }
 }
