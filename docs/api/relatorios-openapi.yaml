@@ -1,0 +1,574 @@
+openapi: 3.0.3
+info:
+  title: API Netafim Pós-venda - Relatórios (PROPOSTA)
+  version: 0.1.0
+  description: |-
+    **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
+    contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
+    As rotas e os campos saem do esquema do banco (`infra/db/base/001_schema_inicial.sql`) e das
+    regras já impostas por ele; o que não está decidido aparece em "Decisões em aberto" no fim.
+
+    Mesmo padrão do contrato de atendimentos: base `/api/v1`, rotas sem barra final, JSON,
+    `Authorization: Bearer <access>`, UUID gerado no aparelho, `versao` para concorrência otimista
+    e erros no formato de `docs/api/erros-http.md`.
+
+    Quem decide o quê
+    - O banco decide `versao`, `sync_seq`, `data_finalizacao`, `data_criacao`, `data_atualizacao`
+      e a `versao_relatorio_assinada` e o `conteudo_hash` da assinatura. Se o app enviar esses
+      campos, são ignorados.
+    - `id_preenchido_por` é sempre o usuário autenticado.
+    - A chave do arquivo no armazenamento (`storage_key`) é opaca e escolhida pelo servidor.
+
+    Visibilidade e permissão
+    - Atendimento que a pessoa não vê responde 404 (igual a id inexistente).
+    - Depois que o relatório do atendimento está finalizado, só o Administrador Netafim altera o
+      documento (RF24 / RN15 do MER; migração 026, ainda não aplicada). Para os demais perfis,
+      alterar relatório, acrescentar evidência ou alterar assinatura responde 422
+      `regra_de_negocio`. O acompanhamento do upload da evidência continua liberado.
+    - Quem pode criar e preencher o relatório (pendência 7 do MER, "Responder atendimento" para
+      perfis de cliente) **não está decidido**; nada aqui restringe o cliente além do que o banco
+      já faz hoje.
+
+    Ordem que o aparelho precisa respeitar
+    1. atendimento (já existe no contrato de atendimentos);
+    2. relatório em rascunho (com o especialista responsável);
+    3. evidências (todas, antes de finalizar);
+    4. assinaturas (depois de o conteúdo estar completo: a assinatura vale para o conteúdo
+       daquele instante);
+    5. finalizar.
+    Alterar o texto do relatório depois de assinado invalida a assinatura para a finalização (o
+    banco confere versão e hash).
+servers:
+- url: http://localhost:8000
+  description: Desenvolvimento local
+tags:
+- name: relatorio
+  description: Relatório de resolução do atendimento.
+- name: evidencias
+  description: Fotos, vídeos e anexos do relatório (metadados; o envio do arquivo está em aberto).
+- name: assinaturas
+  description: Assinaturas do especialista e do cliente.
+paths:
+  /api/v1/atendimentos/{id_atendimento}/relatorio:
+    parameters:
+    - $ref: '#/components/parameters/IdAtendimento'
+    get:
+      operationId: v1_relatorio_retrieve
+      tags: [relatorio]
+      summary: Relatório do atendimento
+      description: >-
+        O relatório atual com os especialistas, as evidências e as assinaturas (sem excluídos).
+        404 se o atendimento não é visível ou se ainda não há relatório.
+      responses:
+        '200':
+          description: Relatório.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relatorio'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+    put:
+      operationId: v1_relatorio_update
+      tags: [relatorio]
+      summary: Cria ou atualiza o rascunho (idempotente pelo id_relatorio)
+      description: |-
+        Primeira chamada cria o relatório em rascunho; repetir a chamada com o mesmo
+        `id_relatorio` e o mesmo conteúdo é seguro. Um relatório por atendimento: outro
+        `id_relatorio` para o mesmo atendimento responde 409 `duplicado`.
+
+        `versao` é obrigatória para atualizar um relatório que já existe (concorrência otimista).
+        Em rascunho a versão não muda. Depois de finalizado, só o Netafim Admin altera o
+        conteúdo: a versão anterior é guardada e `versao` sobe em 1.
+
+        Os textos são substituídos pelo valor enviado (campo ausente não é alterado). A lista
+        `especialistas` substitui a lista atual; exatamente um deve ter papel `responsavel`
+        para finalizar. O texto livre pode conter dado pessoal (LGPD).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelatorioEntrada'
+      responses:
+        '200':
+          description: Atualizado (ou idêntico ao que já estava gravado).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relatorio'
+        '201':
+          description: Criado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relatorio'
+        '400':
+          $ref: '#/components/responses/ErroValidacao'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: >-
+            `duplicado` (já existe relatório deste atendimento com outro `id_relatorio`, ou o
+            `id_relatorio` é de outro atendimento) ou `conflito_de_versao` (traz `versao_atual`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocio'
+  /api/v1/atendimentos/{id_atendimento}/relatorio/finalizar:
+    parameters:
+    - $ref: '#/components/parameters/IdAtendimento'
+    post:
+      operationId: v1_relatorio_finalizar
+      tags: [relatorio]
+      summary: Finaliza o relatório
+      description: |-
+        Sem corpo. O banco confere tudo o que o motivo do atendimento exige
+        (`motivo_campo_relatorio`), o especialista responsável, as evidências e as assinaturas
+        do conteúdo atual. Se faltar algo, responde 422 `regra_de_negocio` e o `detail` lista
+        o que falta, por exemplo: `o relatório não pode ser finalizado, falta: foto/vídeo das
+        atividades; assinatura do especialista (do conteúdo atual)`.
+
+        Finalizar de novo um relatório já finalizado responde 200 com o mesmo relatório.
+        Finalizado, não volta a rascunho. Libera a passagem do atendimento para `resolvido`.
+      responses:
+        '200':
+          description: Relatório finalizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relatorio'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocio'
+  /api/v1/atendimentos/{id_atendimento}/evidencias:
+    parameters:
+    - $ref: '#/components/parameters/IdAtendimento'
+    post:
+      operationId: v1_evidencias_create
+      tags: [evidencias]
+      summary: Registra os metadados de uma evidência (idempotente pelo id_evidencia)
+      description: |-
+        Só os metadados. O envio do arquivo é outra etapa e **está em aberto** (veja "Decisões
+        em aberto"). Regras do banco:
+        - foto e vídeo só da câmera do app (`origem_captura = camera_app`); documento só como
+          anexo (`anexo`), na etapa `anexo_extra` e em PDF;
+        - `mime_type` por tipo: foto `image/jpeg`, `image/png`, `image/webp`, `image/heic`; vídeo
+          `video/mp4`, `video/quicktime`, `video/3gpp`; documento `application/pdf`;
+        - `tamanho_bytes` de 1 a 1073741824; `hash_arquivo` SHA-256 em hexadecimal minúsculo;
+        - `latitude` e `longitude` juntas ou ausentes (opcionais).
+
+        Repetir o mesmo `id_evidencia` com os mesmos dados responde 200 com o registro. Com o
+        relatório finalizado, só o Netafim Admin acrescenta evidência (migração 026).
+
+        A evidência da etapa `geral` é a exigida em Treinamento e Programação de Feiras; PDF
+        nunca vale como evidência geral.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvidenciaEntrada'
+      responses:
+        '200':
+          description: Já existia, igual.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidencia'
+        '201':
+          description: Registrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidencia'
+        '400':
+          $ref: '#/components/responses/ErroValidacao'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: '`duplicado`: o `id_evidencia` existe com dados diferentes.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocio'
+  /api/v1/atendimentos/{id_atendimento}/assinaturas:
+    parameters:
+    - $ref: '#/components/parameters/IdAtendimento'
+    post:
+      operationId: v1_assinaturas_create
+      tags: [assinaturas]
+      summary: Registra uma assinatura do conteúdo atual do relatório
+      description: |-
+        Exige que o relatório já exista no servidor. O banco calcula `versao_relatorio_assinada` e
+        `conteudo_hash` no instante do registro: se o texto mudar depois, a assinatura deixa de
+        valer para a finalização e é preciso assinar de novo (uma assinatura de cada tipo por
+        versão do relatório).
+
+        - `especialista`: só o especialista responsável do relatório, e só ele grava a própria
+          assinatura (`id_usuario` é sempre o usuário autenticado; o aparelho de outra pessoa não
+          assina em nome dele). Migração 026, ainda não aplicada.
+        - `cliente`: quem assina pelo cliente pode não ter conta (`id_usuario` fica vazio). O
+          banco exige a assinatura do cliente em todos os motivos, menos Programação de Feiras;
+          a obrigatoriedade está **a confirmar com a Netafim** (pendência 8).
+        - `forma_assinatura`: `desenho` (exige a imagem no armazenamento) ou `nome_digitado`.
+
+        O documento do assinante (CPF), quando informado, precisa ser cifrado pela aplicação
+        antes de gravar; **não está neste contrato** até a cifragem ser decidida.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssinaturaEntrada'
+      responses:
+        '200':
+          description: Já existia, igual.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assinatura'
+        '201':
+          description: Registrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assinatura'
+        '400':
+          $ref: '#/components/responses/ErroValidacao'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: '`duplicado`: o `id_assinatura` existe com dados diferentes.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocio'
+components:
+  parameters:
+    IdAtendimento:
+      in: path
+      name: id_atendimento
+      required: true
+      description: UUID do atendimento, gerado no aparelho.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    NaoAutenticado:
+      description: Sem token ou token inválido (formato padrão do DRF, sem `codigo`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroPadrao'
+    NaoEncontrado:
+      description: Não existe ou a pessoa não pode ver (a API não revela qual).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroPadrao'
+    SemPermissao:
+      description: A pessoa vê o atendimento, mas o banco não deixou a operação.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroRegra'
+          example:
+            codigo: sem_permissao
+            detail: Você não tem permissão para esta operação.
+    ErroValidacao:
+      description: 'Validação por campo, no formato `{"campo": ["mensagem"]}`.'
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties:
+              type: array
+              items:
+                type: string
+    RegraDeNegocio:
+      description: >-
+        Um gatilho ou uma restrição do banco recusou. A mensagem do gatilho vem em `detail`;
+        a de uma restrição de tabela é genérica.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroRegra'
+          examples:
+            faltas:
+              summary: Finalização com pendências
+              value:
+                codigo: regra_de_negocio
+                detail: 'o relatório não pode ser finalizado, falta: foto/vídeo das atividades'
+            finalizado:
+              summary: Alteração depois de finalizado, por quem não é Netafim Admin
+              value:
+                codigo: regra_de_negocio
+                detail: 'relatório finalizado: somente o Administrador Netafim altera a evidência'
+            assinante:
+              summary: Assinatura do especialista gravada por outra pessoa
+              value:
+                codigo: regra_de_negocio
+                detail: a assinatura do especialista só pode ser gravada por ele mesmo
+  schemas:
+    ErroPadrao:
+      type: object
+      properties:
+        detail:
+          type: string
+    ErroRegra:
+      type: object
+      required: [codigo, detail]
+      properties:
+        codigo:
+          type: string
+          description: Estável; o app decide por ele, nunca pelo texto de `detail`.
+        detail:
+          type: string
+        versao_atual:
+          type: integer
+          description: Só em `conflito_de_versao`.
+    Especialista:
+      type: object
+      required: [id_usuario, papel]
+      properties:
+        id_usuario:
+          type: integer
+        papel:
+          type: string
+          enum: [responsavel, apoio]
+          description: Exatamente um `responsavel` por relatório; só ele assina.
+    RelatorioEntrada:
+      type: object
+      required: [id_relatorio]
+      properties:
+        id_relatorio:
+          type: string
+          format: uuid
+          description: Gerado no aparelho.
+        versao:
+          type: integer
+          minimum: 1
+          description: Obrigatória para atualizar um relatório que já existe.
+        descricao_constatacoes:
+          type: string
+          nullable: true
+        atividades_executadas:
+          type: string
+          nullable: true
+        plano_acao:
+          type: string
+          nullable: true
+        conclusao_visita:
+          type: string
+          nullable: true
+        local_treinamento:
+          type: string
+          maxLength: 150
+          nullable: true
+        qtd_pessoas_treinadas:
+          type: integer
+          minimum: 1
+          maximum: 32767
+          nullable: true
+        estacao_funcionando:
+          type: boolean
+          nullable: true
+          description: >-
+            Exigida em Digital Farming quando a categoria do problema é Estação Meteorológica.
+        especialistas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Especialista'
+    Relatorio:
+      type: object
+      properties:
+        id_relatorio:
+          type: string
+          format: uuid
+        id_atendimento:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [rascunho, finalizado]
+        versao:
+          type: integer
+        id_preenchido_por:
+          type: integer
+        data_finalizacao:
+          type: string
+          format: date-time
+          nullable: true
+        descricao_constatacoes:
+          type: string
+          nullable: true
+        atividades_executadas:
+          type: string
+          nullable: true
+        plano_acao:
+          type: string
+          nullable: true
+        conclusao_visita:
+          type: string
+          nullable: true
+        local_treinamento:
+          type: string
+          nullable: true
+        qtd_pessoas_treinadas:
+          type: integer
+          nullable: true
+        estacao_funcionando:
+          type: boolean
+          nullable: true
+        especialistas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Especialista'
+        evidencias:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evidencia'
+        assinaturas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assinatura'
+        data_criacao:
+          type: string
+          format: date-time
+        data_atualizacao:
+          type: string
+          format: date-time
+    EvidenciaEntrada:
+      type: object
+      required: [id_evidencia, etapa, tipo_arquivo, mime_type, tamanho_bytes, hash_arquivo,
+        origem_captura, data_captura]
+      properties:
+        id_evidencia:
+          type: string
+          format: uuid
+          description: Gerado no aparelho.
+        etapa:
+          type: string
+          enum: [constatacao, atividade, geral, anexo_extra]
+        tipo_arquivo:
+          type: string
+          enum: [foto, video, documento]
+        mime_type:
+          type: string
+        tamanho_bytes:
+          type: integer
+          minimum: 1
+          maximum: 1073741824
+        hash_arquivo:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        origem_captura:
+          type: string
+          enum: [camera_app, anexo]
+        data_captura:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          nullable: true
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          nullable: true
+    Evidencia:
+      allOf:
+      - $ref: '#/components/schemas/EvidenciaEntrada'
+      - type: object
+        properties:
+          storage_key:
+            type: string
+            description: Chave opaca escolhida pelo servidor. Nunca é uma URL.
+          status_upload:
+            type: string
+            enum: [pendente, enviado, erro]
+          varredura_status:
+            type: string
+            enum: [pendente, limpo, infectado, erro]
+          tentativas_upload:
+            type: integer
+          data_upload:
+            type: string
+            format: date-time
+            nullable: true
+    AssinaturaEntrada:
+      type: object
+      required: [id_assinatura, tipo_assinante, nome_assinante, forma_assinatura, data_hora]
+      properties:
+        id_assinatura:
+          type: string
+          format: uuid
+          description: Gerado no aparelho.
+        tipo_assinante:
+          type: string
+          enum: [especialista, cliente]
+        nome_assinante:
+          type: string
+          maxLength: 150
+        forma_assinatura:
+          type: string
+          enum: [desenho, nome_digitado]
+        data_hora:
+          type: string
+          format: date-time
+    Assinatura:
+      allOf:
+      - $ref: '#/components/schemas/AssinaturaEntrada'
+      - type: object
+        properties:
+          id_usuario:
+            type: integer
+            nullable: true
+            description: Do especialista; vazio na assinatura do cliente.
+          versao_relatorio_assinada:
+            type: integer
+          conteudo_hash:
+            type: string
+            description: SHA-256 do conteúdo do relatório no instante da assinatura (calculado pelo banco).
+          storage_key:
+            type: string
+            nullable: true
+            description: Imagem do desenho, quando `forma_assinatura = desenho`.
+x-decisoes-em-aberto:
+  - 'Responsável pela API dos relatórios e se ela entra na v1 (o contrato de sincronização v1 só trata `atendimento`).'
+  - 'Envio do arquivo da evidência e da imagem da assinatura (proxy ou URL pré-assinada, antivírus, limites).'
+  - 'Geração e entrega do PDF (servidor ou app; armazenamento).'
+  - 'Como o app informa os tipos de treinamento (`atendimento_tipo_treinamento`): o contrato de atendimentos não tem esse campo, e o banco exige pelo menos um para finalizar Treinamento.'
+  - 'Como o app informa o tipo do atendimento (`online`/`presencial`), que fica no atendimento e não no relatório.'
+  - 'Cifragem do documento (CPF) do assinante.'
+  - 'Pendência 7 do MER: alcance de "Responder atendimento" para os perfis de cliente.'
+  - 'Pendência 8 do MER: assinatura do cliente; a edição depois da assinatura exige nova assinatura?'
+  - 'Se a sincronização incluirá relatório, evidência e assinatura como entidades (cursor `sync_seq`) e em que ordem o aparelho envia.'
