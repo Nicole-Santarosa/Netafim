@@ -29,6 +29,14 @@ backend/db/testes/
 6. **Os números não precisam ser contínuos:** PRs empilhados e paralelos entram na `main` em ordem
    diferente da numeração.
 
+## 012: avaliação em 30 dias, sem encerramento automático
+
+`012_prazo_avaliacao_30_dias.sql` muda o prazo padrão da avaliação de 7 para 30 dias e remove o job
+`encerrar_atendimentos_vencidos`, se ele existir. Não cria job e não exige `pg_cron`. Ela substitui a
+proposta anterior, que agendava o encerramento automático e nunca foi aplicada. O mesmo prazo vale para a
+passagem manual para `encerrado_sem_avaliacao`. A verificação diária da seção 9.3 da Documentação Técnica
+ainda depende de o grupo definir o que ela faz.
+
 ## Ordem de 008 e 013
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
