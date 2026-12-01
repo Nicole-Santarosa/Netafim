@@ -533,4 +533,75 @@ class RelatorioViewModelTest {
         assertNull(ValidadorRelatorio.validarEtapa(EtapaRelatorio.CONSTATACOES, base.copy(qtdPessoasTreinadas = "32767")))
         assertNotNull(ValidadorRelatorio.validarEtapa(EtapaRelatorio.CONSTATACOES, base.copy(qtdPessoasTreinadas = "32768")))
     }
+
+    // (g) Assinatura sem nome não vale na finalização, nem do especialista nem do cliente:
+    // o banco grava nome_assinante (NOT NULL, linha 662) e o app recusa também o nome em branco.
+    @Test
+    fun finalizacaoRecusaAssinaturaComNomeEmBranco() {
+        val base = rascunhoCompleto(MotivoAtendimento.POS_VENDA)
+
+        val especialistaSemNome = base.copy(
+            assinaturaEspecialista = base.assinaturaEspecialista.copy(nomeAssinante = "   ")
+        )
+        assertEquals(
+            "A assinatura do especialista com arquivo válido é obrigatória para finalizar o relatório.",
+            ValidadorRelatorio.validarFinalizacao(especialistaSemNome)
+        )
+
+        val clienteSemNome = base.copy(
+            assinaturaCliente = base.assinaturaCliente.copy(nomeAssinante = "")
+        )
+        assertEquals(
+            "A assinatura do cliente com arquivo válido é obrigatória para este motivo.",
+            ValidadorRelatorio.validarFinalizacao(clienteSemNome)
+        )
+    }
+
+    // (h) O ViewModel não deixa entrar no rascunho uma evidência que o banco recusaria
+    // (foto vinda de anexo, PDF na etapa geral) e avisa a tela com a mensagem própria.
+    @Test
+    fun adicionarEvidenciaRecusaCombinacaoIncompativelComOBanco() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val foto = criarArquivoValido("foto_anexada.jpg")
+        val pdf = criarArquivoValido("doc_geral.pdf", "%PDF-1.4\nconteudo".toByteArray())
+
+        val incompativeis = listOf(
+            // ck_evid_origem_tipo: foto só pode vir da câmera do app.
+            evidenciaReal("foto-anexo", EtapaEvidencia.GERAL, foto, origem = OrigemCapturaEvidencia.ANEXO),
+            // ck_evid_documento: PDF só na etapa anexo_extra.
+            evidenciaReal("pdf-geral", EtapaEvidencia.GERAL, pdf, TipoEvidencia.DOCUMENTO)
+        )
+        for (item in incompativeis) {
+            vm.adicionarEvidencia(item)
+            assertTrue(item.id, vm.uiState.value.rascunho.evidencias.none { it.id == item.id })
+            assertEquals(item.id, RelatorioViewModel.MENSAGEM_EVIDENCIA_INCOMPATIVEL, vm.uiState.value.mensagemErro)
+        }
+
+        // A combinação certa continua entrando normalmente.
+        vm.adicionarEvidencia(evidenciaReal("foto-camera", EtapaEvidencia.GERAL, foto))
+        assertTrue(vm.uiState.value.rascunho.evidencias.any { it.id == "foto-camera" })
+        assertNull(vm.uiState.value.mensagemErro)
+    }
+
+    // (i) Confirmar a assinatura sem nome não confirma, mesmo com o arquivo válido, e mostra
+    // a mensagem pedindo o nome. Com o nome, confirma e guarda o nome sem espaços nas pontas.
+    @Test
+    fun confirmarAssinaturaSemNomeNaoConfirma() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_sem_nome.png")
+        val assCli = criarArquivoValido("cli_sem_nome.png")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
+        assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
+
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "")
+        assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
+        assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  Ana Souza ")
+        assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
+        assertNull(vm.uiState.value.mensagemErro)
+    }
 }

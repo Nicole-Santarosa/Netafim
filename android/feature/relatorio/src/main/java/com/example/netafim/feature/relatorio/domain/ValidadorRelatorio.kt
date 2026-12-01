@@ -30,14 +30,16 @@ object ValidadorRelatorio {
         return file.exists() && file.isFile && file.length() > 0L
     }
 
-    // A assinatura vale quando foi confirmada e o arquivo da imagem existe no aparelho.
-    // O nome do assinante (nome_assinante, NOT NULL na linha 662 do banco) ainda não é
-    // exigido aqui: a exigência entra junto com o campo de nome na tela de assinatura.
+    // A assinatura vale quando foi confirmada, o arquivo da imagem existe no aparelho e há o
+    // nome de quem assinou. O banco só exige nome_assinante NOT NULL (linha 662); o app recusa
+    // também o nome em branco, porque uma assinatura sem nome não identifica ninguém.
     fun assinaturaValida(
         registro: AssinaturaRegistro,
         arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
     ): Boolean {
-        return registro.confirmada && arquivoValido(registro.caminhoImagemLocal)
+        return registro.confirmada &&
+            arquivoValido(registro.caminhoImagemLocal) &&
+            registro.nomeAssinante.isNotBlank()
     }
 
     // Diz se a combinação tipo, origem, etapa e MIME da evidência seria aceita pelo banco.

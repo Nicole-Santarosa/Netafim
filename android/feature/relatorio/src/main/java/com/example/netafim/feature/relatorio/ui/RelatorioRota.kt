@@ -77,19 +77,30 @@ fun RelatorioRota(
         onCapturarVideoAtividade = {
             evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.ATIVIDADE)
         },
+        // Foto e vídeo do atendimento (etapa 'geral' no banco). Usa o mesmo controlador das
+        // outras etapas, só mudando a etapa; é o que cumpre evidencia_geral em Programação de
+        // Feiras e Treinamento (fn_valida_finalizacao, linhas 1815 a 1818).
+        onCapturarFotoGeral = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.GERAL)
+        },
+        onCapturarVideoGeral = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.GERAL)
+        },
         onSelecionarPdfAnexo = abrirSeletorPdf,
-        onExportarAssinaturaEspecialista = { tracos, largura, altura ->
+        // O nome digitado na tela de assinatura chega junto com os traços e segue para o
+        // ViewModel, que grava em nome_assinante (NOT NULL no banco, linha 662).
+        onExportarAssinaturaEspecialista = { tracos, largura, altura, nome ->
             armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "especialista")
-                .onSuccess { caminho -> viewModel.confirmarAssinaturaEspecialista(caminho) }
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaEspecialista(caminho, nome) }
                 .onFailure { erro ->
                     viewModel.registrarFalhaEvidenciaOuAssinatura(
                         erro.message ?: "Falha ao exportar assinatura do especialista."
                     )
                 }
         },
-        onExportarAssinaturaCliente = { tracos, largura, altura ->
+        onExportarAssinaturaCliente = { tracos, largura, altura, nome ->
             armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "cliente")
-                .onSuccess { caminho -> viewModel.confirmarAssinaturaCliente(caminho) }
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaCliente(caminho, nome) }
                 .onFailure { erro ->
                     viewModel.registrarFalhaEvidenciaOuAssinatura(
                         erro.message ?: "Falha ao exportar assinatura do cliente."
@@ -107,9 +118,14 @@ fun RelatorioRota(
     onCapturarVideoConstatacao: () -> Unit,
     onCapturarFotoAtividade: () -> Unit,
     onCapturarVideoAtividade: () -> Unit,
+    // Captura de foto e vídeo na etapa geral; a tela de Plano de Ação só usa nos motivos
+    // em que o catálogo exige evidência geral.
+    onCapturarFotoGeral: () -> Unit,
+    onCapturarVideoGeral: () -> Unit,
     onSelecionarPdfAnexo: () -> Unit,
-    onExportarAssinaturaEspecialista: (List<List<Pair<Float, Float>>>, Float, Float) -> Unit,
-    onExportarAssinaturaCliente: (List<List<Pair<Float, Float>>>, Float, Float) -> Unit,
+    // Traços da assinatura, largura e altura do quadro e o nome de quem assinou.
+    onExportarAssinaturaEspecialista: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
+    onExportarAssinaturaCliente: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -167,6 +183,8 @@ fun RelatorioRota(
                         rascunho = rascunho,
                         onPlanoAcaoChange = viewModel::atualizarPlanoAcao,
                         onConclusaoVisitaChange = viewModel::atualizarConclusaoVisita,
+                        onCapturarFotoGeral = onCapturarFotoGeral,
+                        onCapturarVideoGeral = onCapturarVideoGeral,
                         onSelecionarPdfAnexo = onSelecionarPdfAnexo,
                         onRemoverEvidencia = viewModel::removerEvidencia
                     )
