@@ -55,7 +55,21 @@ class EvidenciaArmazenamentoLocal(private val context: Context) {
             }
 
             if (!destino.exists() || destino.length() <= 0L) {
+                destino.delete()
                 return Result.failure(IOException("Falha ao armazenar o PDF no diretório privado do aplicativo."))
+            }
+
+            val cabecalho = ByteArray(4)
+            val lidos = destino.inputStream().use { it.read(cabecalho) }
+            val ehPdfValido = lidos == 4 &&
+                    cabecalho[0] == '%'.code.toByte() &&
+                    cabecalho[1] == 'P'.code.toByte() &&
+                    cabecalho[2] == 'D'.code.toByte() &&
+                    cabecalho[3] == 'F'.code.toByte()
+
+            if (!ehPdfValido) {
+                destino.delete()
+                return Result.failure(IOException("O arquivo selecionado não é um documento PDF válido."))
             }
 
             Result.success(destino)

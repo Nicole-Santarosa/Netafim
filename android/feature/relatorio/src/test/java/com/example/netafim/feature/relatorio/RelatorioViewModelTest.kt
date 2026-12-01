@@ -74,19 +74,24 @@ class RelatorioViewModelTest {
         etapa: EtapaEvidencia,
         arquivo: File,
         tipo: TipoEvidencia = TipoEvidencia.FOTO,
+        origem: OrigemCapturaEvidencia = if (tipo == TipoEvidencia.DOCUMENTO) {
+            OrigemCapturaEvidencia.ANEXO
+        } else {
+            OrigemCapturaEvidencia.CAMERA_APP
+        },
         disponivel: Boolean = true
     ): EvidenciaItem = EvidenciaItem(
         id = id,
         etapa = etapa,
         tipo = tipo,
-        origemCaptura = if (tipo == TipoEvidencia.DOCUMENTO) {
-            OrigemCapturaEvidencia.ANEXO
-        } else {
-            OrigemCapturaEvidencia.CAMERA_APP
-        },
+        origemCaptura = origem,
         caminhoLocal = arquivo.absolutePath,
         nomeArquivo = arquivo.name,
-        mimeType = if (tipo == TipoEvidencia.DOCUMENTO) "application/pdf" else "image/jpeg",
+        mimeType = when (tipo) {
+            TipoEvidencia.DOCUMENTO -> "application/pdf"
+            TipoEvidencia.VIDEO -> "video/mp4"
+            TipoEvidencia.FOTO -> "image/jpeg"
+        },
         tamanhoBytes = arquivo.length(),
         disponivel = disponivel
     )
@@ -244,10 +249,46 @@ class RelatorioViewModelTest {
     }
 
     @Test
-    fun evidenciasVaziasInexistentesEAssinaturasIndependentesSaoTratadas() {
+    fun evidenciaDeAtividadeNaoSubstituiConstatacaoERemocaoExigeNovaValidacao() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val evAtividade = criarArquivoValido("ativ.mp4", "video-bytes".toByteArray())
+        val evConstatacao = criarArquivoValido("const.jpg", "foto-bytes".toByteArray())
+
+        vm.atualizarMotivo(MotivoAtendimento.POS_VENDA)
+        vm.atualizarDescricaoConstatacoes("Pressão baixa")
+        vm.adicionarEvidencia(
+            evidenciaReal(
+                id = "ev-ativ",
+                etapa = EtapaEvidencia.ATIVIDADE,
+                arquivo = evAtividade,
+                tipo = TipoEvidencia.VIDEO,
+                origem = OrigemCapturaEvidencia.CAMERA_APP
+            )
+        )
+        assertFalse(vm.avancarEtapa())
+
+        vm.adicionarEvidencia(
+            evidenciaReal(
+                id = "ev-const",
+                etapa = EtapaEvidencia.CONSTATACAO,
+                arquivo = evConstatacao,
+                tipo = TipoEvidencia.FOTO,
+                origem = OrigemCapturaEvidencia.CAMERA_APP
+            )
+        )
+        assertTrue(vm.avancarEtapa())
+
+        vm.removerEvidencia("ev-const")
+        vm.selecionarEtapa(EtapaRelatorio.CONSTATACOES)
+        assertFalse(vm.avancarEtapa())
+    }
+
+    @Test
+    fun evidenciasVaziasInexistentesIndisponiveisEAssinaturasIndependentesSaoTratadas() {
         val repo = FakeRelatorioRepositorio()
         val vm = criarVm(repo)
         val pdfVazio = criarArquivoValido("vazio.pdf", ByteArray(0))
+        val anexoPdfValido = criarArquivoValido("manual.pdf", "%PDF-1.4\nconteudo".toByteArray())
         val assEsp = criarArquivoValido("esp.png")
         val assCli = criarArquivoValido("cli.png")
         val arquivoInexistente = File(tempFolder.root, "nao_existe.png").absolutePath
@@ -260,6 +301,9 @@ class RelatorioViewModelTest {
         assertFalse(itemVazioNoEstado.disponivel)
         assertEquals("Evidência sem arquivo válido ou indisponível.", vm.uiState.value.mensagemErro)
 
+        vm.adicionarEvidencia(evidenciaReal("ev-pdf", EtapaEvidencia.ANEXO_EXTRA, anexoPdfValido, TipoEvidencia.DOCUMENTO))
+        assertTrue(vm.avancarEtapa())
+
         vm.confirmarAssinaturaEspecialista(arquivoInexistente, "Especialista")
         assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
 
@@ -268,6 +312,7 @@ class RelatorioViewModelTest {
         vm.limparAssinaturaCliente()
 
         assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals(assEsp.absolutePath, vm.uiState.value.rascunho.assinaturaEspecialista.caminhoImagemLocal)
         assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
         assertNull(vm.uiState.value.rascunho.assinaturaCliente.caminhoImagemLocal)
     }
