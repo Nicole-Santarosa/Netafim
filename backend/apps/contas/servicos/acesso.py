@@ -107,6 +107,9 @@ def autenticar(
                         "Informe o identificador do aparelho para entrar.",
                         "dispositivo_obrigatorio",
                     )
+                elif recusa := _recusa_do_aparelho(usuario, dispositivo):
+                    # Já neste passo: é aqui que o app sabe gerar outro identificador e repetir.
+                    erro = recusa
                 else:
                     desafio = mfa.emitir_desafio(
                         usuario.pk,
@@ -177,6 +180,10 @@ def concluir_login_mfa(desafio: str, codigo: str, *, request=None):
             _registrar_login(usuario.pk, False, ip, agente)  # o banco audita e não anda o contador
             mfa.invalidar_desafios(usuario.pk)
             erro = CredenciaisInvalidas()
+        elif recusa := _recusa_do_aparelho(usuario, dispositivo):
+            # Antes de olhar o código: código usado e desafio não voltam se a sessão for recusada
+            # depois. O aparelho pode ter mudado de dono ou sido revogado desde o passo 1.
+            erro = recusa
         else:
             metodo = mfa.verificar_segundo_fator(usuario.pk, codigo)
             if metodo is None:
@@ -226,6 +233,23 @@ def _abrir_sessao(usuario: Usuario, dados: DadosDispositivo | None, ip: str | No
     contexto.definir_ator(usuario.pk)
     aparelho = _registrar_dispositivo(usuario, dados)
     return tokens.emitir_sessao(usuario, id_dispositivo=aparelho.pk, ip=ip)
+
+
+def _recusa_do_aparelho(usuario: Usuario, dados: DadosDispositivo) -> ErroNegocio | None:
+    """
+    O erro que ``_registrar_dispositivo`` daria para este aparelho, ou ``None``. Não grava nada.
+
+    Faz o registro num savepoint e desfaz: é assim que se percebe o aparelho de outra pessoa que o
+    RLS esconde. O ator definido aqui é desfeito junto com o savepoint.
+    """
+    try:
+        with transaction.atomic():
+            contexto.definir_ator(usuario.pk)
+            _registrar_dispositivo(usuario, dados)
+            transaction.set_rollback(True)
+    except ErroNegocio as exc:
+        return exc
+    return None
 
 
 def _aparelho_de_outro_usuario() -> ErroNegocio:
