@@ -54,8 +54,10 @@ tags:
     Sincronização com o aplicativo (pull e push). As duas rotas são
     independentes: quem orquestra o ciclo (ordem de push e pull) é o app,
     decisão do grupo ainda pendente. As duas rotas estão na branch
-    rafael-atendimentos-models, sem merge na main, com 316 testes passando e
-    sem teste com JWT real (usam force_authenticate). Veja docs/api/sync.md.
+    rafael-atendimentos-models, com 355 testes passando, sem merge na main. O
+    módulo de acesso já está na main (PR #7), mas esta branch ainda não foi
+    rebaseada, então os testes usam force_authenticate e não há teste com JWT
+    real. Veja docs/api/sync.md.
 security:
 - jwtAuth: []
 paths:
@@ -358,6 +360,12 @@ paths:
         sobreposição de 1.000 (desde = max(0, cursor - 1000)) e aplicar de forma
         idempotente. O atendimento excluído logicamente desce como tombstone.
         Repita a chamada com desde igual ao cursor enquanto tem_mais for true.
+        A janela de sobreposição de 1.000 conta posições globais da seq_sync,
+        compartilhada por 22 tabelas, e não atendimentos. A perda silenciosa de
+        posição foi reproduzida pelo Rodrigo em PostgreSQL. A trava consultiva
+        com lock_timeout (seção 2, regra 4 do sync.md) está proposta e não
+        implementada, aguardando o de acordo do grupo. Até lá, o caminho de
+        recuperação é a resincronização completa (seção 4 do sync.md).
 
         Limitação conhecida: os eventos de histórico reagendado, reclassificado e
         editado_pos_finalizacao não avançam o sync_seq do atendimento, então só
@@ -425,8 +433,9 @@ paths:
         Idempotência: criar nunca duplica (a chave é o UUID do app). Atualizar
         nunca soma a versao duas vezes (UPDATE com WHERE versao), mas o reenvio
         de uma atualização cuja resposta se perdeu volta como conflito_de_versao
-        falso, porque o servidor não guarda as operações já processadas (não há
-        tabela de operações nem migração 009 nesta versão). O registro_servidor
+        falso, porque o servidor não guarda as operações já processadas (a
+        tabela de operações, migração 020, está em desenvolvimento na branch do
+        Douglas, sem PR aberto, e não existe nesta versão). O registro_servidor
         do conflito deixa o app perceber que a atualização já foi aplicada.
 
         Duplicado: se o UUID da criação já existe, o servidor relê o atendimento.
@@ -445,6 +454,14 @@ paths:
         A chamada das funções de notificação (migração 015) não foi implementada:
         há só um ponto de extensão comentado no código, depois da criação.
         Conflitos não são gravados em sync_conflito nesta versão.
+
+        Deadlock entre lotes. Dois lotes simultâneos com as mesmas operações em
+        ordem inversa podem causar deadlock (40P01), reproduzido pelo Rodrigo.
+        Proposta: tratar 40P01 e 40001 como falha repetível do lote, com a
+        transação revertida, nada aplicado e o app reenviando o mesmo lote,
+        seguro pela idempotência de id_operacao. Estado: proposto e não
+        implementado. Hoje o push trata só 23505. Depende da confirmação da
+        Pessoa 4 (seção 3.8 do sync.md).
       requestBody:
         required: true
         content:
@@ -916,6 +933,12 @@ components:
           type: string
           format: date-time
           nullable: true
+          description: >-
+            Definida pelo servidor. Com a migração 022 (PR #50, ainda não
+            aplicada), o valor enviado pelo app é ignorado, o banco grava o
+            relógio do servidor quando o atendimento passa a resolvido, e depois
+            disso qualquer mudança é recusada. Quem resolve sem conexão fica com
+            a data em que o servidor recebeu a mudança.
         data_encerramento:
           type: string
           format: date-time
