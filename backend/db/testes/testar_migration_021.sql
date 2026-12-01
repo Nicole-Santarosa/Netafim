@@ -28,9 +28,11 @@
 -- Resultado: uma tabela com OK, FALHA ou NAO EXECUTADO por teste e uma linha RESUMO no fim. O aceite exige
 -- RESUMO = OK (7 testes, zero FALHA e zero NAO EXECUTADO).
 --
--- Este script NÃO foi executado de ponta a ponta por quem o escreveu: foi conferido só contra as definições
--- lidas do banco real. Foi validado no banco real, numa transação desfeita, apenas o ALTER POLICY e a
--- expressão da policy (tabela-verdade com o usuário 13). A primeira execução real é a do ambiente isolado.
+-- Executado de ponta a ponta em PostgreSQL 16 isolado, com a base, 004, 005, 007, 008, 010, 011, 013, 016 e a
+-- 012_prazo_avaliacao_30_dias do PR #13: antes da 021, falham T1, T4, T5 e T6; depois dela, e com ela
+-- reaplicada, RESUMO = OK. A 012 antiga desta branch não entrou porque exige pg_cron, ausente nesse ambiente.
+-- No banco real foi validado, numa transação desfeita, apenas o ALTER POLICY e a expressão da policy
+-- (tabela-verdade com o usuário 13).
 -- =====================================================================
 begin;
 
