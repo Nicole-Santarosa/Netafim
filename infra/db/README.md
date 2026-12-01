@@ -55,7 +55,7 @@ tem acesso ao banco e sabe o estado real.
 
 A `016_auditoria_dominio_email_corporativo.sql` foi aplicada no Supabase em 21/11/2026, por decisão da Pessoa 1, **antes** de o número e o "de acordo" do grupo estarem registrados, fora do que dizem as regras 2 e 5. A confirmação veio depois, em novembro, e está registrada no PR #33.
 
-Para desfazer (os eventos já gravados em `log_auditoria` permanecem, porque a trilha é imutável):
+Para desfazer, quem administra o banco executa os comandos abaixo. Com isso, as alterações em domínios corporativos deixam de gerar evento de auditoria; os eventos já gravados em `log_auditoria` permanecem, porque a trilha é imutável:
 
 ```sql
 drop trigger if exists trg_dominio_depois on dominio_email_corporativo;
