@@ -142,8 +142,10 @@ sealed interface ResultadoDaOperacao {
      * 409 operacao_reutilizada: o mesmo id de operação chegou com outro usuário ou com conteúdo diferente do
      * que o servidor já tinha guardado para ele. Em condições normais não acontece, porque o app nunca gera
      * outro id nem altera uma operação já enfileirada, então indica defeito. A camada local marca o registro
-     * como ERRO e não reenvia sozinha. Depende de uma tabela de operações processadas que ainda não existe
-     * no servidor (proposta).
+     * como ERRO e não reenvia sozinha. Depende da tabela sync_operacao (migração 020), escrita na branch do
+     * Douglas e ainda sem validação nem aplicação, e da implementação no push do PR #3, que ainda não grava
+     * nela. Enquanto isso o servidor não devolve este resultado, e uma atualização reenviada depois de
+     * resposta perdida volta como ConflitoDeVersao.
      *
      * No contrato proposto o servidor responde isso como rejeitado, com status 409 e codigo
      * "operacao_reutilizada". A camada de dados converte essa resposta para este tipo, para o tratamento
@@ -237,6 +239,11 @@ sealed interface FalhaDePersistenciaLocal {
     /**
      * O erro aconteceu ao aplicar no aparelho uma página do PULL. A página inteira conta como não aplicada
      * e o cursor não é persistido. [causa] é a descrição do erro.
+     *
+     * A aplicação da página acontece numa única transação Room, que inclui os atendimentos e o histórico da
+     * página: ou tudo é gravado, ou nada. O cursor fica no DataStore, que não participa dessa transação,
+     * então é persistido só depois do commit. Se o app parar entre o commit e a gravação do cursor, a mesma
+     * página volta no ciclo seguinte e é reaplicada sem efeito colateral, porque a aplicação é idempotente.
      */
     data class AoAplicarPagina(val causa: String) : FalhaDePersistenciaLocal
 }
