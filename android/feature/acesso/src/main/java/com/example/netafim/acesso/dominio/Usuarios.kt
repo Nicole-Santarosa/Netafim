@@ -113,7 +113,7 @@ fun acoesPermitidas(ator: Usuario, alvo: Usuario): AcoesDoUsuario {
                 (alvo.situacao == SituacoesUsuario.BLOQUEADO && atorNetafimAdmin)
             ),
         // A API aceita pendente e ativo que ainda não definiu a senha; com senha, responde convite_ja_aceito.
-        reenviarConvite = criar &&
+        reenviarConvite = criar && alvo.convitePendente &&
             (alvo.situacao == SituacoesUsuario.PENDENTE || alvo.situacao == SituacoesUsuario.ATIVO),
         definirPerfil = ator.temPermissao(Permissoes.DEFINIR_PERFIL) && alvo.organizacao != null,
         excluir = excluir,

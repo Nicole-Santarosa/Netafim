@@ -104,6 +104,7 @@ data class UsuarioDto(
     val perfil: PerfilDto? = null,
     val permissoes: List<String> = emptyList(),
     @SerialName("exige_troca_senha") val exigeTrocaSenha: Boolean = false,
+    @SerialName("convite_pendente") val convitePendente: Boolean = false,
 ) {
     fun paraDominio() = Usuario(
         id = idUsuario,
@@ -115,6 +116,7 @@ data class UsuarioDto(
         organizacao = organizacao?.let { Organizacao(it.tipo, it.id, it.nome) },
         permissoes = permissoes.toSet(),
         exigeTrocaSenha = exigeTrocaSenha,
+        convitePendente = convitePendente,
     )
 }
 

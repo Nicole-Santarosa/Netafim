@@ -69,7 +69,7 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 - ninguém gerencia a si mesmo pela lista;
 - o **Netafim Admin** gerencia todos; só ele desbloqueia contas e define o perfil (permissão `definir_perfil`);
 - o **admin de distribuidor ou de cliente** gerencia só usuários de nível Usuário da própria organização;
-- **reenviar convite** só para pendente; **ativar** só para inativo (ou bloqueado, para o Netafim Admin); **desativar** só para ativo; desativar e excluir pedem confirmação.
+- **reenviar convite** só para pendente ou ativo que ainda não definiu a senha (`convite_pendente` da API); **ativar** só para inativo (ou bloqueado, para o Netafim Admin); **desativar** só para ativo; desativar e excluir pedem confirmação.
 
 ### 2.3.1 MFA e aparelhos no detalhe do usuário
 
