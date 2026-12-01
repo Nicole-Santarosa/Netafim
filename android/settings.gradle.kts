@@ -26,3 +26,6 @@ rootProject.name = "NetafimPosVenda"
 
 include(":app")
 include(":feature:acesso")
+
+// Módulo de funcionalidades do aplicativo.
+include(":core:modelo")
