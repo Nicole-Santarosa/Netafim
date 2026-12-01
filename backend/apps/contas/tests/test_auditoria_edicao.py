@@ -55,3 +55,13 @@ def test_edicao_recusada_nao_gera_evento(como, banco_sql, netafim_admin, netafim
 
     assert r.status_code in (403, 404), r.data
     assert banco_sql.um(CONSULTA.format("count(*)")) == 0
+
+
+def test_edicao_so_do_telefone_cita_so_o_telefone(como, banco_sql, netafim_admin, netafim_usuario):
+    r = _editar(como, netafim_admin, netafim_usuario, {"telefone": "11988887777"})
+
+    assert r.status_code == 200, r.data
+    assert banco_sql.um(CONSULTA.format("count(*)")) == 1
+    texto = banco_sql.um(CONSULTA.format("detalhes::text"))
+    assert json.loads(texto) == {"operacao": "editar_usuario", "campos": ["telefone"]}
+    assert "11988887777" not in texto
