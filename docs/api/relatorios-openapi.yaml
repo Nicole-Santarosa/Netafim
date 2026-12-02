@@ -32,23 +32,33 @@ info:
     Ordem que o aparelho precisa respeitar
     1. atendimento (já existe no contrato de atendimentos);
     2. relatório em rascunho (com o especialista responsável);
-    3. evidências (todas, antes de finalizar);
-    4. assinaturas (depois de o conteúdo estar completo: a assinatura vale para o conteúdo
-       daquele instante);
+    3. metadados de todas as evidências;
+    4. assinaturas, depois que o conteúdo estiver completo;
     5. finalizar;
-    6. só depois do 200 de finalizar, a passagem do atendimento para `resolvido` (contrato de
-       atendimentos). O banco recusa `resolvido` sem relatório finalizado (migração 013,
-       `resolver exige o relatório finalizado`, 23514).
-    Alterar o texto do relatório depois de assinado invalida a assinatura para a finalização (o
-    banco confere versão e hash).
+    6. só depois de HTTP 200 em finalizar, alterar o atendimento para resolvido
+       (contrato de atendimentos; o banco recusa resolvido sem relatório finalizado).
+    Alterar o relatório após a assinatura invalida essa assinatura para a finalização.
+
+    Confirmação do registro dos metadados de evidência
+    - HTTP 201 confirma a criação somente quando o corpo é válido, retorna o mesmo
+      id_evidencia e repete com os mesmos valores todos os campos enviados em EvidenciaEntrada.
+    - HTTP 200 confirma somente a repetição idempotente com o mesmo id_evidencia e os
+      mesmos valores de metadados. O aparelho preserva o registro devolvido pelo servidor.
+    - Status sem corpo válido, identificador divergente ou qualquer campo enviado divergente
+      não confirma o registro. HTTP 409 por conteúdo diferente e rejeições 400, 403, 404
+      ou 422 também não confirmam.
 
     Dependência entre as operações de um mesmo atendimento
-    - Se uma operação for recusada (409 ou 422), as seguintes do mesmo atendimento não são
-      enviadas: ficam na fila local até a recusa ser resolvida (por exemplo, não finalizar sem
-      uma evidência que voltou 422). Os outros atendimentos seguem normalmente.
-    - Os metadados das evidências vão antes de finalizar; o envio do arquivo pode vir depois,
-      porque o acompanhamento do upload continua liberado depois de finalizado.
-
+    - O aparelho envia as operações na ordem acima. Envia uma operação de metadados de
+      evidência por vez; a próxima só fica elegível após confirmar a anterior.
+    - Enquanto uma operação não for confirmada, as operações seguintes do mesmo atendimento
+      permanecem na fila. Em 409 ou 422, não há reenvio automático; a dependência só é
+      liberada depois que a recusa/conflito for resolvido explicitamente. Outros atendimentos
+      continuam independentes.
+    - Finalizar só fica elegível depois que todos os registros de metadados das evidências
+      daquele relatório estiverem confirmados pelo servidor. O upload dos arquivos é separado:
+      seu estado local pode continuar pendente, em processamento ou com erro; ele não bloqueia
+      finalizar e a finalização não altera o estado nem as tentativas de upload.
     Resultado do PUT do relatório
     - 200 vale tanto para "atualizado" quanto para "idêntico ao que já estava gravado". O corpo
       traz o relatório como está no servidor (com `versao`), então o aparelho trata os dois como
@@ -186,8 +196,12 @@ paths:
         - `tamanho_bytes` de 1 a 1073741824; `hash_arquivo` SHA-256 em hexadecimal minúsculo;
         - `latitude` e `longitude` juntas ou ausentes (opcionais).
 
-        Repetir o mesmo `id_evidencia` com os mesmos dados responde 200 com o registro. Com o
-        relatório finalizado, só o Netafim Admin acrescenta evidência (migração 026).
+        Repetir o mesmo id_evidencia com os mesmos dados responde 200 com o registro. O aparelho
+        considera o registro confirmado somente com HTTP 201 e corpo válido contendo o mesmo
+        id_evidencia e os mesmos valores dos campos enviados, ou com HTTP 200 idempotente sob
+        esse mesmo critério. HTTP 409 por conteúdo diferente, HTTP 400, 403, 404 ou 422, corpo
+        ausente/inválido, identificador divergente ou metadados divergentes não confirmam o
+        registro. O relatório finalizado só aceita novas evidências do Netafim Admin (migração 026).
 
         A evidência da etapa `geral` é a exigida em Treinamento e Programação de Feiras; PDF
         nunca vale como evidência geral.
