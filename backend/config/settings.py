@@ -301,6 +301,8 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # O esquema gerado cobre só o acesso; atendimentos e sync têm contrato próprio em docs/api.
+    "PREPROCESSING_HOOKS": ["apps.core.esquema.somente_acesso"],
     "ENUM_NAME_OVERRIDES": {
         "TipoOrganizacaoEnum": "apps.contas.constantes.TipoOrganizacao",
         "SituacaoUsuarioEnum": "apps.contas.constantes.SituacaoUsuario",
