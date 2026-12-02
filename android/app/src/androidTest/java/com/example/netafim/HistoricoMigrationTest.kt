@@ -205,7 +205,8 @@ class HistoricoMigrationTest {
             // Registra as migrações personalizadas.
             .addMigrations(
                 NetafimDatabase.MIGRATION_1_2,
-                NetafimDatabase.MIGRATION_2_3
+                NetafimDatabase.MIGRATION_2_3,
+                NetafimDatabase.MIGRATION_3_4
             )
             .build()
 
@@ -227,8 +228,8 @@ class HistoricoMigrationTest {
     }
 
     @Test
-    // Testa se o banco de dados é migrado corretamente para a versão 3.
-    fun deveMigrarVersao2Para3PreservandoDados() {
+    // Testa se o banco de dados migra da versão 2 até a versão atual preservando dados.
+    fun deveMigrarVersao2Para4PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -237,7 +238,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            3,
+            4,
             database.openHelper.readableDatabase.version
         )
 
@@ -248,6 +249,7 @@ class HistoricoMigrationTest {
 
         // Verifica se a nova tabela foi criada.
         assertEquals(0, contarRegistros("HISTORICO_LOCAL"))
+        assertEquals(0, contarRegistros("EVIDENCIA_SYNC"))
 
         // Verifica se os índices da nova tabela foram criados.
         val cursor = database.openHelper.readableDatabase.query(

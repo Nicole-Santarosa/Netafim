@@ -11,15 +11,16 @@ import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
 
-// Banco de dados local do aplicativo, responsável por armazenar os atendimentos e as operações de sincronização. Isso permite que os repositórios acessem suas respectivas tabelas por meio do Room.
+// Banco local dos atendimentos, das operações de sincronização, do histórico e dos metadados de evidência.
 @Database(
     entities = [
         AtendimentoEntity::class,
         SyncOperationEntity::class,
         SyncConflictEntity::class,
-        HistoricoEntity::class
+        HistoricoEntity::class,
+        EvidenciaSyncEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -36,6 +37,9 @@ abstract class NetafimDatabase : RoomDatabase() {
 
     // DAO responsável pelas operações de histórico dos atendimentos.
     abstract fun historicoDao(): HistoricoDao
+
+    // DAO responsável pelo registro remoto e pelo upload separado das evidências.
+    abstract fun evidenciaSyncDao(): EvidenciaSyncDao
 
     companion object {
 
@@ -144,6 +148,40 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Cria a associação local entre evidências, fila PUSH e finalização do relatório.
+         * Operações antigas recebem idAtendimento nulo e continuam preservadas na fila.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN idAtendimento TEXT")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS EVIDENCIA_SYNC (
+                        usuarioDonoId INTEGER NOT NULL,
+                        idAtendimento TEXT NOT NULL,
+                        idEvidencia TEXT NOT NULL,
+                        idOperacaoRegistro TEXT NOT NULL,
+                        metadadosJson TEXT NOT NULL,
+                        registroConfirmadoNoServidor INTEGER NOT NULL,
+                        registroServidorJson TEXT,
+                        statusUpload TEXT NOT NULL,
+                        tentativasUpload INTEGER NOT NULL,
+                        PRIMARY KEY(usuarioDonoId, idEvidencia)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE INDEX IF NOT EXISTS
+                    index_EVIDENCIA_SYNC_usuarioDonoId_idAtendimento
+                    ON EVIDENCIA_SYNC (usuarioDonoId, idAtendimento)
+                """)
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_EVIDENCIA_SYNC_usuarioDonoId_idOperacaoRegistro
+                    ON EVIDENCIA_SYNC (usuarioDonoId, idOperacaoRegistro)
+                """)
+            }
+        }
+
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
@@ -156,10 +194,11 @@ abstract class NetafimDatabase : RoomDatabase() {
                     NetafimDatabase::class.java,
                     "netafim_local.db"
                 )
-                    // Registra a migração da versão 1 para a versão 2 e de 2 para 3.
+                    // Registra as migrações sequenciais até a versão atual sem descartar dados locais.
                     .addMigrations(
                         MIGRATION_1_2,
-                        MIGRATION_2_3
+                        MIGRATION_2_3,
+                        MIGRATION_3_4
                     )
                     .build().also { INSTANCE = it }
             }

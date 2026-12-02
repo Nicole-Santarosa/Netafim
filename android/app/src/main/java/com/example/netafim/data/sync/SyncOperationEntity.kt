@@ -20,13 +20,13 @@ data class SyncOperationEntity(
     // Proprietário da operação: ID do usuário autenticado.
     val usuarioDonoId: Int,
 
-    // Entidade relacionada: atendimento ou evidencia.
+    // Entidade relacionada: atendimento, evidencia ou relatório.
     val entidade: String,
 
     // UUID do registro relacionado.
     val id: String,
 
-    // Tipo da operação: criar ou atualizar.
+    // Tipo da operação: criar, atualizar ou finalizar relatório.
     val tipo: String,
 
     // Nula quando se trata de uma criação.
@@ -42,5 +42,8 @@ data class SyncOperationEntity(
     val tentativas: Int = 0,
 
     // Estado atual da operação.
-    val estado: String
+    val estado: String,
+
+    // Atendimento de origem, usado para aplicar dependências entre relatório e evidências.
+    val idAtendimento: String? = null
 )

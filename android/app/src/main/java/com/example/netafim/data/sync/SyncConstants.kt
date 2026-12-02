@@ -6,6 +6,8 @@ package com.example.netafim.data.sync
 object SyncEntityType {
     const val ATENDIMENTO = "atendimento"
     const val EVIDENCIA = "evidencia"
+    // Identifica operações de rascunho e finalização do relatório.
+    const val RELATORIO = "relatorio"
 }
 
 /**
@@ -16,4 +18,6 @@ object SyncEntityType {
 object SyncOperationType {
     const val CRIAR = "criar"
     const val ATUALIZAR = "atualizar"
+    // Finalização depende dos registros de evidência confirmados pelo servidor.
+    const val FINALIZAR_RELATORIO = "finalizar_relatorio"
 }

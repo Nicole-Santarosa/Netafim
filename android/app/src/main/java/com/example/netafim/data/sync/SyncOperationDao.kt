@@ -11,11 +11,30 @@ interface SyncOperationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun inserir(operacao: SyncOperationEntity)
 
+    // Um erro de evidência bloqueia as operações posteriores do mesmo atendimento; a própria
+    // evidência mais antiga permanece elegível para envio. Finalizar exige confirmação de todas.
     @Query("""
-        SELECT * FROM OPERACAO_SYNC
-        WHERE usuarioDonoId = :usuarioDonoId
-        AND estado = :estado
-        ORDER BY rowid ASC
+        SELECT operacao.* FROM OPERACAO_SYNC AS operacao
+        WHERE operacao.usuarioDonoId = :usuarioDonoId
+        AND operacao.estado = :estado
+        AND (
+            operacao.idAtendimento IS NULL
+            OR NOT EXISTS (
+                SELECT 1 FROM EVIDENCIA_SYNC AS evidencia
+                LEFT JOIN OPERACAO_SYNC AS registro
+                    ON registro.usuarioDonoId = evidencia.usuarioDonoId
+                    AND registro.idOperacao = evidencia.idOperacaoRegistro
+                WHERE evidencia.usuarioDonoId = operacao.usuarioDonoId
+                AND evidencia.idAtendimento = operacao.idAtendimento
+                AND evidencia.registroConfirmadoNoServidor = 0
+                AND evidencia.idOperacaoRegistro != operacao.idOperacao
+                AND (
+                    (operacao.entidade = 'relatorio' AND operacao.tipo = 'finalizar_relatorio')
+                    OR (registro.rowid IS NOT NULL AND registro.rowid < operacao.rowid)
+                )
+            )
+        )
+        ORDER BY operacao.rowid ASC
     """)
     suspend fun listarPorEstado(
         usuarioDonoId: Int,

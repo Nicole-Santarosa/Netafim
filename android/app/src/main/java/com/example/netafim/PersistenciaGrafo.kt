@@ -6,6 +6,7 @@ import com.example.netafim.data.repository.AtendimentoRepository
 import com.example.netafim.data.repository.SyncOperationRepository
 import com.example.netafim.data.repository.SyncConflictRepository
 import com.example.netafim.data.repository.HistoricoRepository
+import com.example.netafim.data.repository.EvidenciaSyncRepository
 
 /**
  * Centraliza a inicialização dos repositórios de persistência local.
@@ -19,6 +20,7 @@ object PersistenciaGrafo {
     private lateinit var conflitosSyncLocal: SyncConflictRepository // Repositório de conflitos de sincronização.
 
     private lateinit var historicoLocal: HistoricoRepository // Repositório de histórico dos atendimentos.
+    private lateinit var evidenciasSyncLocal: EvidenciaSyncRepository // Registro e dependências das evidências.
 
     private var inicializado = false // Indica se a persistência local já foi inicializada.
 
@@ -51,6 +53,11 @@ object PersistenciaGrafo {
         // Repositório de histórico dos atendimentos.
         historicoLocal = HistoricoRepository(
             historicoDao = bancoLocal.historicoDao()
+        )
+
+        // Mantém a confirmação dos metadados separada do status de upload.
+        evidenciasSyncLocal = EvidenciaSyncRepository(
+            banco = bancoLocal
         )
 
         inicializado = true // Marca a persistência local como inicializada.
@@ -98,5 +105,12 @@ object PersistenciaGrafo {
                 "PersistenciaGrafo ainda não foi inicializado."
             }
             return historicoLocal
+        }
+
+    /** Disponibiliza o repositório de evidências. */
+    val repositorioEvidenciasSync: EvidenciaSyncRepository
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return evidenciasSyncLocal
         }
 }
