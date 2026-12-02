@@ -34,8 +34,10 @@ backend/db/testes/
 `012_prazo_avaliacao_30_dias.sql` muda o prazo padrão da avaliação de 7 para 30 dias e remove o job
 `encerrar_atendimentos_vencidos`, se ele existir. Não cria job e não exige `pg_cron`. Ela substitui a
 proposta anterior, que agendava o encerramento automático e nunca foi aplicada. O mesmo prazo vale para a
-passagem manual para `encerrado_sem_avaliacao`. A verificação diária da seção 9.3 da Documentação Técnica
-ainda depende de o grupo definir o que ela faz.
+passagem manual para `encerrado_sem_avaliacao`. Não há verificação diária: o job foi dispensado pelo grupo
+(PR #13, 30/11 e 01/12/2026) e a elegibilidade da avaliação é verificada no registro da resposta, em
+`fn_registrar_resposta_pesquisa` (migração 022), com o prazo de `fn_prazo_avaliacao_dias()`. A retirada do
+`EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` fica para a migração 025, em PR próprio.
 
 ## Ordem de 008 e 013
 
