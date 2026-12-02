@@ -5,10 +5,16 @@ import json
 import psycopg
 import pytest
 from django.urls import reverse
+from psycopg.conninfo import make_conninfo
 
 from apps.contas.servicos import titular
 
-from .conftest import MIGRACAO_TITULAR
+from .conftest import (
+    MIGRACAO_ANONIMIZAR_AUTORIZA,
+    MIGRACAO_TITULAR,
+    SENHA_APP_DJANGO,
+    _conninfo,
+)
 from .test_autenticacao import logar
 
 MEUS = reverse("me-solicitacoes-lgpd")
@@ -425,6 +431,41 @@ def test_sem_a_migracao_010_a_exportacao_continua_funcionando(
 
 
 # --------------------------------------------------------------------------- revisão #10 e #11
+
+
+def _chamar_anonimizar(banco, ator, alvo):
+    """Chama a função direto no banco, como app_django, sem passar pela API."""
+    dsn = make_conninfo(_conninfo(banco), user="app_django", password=SENHA_APP_DJANGO)
+    with psycopg.connect(dsn) as conn:
+        if ator is not None:
+            conn.execute("select set_config('app.current_user_id', %s, true)", [str(ator)])
+        conn.execute("select fn_anonimizar_usuario(%s)", [alvo])
+
+
+@pytest.mark.parametrize("quem", [None, "netafim_usuario", "distrib_admin", "proprio_admin"])
+def test_banco_recusa_anonimizacao_por_quem_nao_pode(
+    request, banco, banco_sql, netafim_admin, cliente_usuario, quem
+):
+    alvo = cliente_usuario.pk
+    if quem == "proprio_admin":
+        ator = alvo = netafim_admin.pk
+    else:
+        ator = request.getfixturevalue(quem).pk if quem else None
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        _chamar_anonimizar(banco, ator, alvo)
+    assert banco_sql.um("select deletado_em from usuario where id_usuario = %s", alvo) is None
+
+
+def test_banco_deixa_o_netafim_admin_anonimizar_outra_conta(
+    banco, banco_sql, netafim_admin, cliente_usuario
+):
+    _chamar_anonimizar(banco, netafim_admin.pk, cliente_usuario.pk)
+    assert banco_sql.um("select deletado_em from usuario where id_usuario = %s", cliente_usuario.pk)
+
+
+def test_migracao_023_e_idempotente(banco_sql):
+    banco_sql.executar(MIGRACAO_ANONIMIZAR_AUTORIZA.read_text(encoding="utf-8"))
+    banco_sql.executar(MIGRACAO_ANONIMIZAR_AUTORIZA.read_text(encoding="utf-8"))
 
 
 def test_admin_exporta_titular_ja_anonimizado(como, netafim_admin, cliente_usuario):
