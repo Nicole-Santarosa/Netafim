@@ -103,7 +103,8 @@ ambiente isolado). Não está aplicada no Supabase.
 | `020_sync_operacao.sql` | tabela `sync_operacao` (só estrutura, seção 9.7) | `backend/db/testes/testar_migration_020_sync_operacao.sql` | comentário no fim do arquivo |
 
 Ordem: 014 antes da 015; a 017 e a 018 (#44) depois da 015. Os testes terminam em `rollback`, mas avançam
-sequências: rode só em ambiente isolado. Nenhuma das quatro está aplicada no Supabase.
+sequências: rode só em ambiente isolado. Nenhuma das quatro está aplicada no Supabase. A 014 e a 015 estão no #65; a 019 e a 020 (sincronização)
+esperam a validação do Rafael neste PR.
 
 ## Registro das migrações aplicadas
 
