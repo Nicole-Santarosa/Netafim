@@ -1,0 +1,185 @@
+# Módulo de acesso: usuários e permissões
+
+**Responsável:** Rodrigo Aparecido de Almeida
+**Entrega:** módulo de acesso funcionando (back-end, Android, banco e testes)
+**Base:** Documento de Requisitos, Regras de Negócio e MER/DER (Anexos A.1, A.5 e B)
+
+## O que este módulo faz
+
+| Requisito | Onde está |
+|---|---|
+| RF01 / RNF17 – login | `POST /api/v1/auth/login`, tela de login |
+| RF02 / RNF20 – níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
+| RNF18 – e-mail corporativo | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
+| RNF19 – validação do cliente final | autocadastro nasce `pendente`; só o Netafim Admin aprova |
+| RF16 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
+| RF20 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
+| LGPD – consentimento | aceite do aviso com versão e data no cadastro e no convite |
+
+## O banco é a fonte da verdade
+
+O esquema (tabelas, constraints, gatilhos, funções e RLS) é do **banco do grupo** (Supabase). O Django **não cria nem altera** nada nele: os modelos são `managed = False` e nunca se roda `migrate` contra esse banco. Quando uma regra de segurança vive no banco (RLS, gatilho, função), a API a respeita e não a duplica às cegas.
+
+### Contrato com o banco
+
+- A API conecta como **`app_django`** (sem `BYPASSRLS`), nunca como dono do esquema nem como `postgres`. No Supabase, use o **Session pooler** (IPv4, porta 5432), com o usuário `app_django.<ref-do-projeto>` e `sslmode=require`.
+- Cada requisição roda numa **transação** (`ATOMIC_REQUESTS`) e informa o ator ao banco: `set_config('app.current_user_id', '<id>', true)`. Sem ator o RLS nega tudo (falha fechada). No login e no cadastro, antes de existir ator, informa-se `app.login_email`.
+- **Tokens:** `app_django` não tem privilégio em `token_acesso`. Emitir, rotacionar e revogar passam só por `fn_emitir_token`, `fn_rotacionar_token` e `fn_revogar_token`.
+- **Falhas de login e bloqueio** (5 erros, 15 minutos) são contadas pelo banco em `fn_registrar_login`; a API não consegue alterar esses campos.
+- **Hash da senha (DT-002):** a conexão comum (`app_django`) **não lê** `usuario.password` nem `log_auditoria`. O hash chega pela conexão separada **`auth`** (papel `app_auth`, sem privilégio em nenhuma tabela), que só executa `fn_credencial_por_email` e `fn_credencial_por_id`. No código isso fica em [`servicos/credenciais.py`](../../backend/apps/contas/servicos/credenciais.py). O Django ainda precisa do hash para conferir a senha, então ele chega ao processo de login; o ganho é que uma falha na API comum (injeção de SQL, credencial vazada) não lista os hashes de todos os usuários.
+  - Conferido no banco do grupo em 26/11/2026: `fn_credencial_por_email` e `fn_credencial_por_id` são do `postgres`, têm `search_path` fixo e `EXECUTE` só para `app_auth` (além do dono). `app_auth` não tem privilégio em nenhuma tabela ou visão do esquema `public` e não é membro de outro papel; o único membro de `app_auth` é o `postgres`.
+  - A conexão `auth` é **opcional**. Sem `DB_AUTH_PASSWORD` nada falha na subida e o login usa o **modo legado** (lê a senha pela conexão comum, como antes), e o `manage.py check` avisa (`contas.W001`). Isso só funciona enquanto o banco ainda não aplicou o script `005`; depois dele o modo legado falha com uma mensagem pedindo `DB_AUTH_PASSWORD`. Com a conexão configurada mas a 004 ainda não aplicada, o login também cai no modo legado e registra um aviso no log.
+  - O campo `Usuario.password` é **só de escrita** ([`campos.HashSenhaField`](../../backend/apps/contas/campos.py)): o `SELECT` troca a coluna por `NULL`, inclusive em `select_related` feito por outro módulo (por exemplo `atendimento.solicitante`). Depois de carregar um usuário, `usuario.password` vale `None`. **Nunca use `usuario.check_password()` nem `has_usable_password()`** (levantam erro de propósito): use `credenciais.conferir()` e `credenciais.senha_utilizavel()`.
+  - `convite_pendente` vem de `senha_alterada_em IS NULL` (o usuário convidado nasce com senha inutilizada e sem essa data; o gatilho do banco a preenche quando o hash muda). Quem criar usuário por `INSERT` direto no SQL com um hash real deve preencher `senha_alterada_em`, senão ele aparece como convite pendente.
+  - Ao criar coluna nova em `usuario`, conceda o `SELECT` dela ao `app_django` (concessão por coluna não é automática): `GRANT SELECT (nova_coluna) ON public.usuario TO app_django;`.
+- **Auditoria:** a trilha oficial é a `log_auditoria` (cadeia de hash calculada pelo banco). O banco grava por gatilhos e funções: login com sucesso, senha errada e bloqueio (`fn_registrar_login`), cadastro, situação, perfil, senha e MFA (`fn_usuario_depois`), aparelhos, permissões, pedidos de titular e anonimização. A API grava com `fn_audit` o que o banco não percebe: **logout**, **login de e-mail inexistente ou de conta não ativa** e **exportação de dados**. O sinal `evento_auditoria` é só log complementar. Limites conhecidos: em `senha_alterada` e `mfa_alterado` o ator gravado é o dono da conta, mesmo quando um administrador redefine o MFA; e alterações de organizações não geram evento (domínios são cobertos pela migração `016`).
+- Os testes usam o banco completo do grupo (scripts 01 a 04, com a correção de visibilidade do atendimento) em [`infra/db/base/001_schema_inicial.sql`](../../infra/db/base/001_schema_inicial.sql). Se os scripts do grupo mudarem, regere o arquivo e rode a suíte.
+
+### Aviso para quem usa o banco compartilhado
+
+Não rode `migrate` contra o Supabase. O `Dockerfile` não executa `migrate` na subida (o esquema é do banco do grupo).
+
+## Autenticação
+
+- **Access token:** JWT de 15 minutos no cabeçalho `Authorization: Bearer ...`. A cada requisição a API confere no banco se a conta continua ativa e se o aparelho não foi revogado.
+- **Refresh token:** opaco, **90 dias** (regra do banco), guardado só como hash. Cada uso gera um novo (rotação). Reusar um refresh já trocado encerra as sessões daquele aparelho, porque indica roubo. **Não há janela de tolerância:** se a resposta da rotação se perder na rede, o app precisa entrar de novo.
+- **Aparelho obrigatório:** o login exige o UUID do aparelho (o banco só emite refresh para um aparelho do usuário). O Netafim Admin pode revogar um aparelho perdido; isso encerra os tokens dele e invalida o access na hora.
+- **Bloqueio:** 5 senhas erradas seguidas bloqueiam o login por 15 minutos, contadas pelo banco. Só o Netafim Admin desbloqueia antes.
+- **Sem enumeração:** login, cadastro e "esqueci a senha" respondem igual exista ou não o e-mail.
+- **Logout:** revoga o refresh informado.
+
+### Autenticação em dois fatores (MFA, TOTP)
+
+Opcional por usuário (`usuario.mfa_ativo`), compatível com Google Authenticator, Microsoft Authenticator, Authy e 1Password (RFC 6238, SHA-1, 6 dígitos, 30 s). Implementado só com a biblioteca padrão.
+
+- **Ativar** (logado): `POST me/mfa/iniciar` devolve o segredo e o link `otpauth://`; o titular cadastra no app autenticador e confirma com `POST me/mfa/confirmar` `{codigo}`. A confirmação liga o MFA e devolve **10 códigos de recuperação, uma única vez** (o banco guarda só o hash). `GET me/mfa` mostra o estado e quantos códigos restam.
+- **Login em dois passos:** com MFA ativo, `POST auth/login` (e-mail e senha corretos) responde `200 {"mfa_necessario": true, "desafio": "...", "desafio_expira_em": ...}` **sem abrir sessão**. O app envia `POST auth/mfa/verificar` `{desafio, codigo}` (código do app ou de recuperação) e só então recebe os tokens. O desafio é um identificador aleatório, sem dado nenhum dentro (e-mail e aparelho ficam só no servidor), vale 5 minutos e **uma única vez**. Código errado não o gasta. Ele deixa de valer quando a conta é bloqueada ou muda de situação, quando o MFA é desligado ou redefinido e quando a senha muda.
+- **Aparelho no login com MFA:** o aparelho de outro usuário (`409 dispositivo_de_outro_usuario`) e o revogado (`403 dispositivo_revogado`) são recusados já no `auth/login`, sem emitir desafio; no `409`, o app gera outro identificador e repete o login. O `auth/mfa/verificar` confere o aparelho de novo **antes** do código: se recusar ali, nem o código nem o desafio são gastos. A conferência e a abertura da sessão são passos separados: uma troca de dono ou revogação exatamente entre os dois ainda recusa a sessão com o código já gasto.
+- **Força bruta:** cada código errado conta como falha de login (5 seguidas bloqueiam por 15 minutos, como na senha); `THROTTLE_MFA` limita as tentativas por IP (o cache do limite é em arquivo, compartilhado entre os workers; ver `CACHE_DIR` em `.env.example`). Um código TOTP vale **uma vez** (anti-replay pelo último passo aceito); um código de recuperação também.
+- **Desativar:** `POST me/mfa/desativar` `{senha, codigo}` exige a senha **e** um código. Apaga segredo e códigos (um gatilho do banco também faz isso ao desligar por qualquer caminho, inclusive anonimização LGPD).
+- **Perdeu o aparelho e os códigos:** o Netafim Admin remove o MFA com `POST usuarios/{id}/mfa/resetar` (encerra as sessões da pessoa; fica na auditoria como `mfa_alterado`). Os refresh tokens são revogados pelo banco e os **access tokens já emitidos passam a ser recusados na hora**. Sem `fn_revogar_tokens_usuario` no banco a redefinição é recusada (`503 revogacao_indisponivel`) e nada muda.
+- **Concorrência:** ativar, confirmar, desativar e redefinir rodam um de cada vez por usuário (`pg_advisory_xact_lock`). Sem isso, um segundo `iniciar` entre a conferência do código e a confirmação poderia ligar o MFA com um segredo que o autenticador da pessoa não tem.
+- **Onde fica o estado:** desafios e corte de access tokens ficam no cache `seguranca` (em arquivo, pasta própria dentro de `CACHE_DIR`), compartilhado entre os workers de **um** contêiner. Com mais de um contêiner, use um cache de rede. Sem pasta gravável o cache cai na memória de cada processo e o segundo passo do login pode falhar com vários workers. Nesse caso `manage.py check --deploy` acusa o erro `contas.E001`; a imagem (`Dockerfile`) não roda esse comando ao subir, então ele precisa ser um passo da implantação, executado com as mesmas variáveis e permissões da API. Limite conhecido: apagar essa pasta invalida os desafios pendentes e esquece os cortes de access token (que duram no máximo o tempo de vida do access, 15 minutos).
+- **Isolamento (mesmo desenho da DT-002):** segredo e hashes ficam em tabelas sem privilégio para `app_django`; só a conexão `auth` (`app_auth`) executa as funções `fn_mfa_*` (migração `007_mfa_totp.sql`). Sem a conexão `auth` ou sem a 007, as rotas de MFA respondem `503 mfa_indisponivel` e o login segue só com senha (nenhum usuário tem MFA antes da 007).
+- **Limite conhecido:** o segredo TOTP precisa ser reversível (o servidor calcula o código), então fica legível por quem administra o banco ou tem a senha do `app_auth`. A proteção em repouso é a do provedor do banco; criptografia em nível de aplicação é evolução futura. Obrigar MFA para administradores é decisão do grupo (hoje é opcional).
+
+## Fluxo de cadastro (Regras de Negócio)
+
+1. A pessoa solicita acesso pelo app → usuário `pendente`, sem perfil nem organização.
+2. O Netafim Admin lista os pendentes (`GET /usuarios?situacao=pendente`).
+3. Ele aprova definindo organização e perfil (`POST /usuarios/{id}/aprovar`) ou recusa.
+4. A pessoa recebe e-mail e passa a entrar no app.
+
+Admins também cadastram pessoas por **convite** (`POST /usuarios`). O convidado recebe um link para definir a senha e aceitar o aviso de privacidade.
+
+- **Netafim Admin** cria qualquer usuário, que já nasce aprovado. Como o banco só emite convite para usuário *pendente*, a API cria pendente, emite o convite e aprova em seguida.
+- **Admin de distribuidor ou de cliente** cria usuários de nível Usuário da própria organização, que ficam pendentes até o Netafim Admin validar.
+- **Reenviar convite:** pendente recebe novo convite (14 dias); quem já foi aprovado recebe o link de redefinição (2 horas).
+
+### Links do e-mail (convite e redefinição de senha)
+
+Os e-mails levam um link `netafim://convite?acao=<convite|redefinir-senha>&token=<token>`. O app o abre sozinho, numa tela do módulo de acesso (**Definir senha de acesso** ou **Redefinir senha**), onde a pessoa cria a senha (no convite, também aceita o aviso de privacidade) e segue para o login.
+
+- O link é registrado por um `activity-alias` no manifesto do **próprio módulo** (`feature/acesso`), apontando para a `MainActivity`, e o Navigation Compose o leva até a tela. O `:app` não precisa conhecer o link.
+- O token é de uso único, só é validado pela API e é descartado do estado do app assim que usado. Link inválido ou expirado mostra uma mensagem e leva ao login.
+- Testado num celular real (Samsung SM-S938B): redefinição de senha, convite com aceite do aviso, e login com a senha criada.
+
+## Quem gerencia quem
+
+| Ator | Vê | Gerencia |
+|---|---|---|
+| Netafim Admin | todos | todos; único que aprova, define perfil e bloqueia |
+| Distribuidor Admin | usuários do próprio distribuidor | usuários de nível Usuário do próprio distribuidor |
+| Cliente Admin | usuários da própria empresa | usuários de nível Usuário da própria empresa |
+| Perfis Usuário | só a si mesmo (`/me`) | ninguém |
+
+Proteções extras: ninguém gerencia a si mesmo pela lista, e o último Netafim Admin ativo não pode ser desativado, excluído ou rebaixado. Quem garante isso, em duas camadas, é a API (mensagem clara) e o banco (RLS e gatilhos).
+
+## Endpoints
+
+O contrato completo, gerado pelo código, está em [`docs/api/acesso-openapi.yaml`](../api/acesso-openapi.yaml). Com a API rodando, a documentação navegável fica em `/api/docs/` (Swagger).
+
+| Método e rota | Quem usa |
+|---|---|
+| `POST auth/login` · `auth/mfa/verificar` · `auth/refresh` · `auth/logout` | todos |
+| `GET me/mfa` · `POST me/mfa/iniciar` · `confirmar` · `desativar` | usuário logado |
+| `POST usuarios/{id}/mfa/resetar` | Netafim Admin |
+| `POST auth/cadastro` · `GET auth/termo` | público (app) |
+| `POST auth/convite/aceitar` · `auth/senha/esqueci` · `auth/senha/redefinir` | público (link do e-mail) |
+| `GET/PATCH me` · `POST me/senha` | usuário logado |
+| `GET/POST usuarios` · `GET/PATCH/DELETE usuarios/{id}` | admins, no escopo |
+| `POST usuarios/{id}/aprovar` · `recusar` · `situacao` · `perfil` · `reenviar-convite` | admins, conforme a permissão |
+| `GET usuarios/{id}/dispositivos` · `POST dispositivos/{id}/revogar` | Netafim Admin |
+| `distribuidores` · `clientes` | leitura no escopo; escrita só Netafim Admin |
+| `GET perfis` · `GET permissoes` · `PUT perfis/{id}/permissoes` | leitura para todos; edição só Netafim Admin |
+| `dominios` | Netafim Admin |
+
+Erros de regra de negócio seguem o formato do DRF com um código estável:
+`{"detail": "mensagem em português", "codigo": "conta_pendente"}`.
+
+## Como testar com Swagger ou Insomnia
+
+1. Suba a API (veja [`backend/README.md`](../../backend/README.md)).
+2. **Swagger:** abra `http://localhost:8000/api/docs/`. Faça `POST /auth/login` (informe `dispositivo.id_dispositivo` com um UUID qualquer), copie o `access` e clique em **Authorize** (esquema `jwtAuth`).
+3. **Insomnia:** *Import → From URL* `http://localhost:8000/api/schema/` (ou o arquivo `docs/api/acesso-openapi.yaml`). Crie uma variável de ambiente `token` e use `Bearer {{ token }}`.
+4. **Primeiro administrador:** a API não cria o primeiro Netafim Admin (o RLS exige um administrador como ator). Rode `uv run python manage.py gerar_hash_senha` e aplique o hash no SQL Editor: `update usuario set password = '<hash>' where lower(email) = lower('<e-mail do admin>');`.
+
+   **Situação atual:** o Netafim Admin (`id_usuario` 1, perfil "Netafim Admin") já está configurado no banco do grupo. A senha foi definida em 28/10/2026 por esse procedimento e o login foi verificado na API contra o Supabase (HTTP 200). O cadastro mantém `exige_troca_senha = true`, então o primeiro acesso pede a troca da senha.
+
+5. **Teste de fumaça contra o banco de verdade** (só leitura, não cria nada): com a API ligada ao Supabase, rode `API_URL=... SMOKE_EMAIL=... SMOKE_SENHA=... uv run python scripts/smoke_api.py`. Confere login, `/me`, listas, renovação de sessão e logout.
+
+## Como os outros módulos usam o acesso
+
+**Back-end:**
+
+```python
+from apps.contas.constantes import Permissao
+from apps.contas.escopo import RequerPermissao
+
+class AtendimentoViewSet(...):
+    permission_classes = [RequerPermissao.de(Permissao.ABRIR_ATENDIMENTO)]
+
+# Em regras de negócio:
+if request.user.tem_permissao(Permissao.VINCULAR_TECNICO): ...
+```
+
+`request.user` traz `tipo_organizacao`, `distribuidor_id`, `cliente_id` e `perfil`. Como o ator já foi informado ao banco na autenticação, **as consultas dos outros módulos na mesma requisição já passam pelo RLS** (as políticas de visibilidade do atendimento são do banco).
+
+Os códigos de `Permissao` são os mesmos da tabela `permissao`. Há um teste que acusa se código e banco se separarem.
+
+**Android:**
+
+```kotlin
+// Retrofit já com token e renovação automática:
+val api = AcessoGrafo.retrofitAutenticado.create(AtendimentoApi::class.java)
+
+// Usuário logado e permissões (funciona offline):
+val usuario = AcessoGrafo.repositorio.sessao.value?.usuario
+if (usuario?.temPermissao(Permissoes.ABRIR_ATENDIMENTO) == true) { ... }
+```
+
+## Pontos para alinhar com o grupo
+
+Arquivos **provisórios** criados só para o módulo rodar e ser testado: `backend/config/` (settings, urls), `backend/Dockerfile`, `infra/docker-compose.yml`, `.env.example`, `android/` raiz e `android/app/`, `.github/workflows/`. A branch do Rafael também mexe em `config/settings.py`, `pyproject.toml` e `uv.lock`, então haverá conflito de merge a resolver.
+
+### Sobre o banco (itens que dependem de quem mantém o SQL)
+
+1. **Encerrar sessões na troca de senha.** O banco não tem como revogar todos os tokens de um usuário. Há uma proposta em [`infra/db/migracoes/001_fn_revogar_tokens_usuario.sql`](../../infra/db/migracoes/001_fn_revogar_tokens_usuario.sql). Enquanto não for aplicada, a API troca a senha, registra um aviso no log e as sessões antigas valem até expirar.
+2. **A API lê o hash da senha e a trilha de auditoria (DT-002).** `app_django` tem `SELECT` na tabela `usuario` inteira e em `log_auditoria`. **Lado Django: feito** (campo só de escrita e conexão `auth`, ver "Contrato com o banco"). **Lado banco: falta aplicar**, em dois scripts: [`004_login_sem_leitura_de_hash.sql`](../../infra/db/migracoes/004_login_sem_leitura_de_hash.sql), **aditivo** (papel `app_auth` e as funções `fn_credencial_*`; compatível com o código antigo e o novo), e [`005_revoga_leitura_de_hash_e_auditoria.sql`](../../infra/db/migracoes/005_revoga_leitura_de_hash_e_auditoria.sql) (os `REVOKE` e o `GRANT` por coluna, com o comando para desfazer). Como a conexão `auth` é opcional e o código cai no modo legado quando ela ainda não existe, **a ordem não quebra ninguém**: (1) o código novo pode entrar a qualquer momento; (2) aplicar o `004`; (3) definir a senha do `app_auth` fora do repositório; (4) configurar `DB_AUTH_USER` e `DB_AUTH_PASSWORD`, reiniciar a API e conferir o login pela conexão `auth` (o `manage.py check` deixa de avisar); (5) só então aplicar o `005`, quando todos já estiverem no código novo. Se o `005` entrar antes do passo 4, o login falha com uma mensagem pedindo `DB_AUTH_PASSWORD`.
+3. **Gatilho `fn_usuario_protege` não protege senha, e-mail nem consentimento de terceiros.** Um admin de empresa com `editar_usuarios` poderia alterá-los direto no banco (a API não oferece isso).
+4. **Política `usuario_insert_admin`** deixa um admin de empresa inserir usuário já ativo e com perfil admin. A API restringe (pendente, nível Usuário), mas o banco não.
+5. **Funções com `search_path` mutável** (10, apontadas pelo Supabase) e **sem timeouts** por papel.
+6. **`fn_rotacionar_token`:** sem tolerância para resposta perdida em rede móvel, não devolve o tipo do token consumido e `fn_emitir_token` não devolve a validade.
+7. **Último Netafim Admin:** a proteção está só na API; sob concorrência dois admins poderiam se inativar ao mesmo tempo.
+8. **Configuração `app.acao_sistema`:** quem executa SQL com a credencial da API consegue ligá-la com `set_config`, e ela desliga as proteções do gatilho `fn_usuario_protege`, assim como o ator (`app.current_user_id`) é informado pela própria conexão. O código da API nunca a usa; a mitigação é a credencial só ter o necessário e consultas sempre parametrizadas.
+
+### Decisões que afetam outros módulos
+
+1. **Formato de erro** `{"detail", "codigo"}` nos endpoints do acesso. Vale adotar o mesmo padrão nos demais?
+2. **Códigos de permissão:** a fonte é a tabela `permissao`. Quem usar o código por texto solto precisa conferir os nomes (por exemplo, `criar_usuarios`, no plural).
+3. **Organização informada no autocadastro:** o MER/DER não tem coluna para a pessoa dizer de qual empresa é. Hoje o admin deduz pelo e-mail ou pelo contato.
+4. **Identidade visual:** o tema Android usa cores aproximadas até termos o manual da Netafim.
+
+## Rodando localmente
+
+Veja [`backend/README.md`](../../backend/README.md) e [`android/README.md`](../../android/README.md).
