@@ -16,10 +16,9 @@ pelo app e o ``messages`` sai:
 - ``device_revoked``                        ->  ``dispositivo_revogado``
 - 401 sem token                             ->  ``nao_autenticado``
 
-Este é o ``EXCEPTION_HANDLER`` do acesso. Quando o tratador compartilhado
-``apps/core/erros.py`` (que traduz os erros do PostgreSQL) entrar na mesma base, ele deve
-chamar ``padronizar_erro`` no lugar de ``rest_framework.views.exception_handler``, para os dois
-tratamentos valerem juntos.
+O ``EXCEPTION_HANDLER`` configurado é o tratador compartilhado ``apps.core.erros.tratar_excecao``
+(que traduz os erros do PostgreSQL); ele chama ``padronizar_erro`` no lugar de
+``rest_framework.views.exception_handler``, para os dois tratamentos valerem juntos.
 """
 
 from rest_framework.views import exception_handler as tratador_padrao_do_drf
