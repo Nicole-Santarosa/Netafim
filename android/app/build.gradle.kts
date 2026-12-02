@@ -79,6 +79,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 
 dependencies {
     implementation(project(":feature:acesso"))
+    implementation(project(":feature:notificacoes"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

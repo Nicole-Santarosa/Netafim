@@ -29,6 +29,9 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.notificacoes.NotificacoesGrafo
+import com.example.netafim.notificacoes.ui.RotasNotificacoes
+import com.example.netafim.notificacoes.ui.telaNotificacoes
 
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
@@ -67,8 +70,14 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telaDominios(navController)
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
+        telaNotificacoes()
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
+            // Contagem do sino: lida de novo sempre que a pessoa volta ao início (ex.: depois de ler as notificações).
+            val naoLidas by NotificacoesGrafo.repositorio.naoLidas.collectAsStateWithLifecycle()
+            LaunchedEffect(usuario?.id) {
+                if (usuario != null) NotificacoesGrafo.repositorio.listar()
+            }
             val alteracoesDeFoto by AcessoGrafo.fotos.alteracoes.collectAsStateWithLifecycle()
             var foto by remember { mutableStateOf<ImageBitmap?>(null) }
             LaunchedEffect(usuario?.id, alteracoesDeFoto) {
@@ -90,6 +99,8 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 aoAbrirPermissoes = { navController.navigate(RotasAcesso.PERMISSOES) },
                 aoAbrirPedidosPrivacidade = { navController.navigate(RotasAcesso.FILA_PRIVACIDADE) },
                 aoAbrirDominios = { navController.navigate(RotasAcesso.DOMINIOS) },
+                notificacoesNaoLidas = naoLidas ?: 0,
+                aoAbrirNotificacoes = { navController.navigate(RotasNotificacoes.NOTIFICACOES) },
             )
         }
     }
