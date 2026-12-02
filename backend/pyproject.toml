@@ -55,6 +55,10 @@ ignore = ["S101", "DJ001", "DJ012"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/*.py" = ["S105", "S106"]
 "apps/contas/models.py" = ["S106"]  # regex de formato de hash, não é senha
+# Os testes de atendimentos reaproveitam fixtures importadas de outros módulos de teste, e o ruff
+# lê o argumento da função como redefinição. A centralização em conftest.py fica para o ajuste do
+# conftest à sequência oficial de migrações (depois do PR #13).
+"apps/atendimentos/tests/*.py" = ["F811"]
 
 [tool.coverage.run]
 source = ["apps"]
