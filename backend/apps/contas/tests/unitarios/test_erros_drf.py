@@ -112,7 +112,14 @@ def test_429_nao_e_alterado():
     assert "codigo" not in resposta.data
 
 
-def test_o_acesso_usa_este_tratador_nas_configuracoes():
+def test_o_tratador_configurado_chama_este_e_mantem_o_codigo():
+    """O EXCEPTION_HANDLER é o compartilhado (apps.core.erros), que traduz os erros do PostgreSQL
+    e, para o resto, chama padronizar_erro: o codigo do acesso continua saindo (seção 2.2)."""
     from django.conf import settings
 
-    assert settings.REST_FRAMEWORK["EXCEPTION_HANDLER"] == "apps.contas.erros_drf.padronizar_erro"
+    from apps.core.erros import tratar_excecao
+
+    assert settings.REST_FRAMEWORK["EXCEPTION_HANDLER"] == "apps.core.erros.tratar_excecao"
+    resposta = tratar_excecao(NotFound(), {})
+    assert resposta.status_code == 404
+    assert resposta.data["codigo"] == "nao_encontrado"
