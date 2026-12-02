@@ -1,0 +1,91 @@
+VALIDAÇÃO INTEGRADA DAS MIGRATIONS 014, 015, 017 E 018
+Projeto: App Netafim
+
+AMBIENTE
+- PostgreSQL: 16.16 (x86_64-pc-linux-musl, Alpine).
+- Ambiente isolado: container Docker descartável, sem rede, sem portas publicadas e sem volumes.
+- Banco utilizado: netafim_validation, dentro do container exclusivo desta validação.
+- Docker Compose existente e banco compartilhado: não utilizados.
+- Dados iniciais: carregados pelo script backend/db/testes/dados_teste.sql no banco descartável.
+- Migrations e testes originais: não foram modificados.
+
+ORDEM DE APLICAÇÃO
+001 -> 014 -> 015 -> 017 -> 018
+
+SAÍDAS DOS TESTES
+
+Teste 014 — código de saída 0:
+BEGIN
+SET
+CREATE TABLE
+DO
+ALTER TABLE
+UPDATE 1
+ALTER TABLE
+ALTER TABLE
+UPDATE 1
+ALTER TABLE
+DO
+UPDATE 1
+DO
+ALTER TABLE
+ALTER TABLE
+UPDATE 1
+ALTER TABLE
+ALTER TABLE
+INSERT 0 1
+DO
+ROLLBACK
+
+Teste 015 — código de saída 0:
+BEGIN
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE FUNCTION
+CREATE TRIGGER
+DO
+DO
+DO
+ROLLBACK
+
+Teste integrado 017/018 — código de saída 0:
+BEGIN
+CREATE TABLE
+CREATE FUNCTION
+psql:/tmp/teste017018.sql:203: WARNING:  fn_usuario_depois: notificação de aprovação não criada (sqlstate 42501)
+DO
+  n  |                                        teste                                         | resultado |                    detalhe                    
+-----+--------------------------------------------------------------------------------------+-----------+-----------------------------------------------
+   1 | T1 app_django sem INSERT em notificacao, com SELECT e UPDATE                         | OK        | 
+   2 | T7 app_django com EXECUTE em app_criar_notificacao e PUBLIC sem                      | OK        | 
+   3 | T3 aprovação com ator cria uma notificação cadastro_aprovado                         | OK        | notificações encontradas: 1
+   4 | T4 repetir a aprovação com a mesma data não duplica a notificação                    | OK        | notificações encontradas: 1
+   5 | T5 aprovação sem ator não aborta e não cria notificação                              | OK        | situação: ativo; notificações: 0
+   6 | T2 INSERT direto em notificacao como app_django falha com 42501                      | OK        | 42501
+   7 | T6 app_criar_notificacao(cadastro_aprovado) direto, fora de gatilho, falha com 42501 | OK        | 42501
+ 999 | RESUMO                                                                               | OK        | 7 teste(s); 0 fora de OK (esperado: 7 testes)
+(8 rows)
+
+ROLLBACK
+
+O aviso SQLSTATE 42501 acima ocorreu no cenário esperado de aprovação sem ator; o teste T5 confirmou que a aprovação permaneceu válida e nenhuma notificação foi criada nesse caso.
+
+PRIVILÉGIOS APÓS A MIGRATION 018
+ privilege | app_django_has_privilege 
+-----------+--------------------------
+ DELETE    | f
+ INSERT    | f
+ SELECT    | t
+ UPDATE    | t
+(4 rows)
+
+ENCERRAMENTO
+- O container PostgreSQL descartável criado para esta validação foi encerrado; por ter sido iniciado com --rm, foi removido.
+- O container preexistente infra-db-1 não foi tocado.
+- Não houve acesso ao banco compartilhado.
+
+RESULTADO
+- Testes 014 e 015 concluídos sem erro (código de saída 0; ambos terminaram em ROLLBACK).
+- Teste 017/018: RESUMO = OK, 7 testes, 0 fora de OK e 0 NAO EXECUTADO.
+- app_django: INSERT em notificacao revogado; SELECT e UPDATE preservados.
