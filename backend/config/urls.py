@@ -3,6 +3,8 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
     path("api/v1/", include("apps.contas.api.urls")),
+    # Rotas de atendimentos e sincronização (GET /sync/pull e POST /sync/push)
+    path("api/v1/", include("apps.atendimentos.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
 ]
