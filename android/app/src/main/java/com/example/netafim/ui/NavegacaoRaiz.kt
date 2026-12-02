@@ -29,6 +29,8 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.atendimentos.RotasAtendimentos
+import com.example.netafim.atendimentos.telasAtendimentos
 
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
@@ -67,6 +69,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telaDominios(navController)
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
+        telasAtendimentos(navController)
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
             val alteracoesDeFoto by AcessoGrafo.fotos.alteracoes.collectAsStateWithLifecycle()
@@ -90,6 +93,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 aoAbrirPermissoes = { navController.navigate(RotasAcesso.PERMISSOES) },
                 aoAbrirPedidosPrivacidade = { navController.navigate(RotasAcesso.FILA_PRIVACIDADE) },
                 aoAbrirDominios = { navController.navigate(RotasAcesso.DOMINIOS) },
+                aoAbrirAtendimentos = { navController.navigate(RotasAtendimentos.LISTA) },
             )
         }
     }

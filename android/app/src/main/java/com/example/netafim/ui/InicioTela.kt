@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -56,6 +57,7 @@ fun InicioTela(
     aoAbrirPermissoes: () -> Unit,
     aoAbrirPedidosPrivacidade: () -> Unit,
     aoAbrirDominios: () -> Unit,
+    aoAbrirAtendimentos: () -> Unit = {},
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
     val primeiroNome = nome.trim().substringBefore(' ')
@@ -135,20 +137,11 @@ fun InicioTela(
             Spacer(Modifier.height(esc(24)))
         }
 
-        CartaoDoPrototipo {
-            Column {
-                Text(
-                    stringResource(R.string.inicio_atendimentos_titulo),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = estilo(15, FontWeight.SemiBold),
-                )
-                Spacer(Modifier.height(esc(4)))
-                Text(
-                    stringResource(R.string.inicio_atendimentos_descricao),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = estilo(12),
-                )
-            }
-        }
+        AtalhoEmCartao(
+            icone = Icons.Outlined.Assignment,
+            titulo = stringResource(R.string.inicio_atendimentos_titulo),
+            descricao = stringResource(R.string.inicio_atendimentos_descricao),
+            aoClicar = aoAbrirAtendimentos,
+        )
     }
 }
