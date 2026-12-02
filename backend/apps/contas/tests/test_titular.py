@@ -147,6 +147,18 @@ def test_exportacao_sem_o_modulo_de_atendimentos_nao_traz_a_secao(
     assert "atendimentos" not in r.data
 
 
+def test_exportacao_com_o_app_de_atendimentos_instalado_traz_a_secao_real(como, cliente_usuario):
+    # Sem simulação: com apps.atendimentos instalado, a seção vem do módulo real, montada com o
+    # ator da requisição. O titular não tem atendimento, então as duas listas vêm vazias.
+    r = como(cliente_usuario).get(DADOS)
+    assert r.status_code == 200
+    assert r.data["atendimentos"] == {
+        "id_usuario": cliente_usuario.pk,
+        "atendimentos": [],
+        "historico": [],
+    }
+
+
 def test_exportacao_inclui_a_secao_de_atendimentos_e_audita_uma_vez(
     como, banco_sql, cliente_usuario, monkeypatch
 ):
@@ -535,5 +547,6 @@ def test_se_a_auditoria_falha_a_exportacao_nao_e_entregue(
     # O CHECK violado vira 422 pelo tradutor de erros do banco (apps/core/erros.py), que não deixa
     # estourar 500 por erro de CHECK. O que importa aqui é que nada é entregue nem auditado.
     assert r.status_code == 422
+    assert r.data["codigo"] == "regra_de_negocio"
     assert b"dispositivos" not in r.content
     assert _exportacoes(banco_sql) == 0
