@@ -1,10 +1,12 @@
 [versions]
-agp = "9.5.0"
+# Versão mandatória do plugin Android indicada na Documentação Técnica de 02/12/2026.
+agp = "9.5.3"
 kotlin = "2.2.10"
 ksp = "2.3.6"
 room = "2.8.4"
 androidxTestCore = "1.6.1"
-coreKtx = "1.15.0"
+# Versão do AndroidX Core KTX indicada na Documentação Técnica de 02/12/2026.
+coreKtx = "1.10.1"
 activityCompose = "1.9.3"
 composeBom = "2026.02.01"
 lifecycle = "2.8.7"
