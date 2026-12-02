@@ -25,4 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "NetafimPosVenda"
 
 include(":app")
+include(":feature:acesso")
 include(":feature:relatorio")
