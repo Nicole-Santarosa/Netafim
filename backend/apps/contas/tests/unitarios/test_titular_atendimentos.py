@@ -6,8 +6,10 @@ import types
 from apps.contas.servicos import titular
 
 
-def test_sem_o_app_de_atendimentos_a_secao_nao_existe():
-    # nesta branch o app ainda não está instalado: a exportação segue só com os dados da conta
+def test_sem_o_app_de_atendimentos_a_secao_nao_existe(monkeypatch):
+    # sem o app instalado a exportação segue só com os dados da conta; como o app já está
+    # instalado, a ausência é simulada
+    monkeypatch.setattr(titular.apps_instalados, "is_installed", lambda nome: False)
     assert titular._secao_atendimentos(object()) is None
 
 
