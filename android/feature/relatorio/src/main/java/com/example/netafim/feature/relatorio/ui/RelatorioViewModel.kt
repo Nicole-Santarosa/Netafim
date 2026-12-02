@@ -134,7 +134,19 @@ class RelatorioViewModel(
     }
 
     fun adicionarEvidencia(item: EvidenciaItem) {
-        val valida = item.disponivel && item.tamanhoBytes > 0L && verificadorArquivo(item.caminhoLocal)
+        // Combinação que o banco recusaria (foto ou vídeo fora da câmera do app, PDF fora do
+        // anexo extra, MIME fora da lista: CHECKs ck_evid_origem_tipo, ck_evid_documento e
+        // ck_evid_mime) nem entra no rascunho, para não ir para o envio e voltar com erro.
+        if (!ValidadorRelatorio.evidenciaCompativelComBanco(item)) {
+            _uiState.update {
+                it.copy(
+                    mensagemErro = MENSAGEM_EVIDENCIA_INCOMPATIVEL,
+                    salvoComSucesso = false
+                )
+            }
+            return
+        }
+        val valida =item.disponivel && item.tamanhoBytes > 0L && verificadorArquivo(item.caminhoLocal)
         val itemNormalizado = item.copy(disponivel = valida)
         _uiState.update { atual ->
             val novaLista = atual.rascunho.evidencias.filterNot { it.id == itemNormalizado.id } + itemNormalizado
@@ -170,19 +182,26 @@ class RelatorioViewModel(
         }
     }
 
-    fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String?, nomeAssinante: String = "") {
+    // nomeAssinante sem valor padrão de propósito: quem chama tem que mandar o nome, que o
+    // banco grava em nome_assinante (NOT NULL, linha 662). Sem nome a assinatura não é confirmada.
+    fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String?, nomeAssinante: String) {
         val arquivoOk = verificadorArquivo(caminhoImagemLocal)
+        val nome = nomeAssinante.trim()
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
                     assinaturaEspecialista = AssinaturaRegistro(
                         tipoAssinante = "especialista",
                         caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
-                        nomeAssinante = nomeAssinante,
-                        confirmada = arquivoOk
+                        nomeAssinante = nome,
+                        confirmada = arquivoOk && nome.isNotEmpty()
                     )
                 ),
-                mensagemErro = if (!arquivoOk) "Arquivo da assinatura do especialista não encontrado ou inválido." else null,
+                mensagemErro = when {
+                    !arquivoOk -> "Arquivo da assinatura do especialista não encontrado ou inválido."
+                    nome.isEmpty() -> MENSAGEM_NOME_ASSINANTE
+                    else -> null
+                },
                 salvoComSucesso = false
             )
         }
@@ -205,19 +224,25 @@ class RelatorioViewModel(
         }
     }
 
-    fun confirmarAssinaturaCliente(caminhoImagemLocal: String?, nomeAssinante: String = "") {
+    // Mesma regra do especialista: nome obrigatório, sem valor padrão.
+    fun confirmarAssinaturaCliente(caminhoImagemLocal: String?, nomeAssinante: String) {
         val arquivoOk = verificadorArquivo(caminhoImagemLocal)
+        val nome = nomeAssinante.trim()
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
                     assinaturaCliente = AssinaturaRegistro(
                         tipoAssinante = "cliente",
                         caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
-                        nomeAssinante = nomeAssinante,
-                        confirmada = arquivoOk
+                        nomeAssinante = nome,
+                        confirmada = arquivoOk && nome.isNotEmpty()
                     )
                 ),
-                mensagemErro = if (!arquivoOk) "Arquivo da assinatura do cliente não encontrado ou inválido." else null,
+                mensagemErro = when {
+                    !arquivoOk -> "Arquivo da assinatura do cliente não encontrado ou inválido."
+                    nome.isEmpty() -> MENSAGEM_NOME_ASSINANTE
+                    else -> null
+                },
                 salvoComSucesso = false
             )
         }
@@ -329,5 +354,12 @@ class RelatorioViewModel(
                 salvoComSucesso = false
             )
         }
+    }
+
+    companion object {
+        // Mensagens mostradas na tela; ficam aqui para os testes compararem o mesmo texto.
+        const val MENSAGEM_EVIDENCIA_INCOMPATIVEL =
+            "Evidência em formato não aceito: foto e vídeo só pela câmera do app e PDF só como anexo extra."
+        const val MENSAGEM_NOME_ASSINANTE = "Informe o nome de quem assina."
     }
 }

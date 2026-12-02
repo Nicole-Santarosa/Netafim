@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,16 +43,19 @@ import java.io.File
 fun AssinaturaEtapa(
     assinaturaEspecialista: AssinaturaRegistro,
     assinaturaCliente: AssinaturaRegistro,
+    // nomeAssinante: nome digitado de quem assinou, gravado em nome_assinante (linha 662 do banco).
     onExportarAssinaturaEspecialista: (
         tracos: List<List<Pair<Float, Float>>>,
         larguraCanvas: Float,
-        alturaCanvas: Float
+        alturaCanvas: Float,
+        nomeAssinante: String
     ) -> Unit,
     onLimparAssinaturaEspecialista: () -> Unit,
     onExportarAssinaturaCliente: (
         tracos: List<List<Pair<Float, Float>>>,
         larguraCanvas: Float,
-        alturaCanvas: Float
+        alturaCanvas: Float,
+        nomeAssinante: String
     ) -> Unit,
     onLimparAssinaturaCliente: () -> Unit,
     modifier: Modifier = Modifier
@@ -80,9 +84,14 @@ fun AssinaturaEtapa(
 private fun BlocoAssinaturaIndependente(
     titulo: String,
     registro: AssinaturaRegistro,
-    onConfirmarTracos: (List<List<Pair<Float, Float>>>, Float, Float) -> Unit,
+    onConfirmarTracos: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
     onLimpar: () -> Unit
 ) {
+    // Nome de quem assina, digitado à mão (sem preenchimento pela sessão). Começa com o nome
+    // já gravado no registro e é reiniciado junto com os traços quando a assinatura muda.
+    var nome by remember(registro.caminhoImagemLocal, registro.confirmada) {
+        mutableStateOf(registro.nomeAssinante)
+    }
     val tracos = remember(registro.caminhoImagemLocal, registro.confirmada) {
         mutableStateListOf<List<Pair<Float, Float>>>()
     }
@@ -104,6 +113,17 @@ private fun BlocoAssinaturaIndependente(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = titulo, style = MaterialTheme.typography.titleSmall)
+
+        // O banco exige o nome de quem assina (nome_assinante, linha 662). Depois de
+        // confirmada, a assinatura fica travada: para mudar o nome, é preciso limpar e assinar de novo.
+        OutlinedTextField(
+            value = nome,
+            onValueChange = { nome = it },
+            label = { Text("Nome de quem assina") },
+            readOnly = registro.confirmada,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         if (bitmapSalvo != null && registro.confirmada) {
             Image(
@@ -166,18 +186,22 @@ private fun BlocoAssinaturaIndependente(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Só dá para confirmar com o nome preenchido; o nome segue sem espaços nas pontas.
             Button(
                 onClick = {
                     val listaCompleta = tracos.toList() + listOfNotNull(tracoAtual.takeIf { it.isNotEmpty() })
-                    onConfirmarTracos(listaCompleta, larguraCanvas, alturaCanvas)
-                }
+                    onConfirmarTracos(listaCompleta, larguraCanvas, alturaCanvas, nome.trim())
+                },
+                enabled = nome.isNotBlank()
             ) {
                 Text("Confirmar assinatura")
             }
+            // Limpar apaga os traços e o nome digitado, além do registro no ViewModel.
             OutlinedButton(
                 onClick = {
                     tracos.clear()
                     tracoAtual = emptyList()
+                    nome = ""
                     onLimpar()
                 }
             ) {

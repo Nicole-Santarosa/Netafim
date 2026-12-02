@@ -1,6 +1,8 @@
 package com.example.netafim.feature.relatorio
 
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
+import com.example.netafim.feature.relatorio.domain.ValidadorRelatorio
+import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
@@ -96,11 +98,15 @@ class RelatorioViewModelTest {
         disponivel = disponivel
     )
 
+    // Entrega Técnica no seed: atividades, evidência de atividade, plano, conclusão e as
+    // duas assinaturas. Constatações não são exigidas.
     @Test
-    fun entregaTecnicaAvancaSemConstatacoesEExigeAtividadesPlanoConclusaoEAssinaturaEspecialista() {
+    fun entregaTecnicaAvancaSemConstatacoesEExigeAtividadesEvidenciaPlanoConclusaoEAsDuasAssinaturas() {
         val repo = FakeRelatorioRepositorio()
         val vm = criarVm(repo)
+        val evAtividade = criarArquivoValido("entrega_ativ.jpg")
         val assEsp = criarArquivoValido("esp_entrega.png")
+        val assCli = criarArquivoValido("cli_entrega.png")
 
         vm.atualizarMotivo(MotivoAtendimento.ENTREGA_TECNICA)
         assertTrue(vm.avancarEtapa())
@@ -108,6 +114,9 @@ class RelatorioViewModelTest {
 
         assertFalse(vm.avancarEtapa())
         vm.atualizarAtividadesExecutadas("Instalação de gotejadores concluída")
+        // Só o texto não basta: falta a foto ou vídeo da etapa de atividades.
+        assertFalse(vm.avancarEtapa())
+        vm.adicionarEvidencia(evidenciaReal("ev-entrega", EtapaEvidencia.ATIVIDADE, evAtividade))
         assertTrue(vm.avancarEtapa())
         assertEquals(EtapaRelatorio.PLANO_ACAO, vm.uiState.value.etapaAtual)
 
@@ -120,10 +129,15 @@ class RelatorioViewModelTest {
         vm.salvarRelatorio()
         assertFalse(vm.uiState.value.salvoComSucesso)
 
+        // Com só a assinatura do especialista ainda não salva: o cliente também assina.
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Especialista")
         vm.salvarRelatorio()
+        assertFalse(vm.uiState.value.salvoComSucesso)
+
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "Cliente")
+        vm.salvarRelatorio()
         assertTrue(vm.uiState.value.salvoComSucesso)
-        assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
+        assertTrue(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
     }
 
     @Test
@@ -186,6 +200,7 @@ class RelatorioViewModelTest {
     fun digitalFarmingValidaCamposObrigatorios() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val evConst = criarArquivoValido("df_const.jpg")
+        val evAtiv = criarArquivoValido("df_ativ.jpg")
 
         vm.atualizarMotivo(MotivoAtendimento.DIGITAL_FARMING)
         assertFalse(vm.avancarEtapa())
@@ -199,6 +214,9 @@ class RelatorioViewModelTest {
 
         assertFalse(vm.avancarEtapa())
         vm.atualizarAtividadesExecutadas("Reconfiguração de antena")
+        // Digital Farming também exige evidência das atividades (seed, linha 3460).
+        assertFalse(vm.avancarEtapa())
+        vm.adicionarEvidencia(evidenciaReal("ev-df-ativ", EtapaEvidencia.ATIVIDADE, evAtiv))
         assertTrue(vm.avancarEtapa())
 
         assertFalse(vm.avancarEtapa())
@@ -230,6 +248,7 @@ class RelatorioViewModelTest {
     fun posVendaValidaConstatacaoEvidenciaAtividadesPlanoEConclusao() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val evConst = criarArquivoValido("pos_const.jpg")
+        val evAtiv = criarArquivoValido("pos_ativ.jpg")
 
         vm.atualizarMotivo(MotivoAtendimento.POS_VENDA)
         assertFalse(vm.avancarEtapa())
@@ -240,6 +259,9 @@ class RelatorioViewModelTest {
 
         assertFalse(vm.avancarEtapa())
         vm.atualizarAtividadesExecutadas("Lavagem de filtro e aferição")
+        // Pós-venda também exige evidência das atividades (seed, linha 3480).
+        assertFalse(vm.avancarEtapa())
+        vm.adicionarEvidencia(evidenciaReal("ev-pos-ativ", EtapaEvidencia.ATIVIDADE, evAtiv))
         assertTrue(vm.avancarEtapa())
 
         assertFalse(vm.avancarEtapa())
@@ -360,5 +382,226 @@ class RelatorioViewModelTest {
         val vmRecuperacao = criarVm(repo)
         vmRecuperacao.carregarRascunhoExistente("at-1")
         assertTrue(vmRecuperacao.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Alinhamento com o banco: os testes abaixo chamam o ValidadorRelatorio direto, a
+    // partir de um rascunho que já cumpre tudo, e tiram ou trocam uma peça por vez. Assim
+    // cada teste mostra exatamente qual regra do banco está sendo garantida.
+    // ---------------------------------------------------------------------------------
+
+    // Rascunho que passa na finalização para qualquer motivo: todos os textos preenchidos,
+    // uma foto da câmera em cada etapa (constatação, atividade e geral) e as duas
+    // assinaturas confirmadas com arquivo real.
+    private fun rascunhoCompleto(motivo: MotivoAtendimento): RelatorioRascunho {
+        val assEsp = criarArquivoValido("esp_${motivo.codigoBanco}.png")
+        val assCli = criarArquivoValido("cli_${motivo.codigoBanco}.png")
+        return RelatorioRascunho(
+            motivo = motivo,
+            tipoAtendimento = "Presencial",
+            tipoTreinamento = "Operação/Manutenção",
+            localTreinamento = "Fazenda Bela Vista",
+            qtdPessoasTreinadas = "10",
+            descricaoConstatacoes = "Constatação registrada",
+            atividadesExecutadas = "Atividade registrada",
+            planoAcao = "Plano registrado",
+            conclusaoVisita = "Visita concluída",
+            evidencias = listOf(
+                evidenciaReal("c-${motivo.codigoBanco}", EtapaEvidencia.CONSTATACAO, criarArquivoValido("c_${motivo.codigoBanco}.jpg")),
+                evidenciaReal("a-${motivo.codigoBanco}", EtapaEvidencia.ATIVIDADE, criarArquivoValido("a_${motivo.codigoBanco}.jpg")),
+                evidenciaReal("g-${motivo.codigoBanco}", EtapaEvidencia.GERAL, criarArquivoValido("g_${motivo.codigoBanco}.jpg"))
+            ),
+            assinaturaEspecialista = AssinaturaRegistro("especialista", assEsp.absolutePath, "Especialista", true),
+            assinaturaCliente = AssinaturaRegistro("cliente", assCli.absolutePath, "Cliente", true)
+        )
+    }
+
+    // Garante que o rascunho base é aceito em todos os motivos; sem isso os testes
+    // seguintes poderiam falhar por outro motivo que não o da regra testada.
+    @Test
+    fun rascunhoCompletoFinalizaEmTodosOsMotivos() {
+        for (motivo in MotivoAtendimento.entries) {
+            assertNull(motivo.name, ValidadorRelatorio.validarFinalizacao(rascunhoCompleto(motivo)))
+        }
+    }
+
+    // (a) Evidência de atividade obrigatória em Digital Farming, Entrega Técnica e
+    // Pós-venda (seed, linhas 3460, 3472 e 3480; banco confere etapa 'atividade', linha 1813).
+    @Test
+    fun evidenciaDeAtividadeEObrigatoriaEmDigitalFarmingEntregaTecnicaEPosVenda() {
+        val exigem = listOf(
+            MotivoAtendimento.DIGITAL_FARMING,
+            MotivoAtendimento.ENTREGA_TECNICA,
+            MotivoAtendimento.POS_VENDA
+        )
+        for (motivo in exigem) {
+            val completo = rascunhoCompleto(motivo)
+            val semAtividade = completo.copy(
+                evidencias = completo.evidencias.filterNot { it.etapa == EtapaEvidencia.ATIVIDADE }
+            )
+            assertEquals(
+                motivo.name,
+                "Adicione ao menos uma evidência válida das atividades.",
+                ValidadorRelatorio.validarFinalizacao(semAtividade)
+            )
+        }
+    }
+
+    // (b) Assinatura do cliente obrigatória em todos os motivos, menos Programação de Feiras
+    // (seed, linhas 3464, 3470, 3476, 3484 e 3494; banco confere na linha 1825).
+    @Test
+    fun assinaturaDoClienteEObrigatoriaEmTodosOsMotivosMenosFeiras() {
+        val exigem = MotivoAtendimento.entries - MotivoAtendimento.PROGRAMACAO_FEIRAS
+        for (motivo in exigem) {
+            val semCliente = rascunhoCompleto(motivo).copy(
+                assinaturaCliente = AssinaturaRegistro("cliente", null)
+            )
+            assertEquals(
+                motivo.name,
+                "A assinatura do cliente com arquivo válido é obrigatória para este motivo.",
+                ValidadorRelatorio.validarFinalizacao(semCliente)
+            )
+        }
+    }
+
+    // (c) Programação de Feiras finaliza sem a assinatura do cliente: o seed não tem
+    // assinatura_cliente para esse motivo (linhas 3485 a 3487, "a confirmar com a Netafim").
+    @Test
+    fun programacaoFeirasFinalizaSemAssinaturaDoCliente() {
+        val semCliente = rascunhoCompleto(MotivoAtendimento.PROGRAMACAO_FEIRAS).copy(
+            assinaturaCliente = AssinaturaRegistro("cliente", null)
+        )
+        assertNull(ValidadorRelatorio.validarFinalizacao(semCliente))
+    }
+
+    // (d) PDF em anexo extra não substitui a evidência geral em Feiras e Treinamento:
+    // o banco só conta etapa 'geral' (linha 1817) e PDF só existe em anexo_extra (linhas 641 a 643).
+    @Test
+    fun pdfEmAnexoExtraNaoValeComoEvidenciaGeral() {
+        val pdf = criarArquivoValido("anexo.pdf", "%PDF-1.4\nconteudo".toByteArray())
+        for (motivo in listOf(MotivoAtendimento.PROGRAMACAO_FEIRAS, MotivoAtendimento.TREINAMENTO)) {
+            val completo = rascunhoCompleto(motivo)
+            val soComPdf = completo.copy(
+                evidencias = completo.evidencias.filterNot { it.etapa == EtapaEvidencia.GERAL } +
+                    evidenciaReal("pdf-${motivo.codigoBanco}", EtapaEvidencia.ANEXO_EXTRA, pdf, TipoEvidencia.DOCUMENTO)
+            )
+            assertNotNull(motivo.name, ValidadorRelatorio.validarEtapa(EtapaRelatorio.PLANO_ACAO, soComPdf))
+        }
+    }
+
+    // (e) Evidência que o banco recusaria não conta para a obrigatoriedade. Cada item abaixo
+    // fere um CHECK da tabela evidencia e é o único item da etapa exigida.
+    @Test
+    fun evidenciaIncompativelComOBancoNaoConta() {
+        val foto = criarArquivoValido("incompat.jpg")
+        val pdf = criarArquivoValido("incompat.pdf", "%PDF-1.4\nconteudo".toByteArray())
+
+        // Pós-venda exige evidência de constatação.
+        val base = rascunhoCompleto(MotivoAtendimento.POS_VENDA)
+        val semConstatacao = base.evidencias.filterNot { it.etapa == EtapaEvidencia.CONSTATACAO }
+        val invalidasNaConstatacao = listOf(
+            // ck_evid_origem_tipo: foto só pode vir da câmera do app.
+            evidenciaReal("foto-anexo", EtapaEvidencia.CONSTATACAO, foto, origem = OrigemCapturaEvidencia.ANEXO),
+            // ck_evid_documento: documento só na etapa anexo_extra.
+            evidenciaReal("pdf-constatacao", EtapaEvidencia.CONSTATACAO, pdf, TipoEvidencia.DOCUMENTO),
+            // ck_evid_mime: MIME fora da lista de foto.
+            evidenciaReal("foto-gif", EtapaEvidencia.CONSTATACAO, foto).copy(mimeType = "image/gif"),
+            // ck_evid_mime: MIME fora da lista de vídeo.
+            evidenciaReal("video-avi", EtapaEvidencia.CONSTATACAO, foto, TipoEvidencia.VIDEO).copy(mimeType = "video/x-msvideo")
+        )
+        for (item in invalidasNaConstatacao) {
+            val rascunho = base.copy(evidencias = semConstatacao + item)
+            assertFalse(item.id, ValidadorRelatorio.evidenciaCompativelComBanco(item))
+            assertEquals(
+                item.id,
+                "Adicione ao menos uma evidência válida de constatação.",
+                ValidadorRelatorio.validarEtapa(EtapaRelatorio.CONSTATACOES, rascunho)
+            )
+        }
+
+        // E as combinações certas são aceitas: foto e vídeo da câmera, PDF anexado em anexo_extra.
+        assertTrue(ValidadorRelatorio.evidenciaCompativelComBanco(evidenciaReal("ok-foto", EtapaEvidencia.GERAL, foto)))
+        assertTrue(ValidadorRelatorio.evidenciaCompativelComBanco(evidenciaReal("ok-video", EtapaEvidencia.ATIVIDADE, foto, TipoEvidencia.VIDEO)))
+        assertTrue(ValidadorRelatorio.evidenciaCompativelComBanco(evidenciaReal("ok-pdf", EtapaEvidencia.ANEXO_EXTRA, pdf, TipoEvidencia.DOCUMENTO)))
+    }
+
+    // (f) Quantidade de pessoas treinadas cabe no smallint do banco (linha 491):
+    // 32767 passa, 32768 é recusado antes de chegar ao servidor.
+    @Test
+    fun quantidadeDePessoasTreinadasRespeitaOLimiteDoSmallint() {
+        val base = rascunhoCompleto(MotivoAtendimento.TREINAMENTO)
+        assertNull(ValidadorRelatorio.validarEtapa(EtapaRelatorio.CONSTATACOES, base.copy(qtdPessoasTreinadas = "32767")))
+        assertNotNull(ValidadorRelatorio.validarEtapa(EtapaRelatorio.CONSTATACOES, base.copy(qtdPessoasTreinadas = "32768")))
+    }
+
+    // (g) Assinatura sem nome não vale na finalização, nem do especialista nem do cliente:
+    // o banco grava nome_assinante (NOT NULL, linha 662) e o app recusa também o nome em branco.
+    @Test
+    fun finalizacaoRecusaAssinaturaComNomeEmBranco() {
+        val base = rascunhoCompleto(MotivoAtendimento.POS_VENDA)
+
+        val especialistaSemNome = base.copy(
+            assinaturaEspecialista = base.assinaturaEspecialista.copy(nomeAssinante = "   ")
+        )
+        assertEquals(
+            "A assinatura do especialista com arquivo válido é obrigatória para finalizar o relatório.",
+            ValidadorRelatorio.validarFinalizacao(especialistaSemNome)
+        )
+
+        val clienteSemNome = base.copy(
+            assinaturaCliente = base.assinaturaCliente.copy(nomeAssinante = "")
+        )
+        assertEquals(
+            "A assinatura do cliente com arquivo válido é obrigatória para este motivo.",
+            ValidadorRelatorio.validarFinalizacao(clienteSemNome)
+        )
+    }
+
+    // (h) O ViewModel não deixa entrar no rascunho uma evidência que o banco recusaria
+    // (foto vinda de anexo, PDF na etapa geral) e avisa a tela com a mensagem própria.
+    @Test
+    fun adicionarEvidenciaRecusaCombinacaoIncompativelComOBanco() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val foto = criarArquivoValido("foto_anexada.jpg")
+        val pdf = criarArquivoValido("doc_geral.pdf", "%PDF-1.4\nconteudo".toByteArray())
+
+        val incompativeis = listOf(
+            // ck_evid_origem_tipo: foto só pode vir da câmera do app.
+            evidenciaReal("foto-anexo", EtapaEvidencia.GERAL, foto, origem = OrigemCapturaEvidencia.ANEXO),
+            // ck_evid_documento: PDF só na etapa anexo_extra.
+            evidenciaReal("pdf-geral", EtapaEvidencia.GERAL, pdf, TipoEvidencia.DOCUMENTO)
+        )
+        for (item in incompativeis) {
+            vm.adicionarEvidencia(item)
+            assertTrue(item.id, vm.uiState.value.rascunho.evidencias.none { it.id == item.id })
+            assertEquals(item.id, RelatorioViewModel.MENSAGEM_EVIDENCIA_INCOMPATIVEL, vm.uiState.value.mensagemErro)
+        }
+
+        // A combinação certa continua entrando normalmente.
+        vm.adicionarEvidencia(evidenciaReal("foto-camera", EtapaEvidencia.GERAL, foto))
+        assertTrue(vm.uiState.value.rascunho.evidencias.any { it.id == "foto-camera" })
+        assertNull(vm.uiState.value.mensagemErro)
+    }
+
+    // (i) Confirmar a assinatura sem nome não confirma, mesmo com o arquivo válido, e mostra
+    // a mensagem pedindo o nome. Com o nome, confirma e guarda o nome sem espaços nas pontas.
+    @Test
+    fun confirmarAssinaturaSemNomeNaoConfirma() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_sem_nome.png")
+        val assCli = criarArquivoValido("cli_sem_nome.png")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
+        assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
+
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "")
+        assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
+        assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  Ana Souza ")
+        assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
+        assertNull(vm.uiState.value.mensagemErro)
     }
 }
