@@ -47,9 +47,9 @@ object PersistenciaGrafo {
             banco = bancoLocal
         )
 
-        // Repositório da fila de operações de sincronização.
+        // Injeta o DAO da fila usando o nome esperado pelo construtor do repositório.
         operacoesSyncLocal = SyncOperationRepository(
-            dao = bancoLocal.syncOperationDao()
+            syncOperationDao = bancoLocal.syncOperationDao()
         )
 
         // Repositório de conflitos de sincronização.

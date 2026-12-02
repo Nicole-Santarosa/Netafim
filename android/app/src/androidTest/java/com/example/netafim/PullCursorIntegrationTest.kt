@@ -105,10 +105,10 @@ class PullCursorIntegrationTest {
             idsRemovidos = emptyList()
         )
 
-        // Atualiza o cursor no DataStore.
+        // Persiste o cursor usando a API que impede avanços retroativos.
         cursorDataStore.atualizarCursorGlobal(
             usuarioDonoId = usuarioId,
-            cursor = novoCursor
+            novoCursor = novoCursor
         )
     }
 
@@ -144,7 +144,7 @@ class PullCursorIntegrationTest {
     fun naoDeveAtualizarCursorQuandoRoomFalhar() = runBlocking {
         cursorDataStore.atualizarCursorGlobal(
             usuarioDonoId = usuarioId,
-            cursor = 50L
+            novoCursor = 50L
         )
 
         val atendimento = criarAtendimento() // Cria um atendimento com dados de um servidor.
