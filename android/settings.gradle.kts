@@ -1,3 +1,5 @@
+// PROVISÓRIO: estrutura base criada junto com o módulo de acesso. Cada integrante
+// adiciona o próprio módulo de funcionalidade aqui (ex.: ":feature:atendimento").
 pluginManagement {
     repositories {
         google {
@@ -11,6 +13,7 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -19,6 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Netafim"
+rootProject.name = "NetafimPosVenda"
+
 include(":app")
 include(":feature:relatorio")
