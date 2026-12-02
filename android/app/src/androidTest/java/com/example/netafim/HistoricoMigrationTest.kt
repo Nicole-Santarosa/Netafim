@@ -206,7 +206,8 @@ class HistoricoMigrationTest {
             .addMigrations(
                 NetafimDatabase.MIGRATION_1_2,
                 NetafimDatabase.MIGRATION_2_3,
-                NetafimDatabase.MIGRATION_3_4
+                NetafimDatabase.MIGRATION_3_4,
+                NetafimDatabase.MIGRATION_4_5
             )
             .build()
 
@@ -229,7 +230,7 @@ class HistoricoMigrationTest {
 
     @Test
     // Testa se o banco de dados migra da versão 2 até a versão atual preservando dados.
-    fun deveMigrarVersao2Para4PreservandoDados() {
+    fun deveMigrarVersao2Para5PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -238,7 +239,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            4,
+            5,
             database.openHelper.readableDatabase.version
         )
 
@@ -304,6 +305,23 @@ class HistoricoMigrationTest {
             it.moveToFirst() &&
                     it.getString(0) == "PENDENTE" &&
                     it.getInt(1) == 2
+        })
+
+        // A migração inicializa os metadados de erro como nulos nas operações antigas.
+        val detalhesErro = database.openHelper.readableDatabase.query(
+            """
+            SELECT codigoErro, mensagemErro, detalhesErroJson, httpStatus, dataUltimoErro
+            FROM OPERACAO_SYNC
+            WHERE idOperacao = 'operacao-teste'
+            """.trimIndent()
+        )
+        assertTrue(detalhesErro.use {
+            it.moveToFirst() &&
+                    it.isNull(0) &&
+                    it.isNull(1) &&
+                    it.isNull(2) &&
+                    it.isNull(3) &&
+                    it.isNull(4)
         })
 
         // Verifica se o conflito foi preservado.

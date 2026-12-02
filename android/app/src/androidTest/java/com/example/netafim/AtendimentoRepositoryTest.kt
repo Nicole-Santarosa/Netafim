@@ -4,6 +4,14 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.netafim.core.modelo.Atendimento
+import com.example.netafim.core.modelo.ItemDeAtendimento
+import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.RegistroDoServidor
+import com.example.netafim.core.modelo.ResultadoDaOperacao
+import com.example.netafim.core.modelo.SituacaoDeSincronizacao
+import com.example.netafim.core.modelo.StatusAtendimento
 import com.example.netafim.data.local.AtendimentoEntity
 import com.example.netafim.data.local.NetafimDatabase
 import com.example.netafim.data.local.OrigemRegistro
@@ -12,8 +20,10 @@ import com.example.netafim.data.repository.AtendimentoRepository
 import com.example.netafim.data.sync.SyncOperationStatus
 import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncConflictEntity
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -22,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 
 // Indica que este teste será executado no ambiente Android.
 @RunWith(AndroidJUnit4::class)
@@ -69,6 +80,90 @@ class AtendimentoRepositoryTest {
             syncSeqServidor = 1L,
             dataCriacaoLocal = System.currentTimeMillis()
         )
+    }
+
+    // Cria um atendimento local pendente e recupera a operação criada na fila.
+    private suspend fun criarAtendimentoComOperacaoPendente(
+        usuarioDonoId: Int,
+        dadosJson: String
+    ): Pair<AtendimentoEntity, SyncOperationEntity> {
+
+        val atendimento = AtendimentoEntity(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = UUID.randomUUID().toString(),
+            numeroProtocolo = null,
+            dadosJson = dadosJson,
+            origemRegistro = OrigemRegistro.LOCAL,
+            statusLocal = SyncStatus.PENDENTE_ENVIO,
+            versaoBase = 0,
+            syncSeqServidor = null,
+            dataCriacaoLocal = System.currentTimeMillis()
+        )
+
+        repository.salvarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            atendimento = atendimento
+        )
+
+        val operacoes = database.syncOperationDao().listarPorEstado(
+            usuarioDonoId = usuarioDonoId,
+            estado = SyncOperationStatus.PENDENTE
+        )
+
+        assertEquals(1, operacoes.size)
+
+        return Pair(atendimento, operacoes.first())
+    }
+
+    private fun criarRegistroDoServidor(): RegistroDoServidor {
+        val atendimento = Atendimento(
+            item = ItemDeAtendimento(
+                id = UUID.randomUUID().toString(),
+                protocolo = null,
+                motivo = MotivoAtendimento.DUVIDAS,
+                status = StatusAtendimento.ABERTO,
+                origem = OrigemAtendimento.NETAFIM,
+                abertoEm = Instant.parse("2026-11-30T12:00:00Z"),
+                nomeCliente = null,
+                local = null,
+                idTecnicoResponsavel = null,
+                sincronizacao = SituacaoDeSincronizacao.SINCRONIZADO
+            ),
+            produtor = "Produtor",
+            nomeFazenda = null,
+            cidade = null,
+            culturas = emptyList(),
+            situacaoProjeto = null,
+            tipoVenda = null,
+            historico = emptyList(),
+            conflito = null,
+            erroDeEnvio = null
+        )
+
+        return RegistroDoServidor(
+            atendimento = atendimento,
+            versao = 1,
+            syncSeq = 1L
+        )
+    }
+
+    private suspend fun assertAtendimentoLocalPreservado(
+        usuarioDonoId: Int,
+        original: AtendimentoEntity,
+        statusEsperado: String = SyncStatus.ERRO
+    ) {
+        val recuperado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = original.idAtendimento
+        )
+
+        assertNotNull(recuperado)
+        assertEquals(original.dadosJson, recuperado?.dadosJson)
+        assertEquals(original.numeroProtocolo, recuperado?.numeroProtocolo)
+        assertEquals(original.origemRegistro, recuperado?.origemRegistro)
+        assertEquals(original.versaoBase, recuperado?.versaoBase)
+        assertEquals(original.syncSeqServidor, recuperado?.syncSeqServidor)
+        assertEquals(statusEsperado, recuperado?.statusLocal)
     }
 
     // Verifica se o Repository consegue salvar e recuperar um atendimento.
@@ -398,6 +493,823 @@ class AtendimentoRepositoryTest {
         }
 
         assertNotNull(repository.buscarAtendimento(usuarioId, id)) // Verifica se o atendimento ainda está no banco.
+    }
+
+    @Test
+    // Verifica se a confirmação de PUSH bem-sucedida atualiza o atendimento.
+    fun deveConfirmarPushBemSucedido() = runBlocking {
+
+        val usuarioDonoId = 1
+        val idAtendimento = UUID.randomUUID().toString()
+
+        val atendimento = AtendimentoEntity(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = idAtendimento,
+            numeroProtocolo = null,
+            dadosJson = """{"descricao":"Atendimento antes do PUSH"}""",
+            origemRegistro = OrigemRegistro.LOCAL,
+            statusLocal = SyncStatus.PENDENTE_ENVIO,
+            versaoBase = 0,
+            syncSeqServidor = null,
+            dataCriacaoLocal = System.currentTimeMillis()
+        )
+
+        // Salva o atendimento e cria sua operação pendente.
+        repository.salvarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            atendimento = atendimento
+        )
+
+        // Recupera a operação criada na fila.
+        val operacoes = database.syncOperationDao().listarPorEstado(
+            usuarioDonoId = usuarioDonoId,
+            estado = SyncOperationStatus.PENDENTE
+        )
+
+        assertEquals(1, operacoes.size)
+
+        val operacao = operacoes.first()
+
+        // Simula os dados completos retornados pelo servidor.
+        val dadosJsonServidor =
+            """{"descricao":"Atendimento confirmado pelo servidor","status":"aberto"}"""
+
+        // Confirma o sucesso do PUSH.
+        repository.confirmarPushBemSucedido(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = idAtendimento,
+            numeroProtocolo = "NET-2026-001",
+            dadosJsonServidor = dadosJsonServidor,
+            versaoBase = 1,
+            syncSeqServidor = 10L
+        )
+
+        // Verifica se o atendimento foi atualizado.
+        val atendimentoAtualizado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = idAtendimento
+        )
+
+        assertNotNull(atendimentoAtualizado)
+
+        assertEquals(
+            dadosJsonServidor,
+            atendimentoAtualizado?.dadosJson
+        )
+
+        assertEquals(
+            "NET-2026-001",
+            atendimentoAtualizado?.numeroProtocolo
+        )
+
+        assertEquals(
+            OrigemRegistro.SERVIDOR,
+            atendimentoAtualizado?.origemRegistro
+        )
+
+        assertEquals(
+            SyncStatus.SINCRONIZADO,
+            atendimentoAtualizado?.statusLocal
+        )
+
+        assertEquals(1, atendimentoAtualizado?.versaoBase)
+        assertEquals(10L, atendimentoAtualizado?.syncSeqServidor)
+
+        // Verifica se a operação foi removida da fila.
+        val operacaoRemovida = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNull(operacaoRemovida)
+    }
+
+    @Test
+    // Verifica se a transação desfaz o atendimento quando a remoção da operação na fila de sincronização falha.
+    fun deveDesfazerConfirmacaoPushQuandoFalharRemocaoDaFila() = runBlocking {
+
+        val usuarioDonoId = 1
+        val idAtendimento = UUID.randomUUID().toString()
+
+        val atendimento = AtendimentoEntity(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = idAtendimento,
+            numeroProtocolo = null,
+            dadosJson = """{"descricao":"Atendimento original"}""",
+            origemRegistro = OrigemRegistro.LOCAL,
+            statusLocal = SyncStatus.PENDENTE_ENVIO,
+            versaoBase = 0,
+            syncSeqServidor = null,
+            dataCriacaoLocal = System.currentTimeMillis()
+        )
+
+        // Cria o atendimento e sua operação pendente.
+        repository.salvarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            atendimento = atendimento
+        )
+
+        val operacoes = database.syncOperationDao().listarPorEstado(
+            usuarioDonoId = usuarioDonoId,
+            estado = SyncOperationStatus.PENDENTE
+        )
+
+        assertEquals(1, operacoes.size)
+
+        val operacao = operacoes.first()
+
+        // Simula uma falha ao tentar remover a operação da fila.
+        database.openHelper.writableDatabase.execSQL(
+            """
+        CREATE TRIGGER falhar_delete_operacao_sync
+        BEFORE DELETE ON OPERACAO_SYNC
+        BEGIN
+            SELECT RAISE(ABORT, 'Falha simulada ao remover operação');
+        END;
+        """.trimIndent()
+        )
+
+        // A confirmação deve falhar.
+        assertThrows(Exception::class.java) {
+            runBlocking {
+                repository.confirmarPushBemSucedido(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = idAtendimento,
+                    numeroProtocolo = "NET-2026-002",
+                    dadosJsonServidor =
+                        """{"descricao":"Atendimento atualizado pelo servidor"}""",
+                    versaoBase = 1,
+                    syncSeqServidor = 20L
+                )
+            }
+        }
+
+        // O atendimento deve continuar com seus dados originais.
+        val atendimentoRecuperado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = idAtendimento
+        )
+
+        assertNotNull(atendimentoRecuperado)
+
+        assertEquals(
+            atendimento.dadosJson,
+            atendimentoRecuperado?.dadosJson
+        )
+
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            atendimentoRecuperado?.statusLocal
+        )
+
+        assertEquals(
+            OrigemRegistro.LOCAL,
+            atendimentoRecuperado?.origemRegistro
+        )
+
+        assertNull(atendimentoRecuperado?.numeroProtocolo)
+        assertEquals(0, atendimentoRecuperado?.versaoBase)
+        assertNull(atendimentoRecuperado?.syncSeqServidor)
+
+        // A operação também deve continuar na fila.
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNotNull(operacaoRecuperada)
+    }
+
+    @Test
+    // Verifica se o registro de conflito durante o PUSH é realizado corretamente.
+    fun deveRegistrarConflitoPushComSucesso() = runBlocking {
+
+        val usuarioDonoId = 1
+
+        val dadosJsonLocal =
+            """{"descricao":"Atendimento preenchido localmente"}"""
+
+        val dadosJsonServidor =
+            """{"descricao":"Atendimento registrado no servidor"}"""
+
+        val (atendimento, operacao) =
+            criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = dadosJsonLocal
+            )
+
+        // Registra o conflito recebido durante o PUSH.
+        repository.registrarConflitoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            registroServidorJson = dadosJsonServidor,
+            versaoServidor = 5
+        )
+
+        // Recupera o conflito registrado.
+        val conflitos = database.syncConflictDao().listarPorAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = atendimento.idAtendimento
+        )
+
+        assertEquals(1, conflitos.size)
+
+        val conflito = conflitos.first()
+
+        // Verifica se os dois registros foram preservados.
+        assertEquals(dadosJsonLocal, conflito.registroLocalJson)
+        assertEquals(dadosJsonServidor, conflito.registroServidorJson)
+
+        assertEquals(0, conflito.versaoLocal)
+        assertEquals(5, conflito.versaoServidor)
+
+        assertEquals(usuarioDonoId, conflito.usuarioDonoId)
+        assertEquals(atendimento.idAtendimento, conflito.idAtendimento)
+
+        // Verifica se o atendimento continua com os dados locais.
+        val atendimentoAtualizado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = atendimento.idAtendimento
+        )
+
+        assertNotNull(atendimentoAtualizado)
+
+        assertEquals(
+            dadosJsonLocal,
+            atendimentoAtualizado?.dadosJson
+        )
+
+        assertEquals(
+            SyncStatus.CONFLITO,
+            atendimentoAtualizado?.statusLocal
+        )
+
+        assertEquals(
+            OrigemRegistro.LOCAL,
+            atendimentoAtualizado?.origemRegistro
+        )
+
+        // Verifica se a operação foi atualizada na fila.
+        val operacaoAtualizada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNotNull(operacaoAtualizada)
+
+        assertEquals(
+            SyncOperationStatus.CONFLITO,
+            operacaoAtualizada?.estado
+        )
+    }
+
+    @Test
+    // Verifica se a transação desfaz o atendimento quando a inserção do conflito na tabela de conflitos falha.
+    fun deveDesfazerRegistroDeConflitoQuandoFalharInsercao() = runBlocking {
+
+        val usuarioDonoId = 1
+
+        val dadosJsonLocal =
+            """{"descricao":"Atendimento local original"}"""
+
+        val dadosJsonServidor =
+            """{"descricao":"Atendimento do servidor"}"""
+
+        val (atendimento, operacao) =
+            criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = dadosJsonLocal
+            )
+
+        // Simula uma falha na inserção do conflito.
+        database.openHelper.writableDatabase.execSQL(
+            """
+        CREATE TRIGGER falhar_insert_conflito_sync
+        BEFORE INSERT ON CONFLITO_SYNC
+        BEGIN
+            SELECT RAISE(ABORT, 'Falha simulada ao inserir conflito');
+        END;
+        """.trimIndent()
+        )
+
+        // A operação deve falhar.
+        assertThrows(Exception::class.java) {
+            runBlocking {
+                repository.registrarConflitoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    registroServidorJson = dadosJsonServidor,
+                    versaoServidor = 5
+                )
+            }
+        }
+
+        // Nenhum conflito deve permanecer no banco.
+        val quantidadeConflitos =
+            database.syncConflictDao().contarConflitosDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+
+        assertEquals(0, quantidadeConflitos)
+
+        // O atendimento deve permanecer inalterado.
+        val atendimentoRecuperado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = atendimento.idAtendimento
+        )
+
+        assertNotNull(atendimentoRecuperado)
+
+        assertEquals(
+            dadosJsonLocal,
+            atendimentoRecuperado?.dadosJson
+        )
+
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            atendimentoRecuperado?.statusLocal
+        )
+
+        // A operação deve continuar pendente.
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNotNull(operacaoRecuperada)
+
+        assertEquals(
+            SyncOperationStatus.PENDENTE,
+            operacaoRecuperada?.estado
+        )
+    }
+
+    @Test
+    // Verifica se a transação desfaz o atendimento quando a atualização do atendimento local falha.
+    fun deveDesfazerRegistroDeConflitoQuandoFalharAtualizacaoAtendimento() = runBlocking {
+
+        val usuarioDonoId = 1
+
+        val dadosJsonLocal =
+            """{"descricao":"Atendimento local original"}"""
+
+        val dadosJsonServidor =
+            """{"descricao":"Atendimento do servidor"}"""
+
+        val (atendimento, operacao) =
+            criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = dadosJsonLocal
+            )
+
+        // Simula uma falha ao atualizar o atendimento.
+        database.openHelper.writableDatabase.execSQL(
+            """
+        CREATE TRIGGER falhar_update_atendimento_local
+        BEFORE UPDATE ON ATENDIMENTO_LOCAL
+        BEGIN
+            SELECT RAISE(ABORT, 'Falha simulada ao atualizar atendimento');
+        END;
+        """.trimIndent()
+        )
+
+        assertThrows(Exception::class.java) {
+            runBlocking {
+                repository.registrarConflitoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    registroServidorJson = dadosJsonServidor,
+                    versaoServidor = 5
+                )
+            }
+        }
+
+        // A inserção do conflito também deve ter sido desfeita.
+        val quantidadeConflitos =
+            database.syncConflictDao().contarConflitosDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+
+        assertEquals(0, quantidadeConflitos)
+
+        // O atendimento deve continuar com seus dados e status originais.
+        val atendimentoRecuperado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = atendimento.idAtendimento
+        )
+
+        assertNotNull(atendimentoRecuperado)
+
+        assertEquals(
+            dadosJsonLocal,
+            atendimentoRecuperado?.dadosJson
+        )
+
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            atendimentoRecuperado?.statusLocal
+        )
+
+        // A operação deve continuar pendente.
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNotNull(operacaoRecuperada)
+
+        assertEquals(
+            SyncOperationStatus.PENDENTE,
+            operacaoRecuperada?.estado
+        )
+    }
+
+    @Test
+    // Verifica se a transação desfaz o atendimento quando a atualização da operação local falha.
+    fun deveDesfazerRegistroDeConflitoQuandoFalharAtualizacaoOperacao() = runBlocking {
+
+        val usuarioDonoId = 1
+
+        val dadosJsonLocal =
+            """{"descricao":"Atendimento local original"}"""
+
+        val dadosJsonServidor =
+            """{"descricao":"Atendimento do servidor"}"""
+
+        val (atendimento, operacao) =
+            criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = dadosJsonLocal
+            )
+
+        // Simula uma falha ao atualizar a operação de sincronização.
+        database.openHelper.writableDatabase.execSQL(
+            """
+        CREATE TRIGGER falhar_update_operacao_sync
+        BEFORE UPDATE ON OPERACAO_SYNC
+        BEGIN
+            SELECT RAISE(ABORT, 'Falha simulada ao atualizar operação');
+        END;
+        """.trimIndent()
+        )
+
+        assertThrows(Exception::class.java) {
+            runBlocking {
+                repository.registrarConflitoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    registroServidorJson = dadosJsonServidor,
+                    versaoServidor = 5
+                )
+            }
+        }
+
+        // O conflito inserido anteriormente deve ter sido removido pelo rollback.
+        val quantidadeConflitos =
+            database.syncConflictDao().contarConflitosDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+
+        assertEquals(0, quantidadeConflitos)
+
+        // A atualização do atendimento também deve ter sido desfeita.
+        val atendimentoRecuperado = repository.buscarAtendimento(
+            usuarioDonoId = usuarioDonoId,
+            idAtendimento = atendimento.idAtendimento
+        )
+
+        assertNotNull(atendimentoRecuperado)
+
+        assertEquals(
+            dadosJsonLocal,
+            atendimentoRecuperado?.dadosJson
+        )
+
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            atendimentoRecuperado?.statusLocal
+        )
+
+        assertEquals(
+            OrigemRegistro.LOCAL,
+            atendimentoRecuperado?.origemRegistro
+        )
+
+        // A operação deve continuar pendente.
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+
+        assertNotNull(operacaoRecuperada)
+
+        assertEquals(
+            SyncOperationStatus.PENDENTE,
+            operacaoRecuperada?.estado
+        )
+    }
+
+    @Test
+    fun deveRegistrarRejeicaoPushPreservandoDadosEDetalhes() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Conteúdo local que deve permanecer"}"""
+        )
+        val antesDoRegistro = System.currentTimeMillis()
+
+        repository.registrarErroPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Rejeitada(
+                status = 400,
+                codigo = "valor_invalido",
+                mensagem = "Há campos inválidos.",
+                erros = mapOf(
+                    "descricao" to "Campo obrigatório.",
+                    "data" to "Formato inválido."
+                )
+            )
+        )
+
+        assertAtendimentoLocalPreservado(usuarioDonoId, atendimento)
+
+        val operacaoRegistrada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertNotNull(operacaoRegistrada)
+        assertEquals(SyncOperationStatus.REJEITADA, operacaoRegistrada?.estado)
+        assertEquals("valor_invalido", operacaoRegistrada?.codigoErro)
+        assertEquals("Há campos inválidos.", operacaoRegistrada?.mensagemErro)
+        assertEquals(400, operacaoRegistrada?.httpStatus)
+        assertTrue((operacaoRegistrada?.dataUltimoErro ?: 0L) >= antesDoRegistro)
+        assertEquals(
+            1,
+            database.syncOperationDao().contarOperacoesDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+        )
+        assertTrue(
+            database.syncOperationDao().listarPorEstado(
+                usuarioDonoId = usuarioDonoId,
+                estado = SyncOperationStatus.PENDENTE
+            ).isEmpty()
+        )
+
+        val detalhes = JSONObject(requireNotNull(operacaoRegistrada?.detalhesErroJson))
+        assertEquals("Campo obrigatório.", detalhes.getString("descricao"))
+        assertEquals("Formato inválido.", detalhes.getString("data"))
+    }
+
+    @Test
+    fun deveRegistrarOperacaoReutilizadaComoErroSemInventarStatusHttp() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Preservar reutilizada"}"""
+        )
+
+        repository.registrarErroPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.OperacaoReutilizada
+        )
+
+        assertAtendimentoLocalPreservado(usuarioDonoId, atendimento)
+        val operacaoRegistrada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertNotNull(operacaoRegistrada)
+        assertEquals(SyncOperationStatus.ERRO, operacaoRegistrada?.estado)
+        assertEquals("operacao_reutilizada", operacaoRegistrada?.codigoErro)
+        assertTrue(operacaoRegistrada?.mensagemErro.orEmpty().isNotBlank())
+        assertEquals(null, operacaoRegistrada?.detalhesErroJson)
+        assertEquals(null, operacaoRegistrada?.httpStatus)
+        assertNotNull(operacaoRegistrada?.dataUltimoErro)
+        assertEquals(
+            1,
+            database.syncOperationDao().contarOperacoesDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+        )
+        assertTrue(
+            database.syncOperationDao().listarPorEstado(
+                usuarioDonoId = usuarioDonoId,
+                estado = SyncOperationStatus.PENDENTE
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun devePreservarCodigoDesconhecidoSemRetryAutomatico() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Preservar desconhecida"}"""
+        )
+        val codigoDesconhecido = "resultado_novo_v2"
+
+        repository.registrarErroPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Desconhecido(codigoDesconhecido)
+        )
+
+        assertAtendimentoLocalPreservado(usuarioDonoId, atendimento)
+        val operacaoRegistrada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertNotNull(operacaoRegistrada)
+        assertEquals(SyncOperationStatus.ERRO, operacaoRegistrada?.estado)
+        assertEquals(codigoDesconhecido, operacaoRegistrada?.codigoErro)
+        assertTrue(
+            operacaoRegistrada?.mensagemErro.orEmpty().contains("Atualize o aplicativo")
+        )
+        assertEquals(null, operacaoRegistrada?.httpStatus)
+        assertEquals(
+            1,
+            database.syncOperationDao().contarOperacoesDoAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+        )
+        assertTrue(
+            database.syncOperationDao().listarPorEstado(
+                usuarioDonoId = usuarioDonoId,
+                estado = SyncOperationStatus.PENDENTE
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun naoDeveAplicarResultadoPushIncompativelComErro() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Resultado incompatível"}"""
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.registrarErroPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Criado(criarRegistroDoServidor())
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertEquals(SyncOperationStatus.PENDENTE, operacaoRecuperada?.estado)
+        assertEquals(null, operacaoRecuperada?.codigoErro)
+    }
+
+    @Test
+    fun naoDeveAlterarRegistrosDeOutroProprietarioAoRegistrarErroPush() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Proprietário original"}"""
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.registrarErroPush(
+                    usuarioDonoId = 2,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Desconhecido("novo_codigo")
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertEquals(SyncOperationStatus.PENDENTE, operacaoRecuperada?.estado)
+        assertEquals(null, operacaoRecuperada?.codigoErro)
+    }
+
+    @Test
+    fun deveReverterAtendimentoQuandoAtualizacaoDeErroNaoAfetarLinha() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Rollback no atendimento"}"""
+        )
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER ignorar_update_atendimento_erro
+            BEFORE UPDATE ON ATENDIMENTO_LOCAL
+            WHEN OLD.usuarioDonoId = $usuarioDonoId
+                AND OLD.idAtendimento = '${atendimento.idAtendimento}'
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END;
+            """.trimIndent()
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.registrarErroPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Desconhecido("novo_codigo")
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertEquals(SyncOperationStatus.PENDENTE, operacaoRecuperada?.estado)
+    }
+
+    @Test
+    fun deveReverterErroDoAtendimentoQuandoAtualizacaoDaOperacaoNaoAfetarLinha() = runBlocking {
+        val usuarioDonoId = 1
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Rollback na operação"}"""
+        )
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER ignorar_update_operacao_erro
+            BEFORE UPDATE ON OPERACAO_SYNC
+            WHEN OLD.usuarioDonoId = $usuarioDonoId
+                AND OLD.idOperacao = '${operacao.idOperacao}'
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END;
+            """.trimIndent()
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.registrarErroPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Rejeitada(
+                        status = 422,
+                        codigo = "regra_de_negocio",
+                        mensagem = "Rejeitada",
+                        erros = emptyMap()
+                    )
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        val operacaoRecuperada = database.syncOperationDao().buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao
+        )
+        assertEquals(SyncOperationStatus.PENDENTE, operacaoRecuperada?.estado)
+        assertEquals(null, operacaoRecuperada?.codigoErro)
     }
 
     // Fecha o banco após a execução do teste.

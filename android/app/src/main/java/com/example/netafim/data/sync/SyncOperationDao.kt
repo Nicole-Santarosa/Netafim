@@ -64,6 +64,30 @@ interface SyncOperationDao {
         novoEstado: String
     ): Int
 
+    // Salva o estado e os metadados de erro sem remover a operação da fila.
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET
+            estado = :novoEstado,
+            codigoErro = :codigoErro,
+            mensagemErro = :mensagemErro,
+            detalhesErroJson = :detalhesErroJson,
+            httpStatus = :httpStatus,
+            dataUltimoErro = :dataUltimoErro
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+    """)
+    suspend fun atualizarResultadoErro(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        novoEstado: String,
+        codigoErro: String?,
+        mensagemErro: String?,
+        detalhesErroJson: String?,
+        httpStatus: Int?,
+        dataUltimoErro: Long
+    ): Int
+
     @Query("""
         UPDATE OPERACAO_SYNC
         SET tentativas = tentativas + 1

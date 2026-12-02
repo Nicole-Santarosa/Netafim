@@ -20,7 +20,7 @@ import com.example.netafim.data.sync.SyncConflictEntity
         HistoricoEntity::class,
         EvidenciaSyncEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -182,6 +182,20 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Acrescenta os detalhes de falha às operações existentes sem recriar a fila.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Os campos opcionais preservam as operações já armazenadas.
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN codigoErro TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN mensagemErro TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN detalhesErroJson TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN httpStatus INTEGER")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN dataUltimoErro INTEGER")
+            }
+        }
+
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
@@ -198,7 +212,8 @@ abstract class NetafimDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_1_2,
                         MIGRATION_2_3,
-                        MIGRATION_3_4
+                        MIGRATION_3_4,
+                        MIGRATION_4_5
                     )
                     .build().also { INSTANCE = it }
             }
