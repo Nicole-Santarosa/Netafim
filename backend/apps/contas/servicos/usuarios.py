@@ -445,9 +445,11 @@ def definir_perfil(ator: Usuario, alvo: Usuario, id_perfil: int, *, request=None
     return alvo
 
 
+@transaction.atomic
 def editar(ator: Usuario, alvo: Usuario, *, request=None, **campos) -> Usuario:
     _exigir(ator, Permissao.EDITAR_USUARIO)
     _exigir_gestao(ator, alvo)
+    antes = {"nome": alvo.nome, "telefone": alvo.telefone}
     atualizar = ["data_atualizacao"]
     if "nome" in campos:
         alvo.nome = campos["nome"].strip()
@@ -456,6 +458,17 @@ def editar(ator: Usuario, alvo: Usuario, *, request=None, **campos) -> Usuario:
         alvo.telefone = campos["telefone"] or None
         atualizar.append("telefone")
     banco.salvar(alvo, update_fields=atualizar)
+    alterados = [campo for campo, valor in antes.items() if getattr(alvo, campo) != valor]
+    if alterados:
+        # O banco não registra edição de nome e telefone. Só os nomes dos campos vão para a trilha.
+        auditoria.gravar(
+            auditoria.Acao.CONFIGURACAO_ALTERADA,
+            id_usuario=ator.pk,
+            id_alvo=alvo.pk,
+            request=request,
+            operacao="editar_usuario",
+            campos=alterados,
+        )
     return alvo
 
 
