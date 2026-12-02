@@ -168,7 +168,7 @@
     <string name="usuario_aviso_ativado">Usuário ativado.</string>
     <string name="usuario_aviso_desativado">Usuário desativado.</string>
     <string name="usuario_aviso_perfil">Perfil alterado.</string>
-    <string name="usuario_aviso_convite">Convite reenviado.</string>
+    <string name="usuario_aviso_convite">Link para definir a senha enviado por e-mail.</string>
     <string name="usuario_aviso_mfa">Verificação em duas etapas redefinida.</string>
     <string name="usuario_aviso_aparelho">Acesso do aparelho revogado.</string>
     <string name="usuario_acao_mfa">Redefinir verificação em duas etapas</string>

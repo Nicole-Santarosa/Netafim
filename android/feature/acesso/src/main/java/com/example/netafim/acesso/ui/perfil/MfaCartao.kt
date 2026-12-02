@@ -1,5 +1,9 @@
 package com.example.netafim.acesso.ui.perfil
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,12 +22,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -38,6 +41,16 @@ import com.example.netafim.acesso.ui.comum.CartaoDoPrototipo
 import com.example.netafim.acesso.ui.comum.MensagemErro
 import com.example.netafim.acesso.ui.comum.esc
 import com.example.netafim.acesso.ui.comum.estilo
+
+/**
+ * Copia marcando o conteúdo como sensível, para o Android não mostrar a prévia do que foi copiado
+ * (a marcação é respeitada a partir do Android 13). O conteúdo continua na área de transferência.
+ */
+private fun copiarSensivel(contexto: Context, texto: String) {
+    val dados = ClipData.newPlainText("", texto)
+    dados.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    contexto.getSystemService(ClipboardManager::class.java).setPrimaryClip(dados)
+}
 
 /** Cartão "Verificação em duas etapas" do perfil. Não aparece enquanto o estado não chegou. */
 @Composable
@@ -101,7 +114,7 @@ private fun DialogoAtivacao(
     aoFechar: () -> Unit,
 ) {
     val configuracao = estado.configuracao ?: return
-    val area = LocalClipboardManager.current
+    val contexto = LocalContext.current
     val abrir = LocalUriHandler.current
     var semApp by remember { mutableStateOf(false) }
     AlertDialog(
@@ -127,7 +140,7 @@ private fun DialogoAtivacao(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { area.setText(AnnotatedString(configuracao.segredo)) }) {
+                    TextButton(onClick = { copiarSensivel(contexto, configuracao.segredo) }) {
                         Text(stringResource(R.string.acesso_mfa_copiar_chave))
                     }
                     TextButton(onClick = {
@@ -164,7 +177,7 @@ private fun DialogoAtivacao(
 
 @Composable
 private fun DialogoCodigos(codigos: List<String>, aoFechar: () -> Unit) {
-    val area = LocalClipboardManager.current
+    val contexto = LocalContext.current
     // Sem onDismissRequest útil: tocar fora não pode perder códigos que não voltam a aparecer.
     AlertDialog(
         onDismissRequest = {},
@@ -186,7 +199,7 @@ private fun DialogoCodigos(codigos: List<String>, aoFechar: () -> Unit) {
                         fontFamily = FontFamily.Monospace,
                     )
                 }
-                TextButton(onClick = { area.setText(AnnotatedString(codigos.joinToString("\n"))) }) {
+                TextButton(onClick = { copiarSensivel(contexto, codigos.joinToString("\n")) }) {
                     Text(stringResource(R.string.acesso_mfa_copiar_codigos))
                 }
             }

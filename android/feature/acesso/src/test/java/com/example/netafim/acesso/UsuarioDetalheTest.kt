@@ -51,11 +51,12 @@ private fun pessoa(
     organizacaoId: Int? = 1,
     permissoes: Set<String> = emptySet(),
     semOrganizacao: Boolean = false,
+    convitePendente: Boolean = false,
 ) = Usuario(
     id = id, nome = "Pessoa $id", email = "p$id@exemplo.com", telefone = null, situacao = situacao,
     perfil = perfil(if (tipo == "netafim") 1 else if (tipo == "distribuidor") 3 else 5, tipo, nivel),
     organizacao = if (semOrganizacao) null else Organizacao(tipo, if (tipo == "netafim") null else organizacaoId, "Org"),
-    permissoes = permissoes, exigeTrocaSenha = false,
+    permissoes = permissoes, exigeTrocaSenha = false, convitePendente = convitePendente,
 )
 
 private val NETAFIM_ADMIN = pessoa(1, tipo = "netafim", nivel = "admin", permissoes = TODAS)
@@ -101,8 +102,26 @@ class AcoesPermitidasTest {
     }
 
     @Test
+    fun `reenvio do convite aparece para pendente e ativo e nao para inativo ou bloqueado`() {
+        fun reenvio(situacao: String) =
+            acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, situacao, convitePendente = true)).reenviarConvite
+        assertTrue(reenvio(SituacoesUsuario.PENDENTE))
+        assertTrue(reenvio(SituacoesUsuario.ATIVO))
+        assertFalse(reenvio(SituacoesUsuario.INATIVO))
+        assertFalse(reenvio(SituacoesUsuario.BLOQUEADO))
+    }
+
+    @Test
+    fun `quem ja definiu a senha nao recebe o reenvio do convite`() {
+        // inclui o autocadastro pendente, que escolhe a senha no próprio cadastro
+        for (situacao in listOf(SituacoesUsuario.PENDENTE, SituacoesUsuario.ATIVO)) {
+            assertFalse(acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, situacao)).reenviarConvite)
+        }
+    }
+
+    @Test
     fun `usuario pendente recebe so o reenvio do convite (alem do que o perfil permite)`() {
-        val acoes = acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, SituacoesUsuario.PENDENTE))
+        val acoes = acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, SituacoesUsuario.PENDENTE, convitePendente = true))
         assertTrue(acoes.reenviarConvite)
         assertFalse(acoes.ativar)
         assertFalse(acoes.desativar)

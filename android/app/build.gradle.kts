@@ -63,6 +63,12 @@ val verificarConfiguracaoRelease = tasks.register("verificarConfiguracaoRelease"
             "Build release recusado: defina netafim.linkHost (domínio do App Link, ex.: app.seu-dominio.com.br). " +
                 "Sem ele os links de convite e de redefinição de senha não abrem o app."
         }
+        // Mesmo formato exigido por padroesDeLink: sem isto o erro só apareceria ao abrir o app.
+        val formato = Regex("""^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$""")
+        check(formato.matches(host.lowercase())) {
+            "Build release recusado: netafim.linkHost precisa ser só o domínio (ex.: app.seu-dominio.com.br), " +
+                "sem https:// nem caminho (recebido: $host)."
+        }
     }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verificarConfiguracaoRelease) }

@@ -27,7 +27,7 @@ Telas com quadro no Figma (arquivo "Netafim", seção Acesso): Login (quadro "HD
 | Login e segundo fator | `acesso/login` | Todos | Abertura do app sem sessão | `POST auth/login`, `POST auth/mfa/verificar` |
 | Cadastro | `acesso/cadastro` | Cliente final | Login, "Criar conta" | `GET auth/termo`, `POST auth/cadastro` |
 | Recuperar senha | `acesso/esqueci-senha` | Todos | Login, "Esqueci minha senha" | `POST auth/senha/esqueci` |
-| Convite e redefinição | `acesso/link` (deep link `netafim://convite?acao=&token=`) | Todos | Link do e-mail | `POST auth/convite/aceitar`, `POST auth/senha/redefinir` |
+| Convite e redefinição | `acesso/link` (no release, App Link `https://<domínio>/convite?acao=&token=`; só no debug, `netafim://convite?acao=&token=`) | Todos | Link do e-mail | `POST auth/convite/aceitar`, `POST auth/senha/redefinir` |
 | Meu perfil | `acesso/perfil` | Todos | Início, foto de perfil | `GET me`, `GET/POST me/mfa/*` |
 | Trocar senha | `acesso/perfil/senha` | Todos | Meu perfil | `POST me/senha` |
 | **Privacidade** | `acesso/privacidade` | Todos | Meu perfil, "Privacidade e meus dados" | `GET me/solicitacoes-lgpd`, `GET me/dados` |
@@ -69,7 +69,7 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 - ninguém gerencia a si mesmo pela lista;
 - o **Netafim Admin** gerencia todos; só ele desbloqueia contas e define o perfil (permissão `definir_perfil`);
 - o **admin de distribuidor ou de cliente** gerencia só usuários de nível Usuário da própria organização;
-- **reenviar convite** só para pendente; **ativar** só para inativo (ou bloqueado, para o Netafim Admin); **desativar** só para ativo; desativar e excluir pedem confirmação.
+- **reenviar convite** só para pendente ou ativo que ainda não definiu a senha (`convite_pendente` da API); **ativar** só para inativo (ou bloqueado, para o Netafim Admin); **desativar** só para ativo; desativar e excluir pedem confirmação.
 
 ### 2.3.1 MFA e aparelhos no detalhe do usuário
 
