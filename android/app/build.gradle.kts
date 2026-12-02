@@ -79,6 +79,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 
 dependencies {
     implementation(project(":feature:acesso"))
+    implementation(project(":feature:atendimento"))
     implementation(project(":feature:notificacoes"))
 
     implementation(libs.androidx.core.ktx)
@@ -100,6 +101,9 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    // DataStore de preferências mantém o cursor PULL por usuário fora do banco Room.
+    implementation(libs.androidx.datastore.preferences)
 }
 
 kotlin {
