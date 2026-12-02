@@ -1,9 +1,9 @@
 // Módulo de atendimento: abertura, listagem, detalhe e acompanhamento dos atendimentos de pós-venda.
 // Responsável: Rafael. Por enquanto só a camada de interface; a de dados entra depois.
 plugins {
-    // Biblioteca Android (o :app é quem gera o APK) e Kotlin.
+    // Biblioteca Android (o :app é quem gera o APK). Desde o AGP 9 o suporte a Kotlin vem
+    // embutido no plugin Android, então não há mais um plugin Kotlin separado aqui.
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     // Compilador do Compose, necessário para as funções @Composable.
     alias(libs.plugins.kotlin.compose)
 }
@@ -11,7 +11,9 @@ plugins {
 android {
     // Pacote base do módulo; o R (recursos) deste módulo nasce dele.
     namespace = "com.example.netafim.atendimento"
-    compileSdk = 35
+    compileSdk {
+        version = release(37)
+    }
 
     defaultConfig {
         // Mesmo minSdk do :app e do :feature:acesso.
@@ -19,13 +21,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Java 17 no código Java e no Kotlin, igual aos demais módulos.
+    // Java 17 no código Java, igual aos demais módulos. O alvo do Kotlin fica no bloco kotlin { },
+    // no fim do arquivo, que é onde o AGP 9 passa a ler essa configuração.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
     // Liga o Compose neste módulo.
     buildFeatures {
@@ -62,4 +62,12 @@ dependencies {
     // Testes unitários (rodam na JVM, sem aparelho).
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+// Fixa o bytecode gerado pelo Kotlin em Java 17, igual ao :app e ao :feature:acesso. Precisa bater
+// com o compileOptions acima, senão o Gradle recusa a mistura de alvos entre Java e Kotlin.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
