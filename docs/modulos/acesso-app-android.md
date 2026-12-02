@@ -10,7 +10,7 @@
 
 | Requisito | O que o aplicativo entrega |
 |---|---|
-| RF01 Realizar login | Login com e-mail corporativo e senha; segundo fator (código do aplicativo autenticador) quando a conta tem MFA; "Esqueci minha senha"; entrada pelo link do e-mail (convite e redefinição) |
+| RF01 Realizar login | Login com e-mail e senha; segundo fator (código do aplicativo autenticador) quando a conta tem MFA; "Esqueci minha senha"; entrada pelo link do e-mail (convite e redefinição) |
 | RF02 Controlar níveis de acesso | A sessão guarda o perfil e as permissões; as telas só mostram o que a pessoa pode fazer; a API continua sendo quem decide |
 | RF16 Gerenciar usuários | Lista, detalhe, novo usuário (convite), editar nome e telefone, ativar, desativar, definir perfil, reenviar convite e excluir; aprovação de cadastros pendentes (Netafim Admin) |
 | RF20 Gerenciar permissões | Permissões por perfil: lista dos perfis e edição das permissões de cada um (só Netafim Admin) |
@@ -40,7 +40,7 @@ Telas com quadro no Figma (arquivo "Netafim", seção Acesso): Login (quadro "HD
 | Detalhe do usuário | `acesso/usuarios/{id}` | Admins | Gestão, cartão do usuário | `GET usuarios/{id}`, `POST .../situacao`, `POST .../perfil`, `POST .../reenviar-convite`, `DELETE usuarios/{id}`, `POST usuarios/{id}/mfa/resetar`, `GET usuarios/{id}/dispositivos`, `POST dispositivos/{id}/revogar` |
 | Editar usuário | `acesso/usuarios/{id}/editar` | Admins | Detalhe, "Editar dados" | `PATCH usuarios/{id}` |
 | Permissões por perfil | `acesso/permissoes` | Netafim Admin | Início | `GET perfis`, `GET permissoes` |
-| Domínios de e-mail | `acesso/dominios` | Netafim Admin | Início | `GET/POST dominios`, `PATCH dominios/{id}` |
+| Domínios de e-mail | `acesso/dominios` | Netafim Admin | Início | `GET/POST dominios`, `PATCH dominios/{id}`, `GET distribuidores` (nomes e escolha) |
 | Editar permissões de um perfil | `acesso/permissoes/{id}` | Netafim Admin | Lista de perfis | `PUT perfis/{id}/permissoes` |
 
 O Início (`InicioTela`) pertence ao módulo `app`; ele mostra os atalhos conforme a permissão da pessoa.
@@ -74,8 +74,8 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 ### 2.3.1 MFA e aparelhos no detalhe do usuário
 
 - **Redefinir verificação em duas etapas** (só Netafim Admin): `POST usuarios/{id}/mfa/resetar`, com confirmação. Desativa o MFA da pessoa e encerra as sessões dela, para quem perdeu o aparelho e os códigos de recuperação. Sem MFA ativo a API responde 409 `mfa_inativo`.
-- **Ver aparelhos**: quem gerencia a pessoa vê a lista (modelo, versão do app, último acesso, se foi revogado). **Revogar o acesso** de um aparelho é só do Netafim Admin (`POST dispositivos/{id}/revogar`), com confirmação.
-- As ações seguem o servidor: as rotas ficam em `UsuarioViewSet`, que exige uma das permissões de gestão (editar, criar ou aprovar cadastro); revogar aparelho e redefinir MFA são só do Netafim Admin.
+- **Ver aparelhos** (só Netafim Admin, como a API: `GET usuarios/{id}/dispositivos`): a lista mostra modelo, versão do app, último acesso e se foi revogado. **Revogar o acesso** de um aparelho é só do Netafim Admin (`POST dispositivos/{id}/revogar`), com confirmação.
+- As ações seguem o servidor: as rotas ficam em `UsuarioViewSet`, que exige uma das permissões de gestão (editar, criar ou aprovar cadastro); ver e revogar aparelhos e redefinir MFA são só do Netafim Admin.
 
 ### 2.3.2 Domínios de e-mail (Netafim Admin)
 
@@ -157,4 +157,4 @@ Empilhadas (cada uma depende da anterior): `pr/04` → `pr/06-android-mfa` → `
 - Fotos de perfil ficam só no aparelho (a API ainda não tem onde receber a foto).
 - Aviso por e-mail ao titular quando o pedido é concluído: o código do **servidor** existe na branch `feat/acesso-aviso-titular-e-erros` (não mesclada); o envio de verdade depende do SMTP do servidor.
 - Confirmação do prazo de 15 dias com o jurídico (o servidor usa 15 dias; o app só mostra o prazo que vem da API).
-- Os campos "propriedade" e "distribuidor" do cadastro são descartados pela API; `GET distribuidores/opcoes` (branch `feat/distribuidores-opcoes` do back-end) lista os distribuidores ativos para o cliente logado, mas o app ainda não a usa.
+- Os campos "propriedade" e "distribuidor" do protótipo de cadastro não aparecem na tela, porque a API não os recebe; `GET distribuidores/opcoes` (branch `feat/distribuidores-opcoes` do back-end) lista os distribuidores ativos para o cliente logado, mas o app ainda não a usa.

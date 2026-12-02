@@ -28,6 +28,11 @@ interface RepositorioDominios {
 
     suspend fun alterarAtivo(idDominio: Int, ativo: Boolean): Resultado<Dominio>
 
+    /**
+     * Distribuidores ativos (todas as páginas de `GET distribuidores`), para o nome na lista e a escolha no
+     * formulário. Só os distribuidores: a tela não precisa de perfis nem de clientes.
+     */
+    suspend fun distribuidoresAtivos(): Resultado<List<Opcao>>
 }
 
 /** Quem pode gerenciar os domínios: o Netafim Admin (a API recusa os demais). */

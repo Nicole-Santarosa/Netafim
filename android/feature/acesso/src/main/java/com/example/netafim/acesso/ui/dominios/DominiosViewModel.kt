@@ -6,11 +6,12 @@ import com.example.netafim.acesso.dominio.DadosNovoDominio
 import com.example.netafim.acesso.dominio.Dominio
 import com.example.netafim.acesso.dominio.ErroAcesso
 import com.example.netafim.acesso.dominio.Opcao
-import com.example.netafim.acesso.dominio.RepositorioCadastros
 import com.example.netafim.acesso.dominio.RepositorioDominios
 import com.example.netafim.acesso.dominio.Resultado
 import com.example.netafim.acesso.dominio.TiposOrganizacao
 import com.example.netafim.acesso.dominio.ValidacaoDominio
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +47,6 @@ data class DominiosEstado(
  */
 class DominiosViewModel(
     private val repositorio: RepositorioDominios,
-    private val cadastros: RepositorioCadastros,
 ) : ViewModel() {
 
     private val _estado = MutableStateFlow(DominiosEstado())
@@ -59,13 +59,25 @@ class DominiosViewModel(
     fun carregar() {
         _estado.update { it.copy(carregando = true, erro = null) }
         viewModelScope.launch {
-            when (val r = repositorio.listar()) {
-                is Resultado.Sucesso -> _estado.update { it.copy(dominios = ordenar(r.valor), carregando = false) }
-                is Resultado.Falha -> _estado.update { it.copy(carregando = false, erro = r.erro.mensagem) }
+            // Lista e nomes dos distribuidores vêm juntos: antes a lista aparecia primeiro e os domínios de
+            // distribuidor mostravam "distribuidor N" até os nomes chegarem. Só os distribuidores são buscados
+            // (sem perfis nem clientes). Os nomes são um complemento: se falharem, a lista aparece do mesmo jeito.
+            val (lista, nomes) = coroutineScope {
+                val lista = async { repositorio.listar() }
+                val nomes = async { repositorio.distribuidoresAtivos() }
+                lista.await() to nomes.await()
             }
-            // Os nomes dos distribuidores são um complemento: se falhar, a lista aparece do mesmo jeito.
-            val opcoes = cadastros.opcoes()
-            if (opcoes is Resultado.Sucesso) _estado.update { it.copy(distribuidores = opcoes.valor.distribuidores) }
+            _estado.update { atual ->
+                val comNomes = if (nomes is Resultado.Sucesso) {
+                    atual.copy(distribuidores = nomes.valor)
+                } else {
+                    atual
+                }
+                when (lista) {
+                    is Resultado.Sucesso -> comNomes.copy(dominios = ordenar(lista.valor), carregando = false)
+                    is Resultado.Falha -> comNomes.copy(carregando = false, erro = lista.erro.mensagem)
+                }
+            }
         }
     }
 

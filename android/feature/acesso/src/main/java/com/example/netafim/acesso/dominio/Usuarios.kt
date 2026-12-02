@@ -77,7 +77,7 @@ data class AcoesDoUsuario(
     val excluir: Boolean = false,
     /** Só o Netafim Admin (a API recusa os outros). */
     val redefinirMfa: Boolean = false,
-    /** Quem gerencia a pessoa vê os aparelhos dela. */
+    /** Só o Netafim Admin (a API, desde o #43, só libera `GET usuarios/{id}/dispositivos` a ele). */
     val verAparelhos: Boolean = false,
     /** Revogar um aparelho é só do Netafim Admin. */
     val revogarAparelhos: Boolean = false,
@@ -116,7 +116,7 @@ fun acoesPermitidas(ator: Usuario, alvo: Usuario): AcoesDoUsuario {
         definirPerfil = ator.temPermissao(Permissoes.DEFINIR_PERFIL) && alvo.organizacao != null,
         excluir = excluir,
         redefinirMfa = atorNetafimAdmin && gerenciaUsuarios,
-        verAparelhos = gerencia && gerenciaUsuarios,
+        verAparelhos = atorNetafimAdmin && gerenciaUsuarios,
         revogarAparelhos = atorNetafimAdmin && gerenciaUsuarios,
     )
 }

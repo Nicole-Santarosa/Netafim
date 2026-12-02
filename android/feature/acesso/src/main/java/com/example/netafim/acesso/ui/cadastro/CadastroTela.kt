@@ -46,12 +46,12 @@ fun CadastroRota(viewModel: CadastroViewModel, aoVoltar: () -> Unit) {
 
 /**
  * Cadastro conforme o protótipo (Figma, "03 Cadastro — cliente final"): barra azul com o título e os
- * campos na ordem do desenho (Nome completo, Nome da propriedade, Telefone / WhatsApp, E-mail e
- * Distribuidor / revenda), 16 dp entre eles, e o botão "Enviar cadastro" 26 dp abaixo do último.
+ * campos na ordem do desenho (Nome completo, Telefone / WhatsApp e E-mail), 16 dp entre eles, e o
+ * botão "Enviar cadastro" 26 dp abaixo do último.
  *
  * Fora do protótipo, mas exigidos pela API e pela LGPD: senha, confirmação e o aceite do aviso de
- * privacidade (no mesmo estilo, entre o último campo e o botão). Propriedade e distribuidor ainda
- * não são enviados: a API de cadastro não os recebe.
+ * privacidade (no mesmo estilo, entre o último campo e o botão). Os campos "Nome da propriedade" e
+ * "Distribuidor / revenda" do protótipo ficam fora da tela: a API de cadastro não os recebe.
  */
 @Composable
 fun CadastroTela(
@@ -95,13 +95,6 @@ private fun Formulario(
     )
     Spacer(Modifier.height(esc(16)))
     CampoDoPrototipo(
-        valor = estado.propriedade,
-        aoMudar = { aoMudar(CampoCadastro.PROPRIEDADE, it) },
-        rotulo = stringResource(R.string.acesso_propriedade),
-        habilitado = !bloqueado,
-    )
-    Spacer(Modifier.height(esc(16)))
-    CampoDoPrototipo(
         valor = estado.telefone,
         aoMudar = { aoMudar(CampoCadastro.TELEFONE, it) },
         rotulo = stringResource(R.string.acesso_telefone),
@@ -116,13 +109,6 @@ private fun Formulario(
         rotulo = stringResource(R.string.acesso_email),
         erro = estado.erros[CampoCadastro.EMAIL],
         tipoTeclado = KeyboardType.Email,
-        habilitado = !bloqueado,
-    )
-    Spacer(Modifier.height(esc(16)))
-    CampoDoPrototipo(
-        valor = estado.distribuidor,
-        aoMudar = { aoMudar(CampoCadastro.DISTRIBUIDOR, it) },
-        rotulo = stringResource(R.string.acesso_distribuidor),
         habilitado = !bloqueado,
     )
     Spacer(Modifier.height(esc(16)))

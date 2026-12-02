@@ -95,7 +95,7 @@ private val fabrica = viewModelFactory {
     initializer { AprovacaoViewModel(AcessoGrafo.repositorioCadastros) }
     initializer { UsuariosViewModel(AcessoGrafo.repositorioUsuarios, AcessoGrafo.repositorio) }
     initializer { PerfisViewModel(AcessoGrafo.repositorioPerfis) }
-    initializer { DominiosViewModel(AcessoGrafo.repositorioDominios, AcessoGrafo.repositorioCadastros) }
+    initializer { DominiosViewModel(AcessoGrafo.repositorioDominios) }
     initializer { NovoUsuarioViewModel(AcessoGrafo.repositorioUsuarios) }
     initializer { PrivacidadeViewModel(AcessoGrafo.repositorioPrivacidade) }
     initializer { NovoPedidoViewModel(AcessoGrafo.repositorioPrivacidade) }

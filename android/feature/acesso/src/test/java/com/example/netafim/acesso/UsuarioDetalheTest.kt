@@ -483,14 +483,22 @@ class MfaEAparelhosTest {
     private fun vm() = UsuarioDetalheViewModel(usuarios, acesso, 2)
 
     @Test
-    fun `so o Netafim Admin redefine o MFA e revoga aparelhos, e quem gerencia ve os aparelhos`() {
+    fun `so o Netafim Admin redefine o MFA, ve e revoga aparelhos`() {
         val netafim = acoesPermitidas(NETAFIM_ADMIN, pessoa(2))
         assertTrue(netafim.redefinirMfa && netafim.verAparelhos && netafim.revogarAparelhos)
 
+        // admin de distribuidor gerencia a pessoa (edita), mas nao ve os aparelhos: a API so libera ao Netafim Admin
         val distribuidor = acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(2, organizacaoId = 1))
-        assertTrue(distribuidor.verAparelhos)
+        assertTrue(distribuidor.editar)
+        assertFalse(distribuidor.verAparelhos)
         assertFalse(distribuidor.redefinirMfa)
         assertFalse(distribuidor.revogarAparelhos)
+
+        // o mesmo para admin de cliente
+        val clienteAdmin = pessoa(20, tipo = "cliente", nivel = "admin", permissoes = setOf(Permissoes.EDITAR_USUARIO))
+        val doCliente = acoesPermitidas(clienteAdmin, pessoa(21, tipo = "cliente"))
+        assertTrue(doCliente.editar)
+        assertFalse(doCliente.verAparelhos)
 
         // admin de outra empresa nao gerencia, entao nao ve os aparelhos
         assertFalse(acoesPermitidas(DISTRIBUIDOR_ADMIN, pessoa(3, organizacaoId = 99)).verAparelhos)

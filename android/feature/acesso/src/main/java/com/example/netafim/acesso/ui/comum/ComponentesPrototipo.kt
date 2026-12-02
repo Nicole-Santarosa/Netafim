@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
@@ -348,17 +349,23 @@ fun TextoCorpo(texto: String, modifier: Modifier = Modifier) {
     Text(texto, color = MaterialTheme.colorScheme.onSurface, style = estilo(14), modifier = modifier)
 }
 
-/** Círculo de 72 dp do protótipo (preenchimento e borda vêm do tema: surfaceVariant e outlineVariant). */
+/**
+ * Círculo de 72 dp do protótipo (preenchimento e borda vêm do tema: surfaceVariant e outlineVariant).
+ * [icone], quando houver, aparece no centro em onSurfaceVariant; é decorativo (o texto ao lado já diz tudo).
+ */
 @Composable
-fun CirculoDoPrototipo(modifier: Modifier = Modifier) {
+fun CirculoDoPrototipo(modifier: Modifier = Modifier, icone: ImageVector? = null) {
     val cores = MaterialTheme.colorScheme
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(esc(72))
             .clip(CircleShape)
             .background(cores.surfaceVariant)
             .border(1.dp, cores.outlineVariant, CircleShape),
-    )
+    ) {
+        icone?.let { Icon(it, contentDescription = null, tint = cores.onSurfaceVariant, modifier = Modifier.size(esc(32))) }
+    }
 }
 
 /** Título de uma tela de estado (ex.: "Seu cadastro está em análise"): 15 sp medium, centralizado. */

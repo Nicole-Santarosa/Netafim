@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,7 +23,7 @@ import com.example.netafim.acesso.ui.comum.esc
 
 /**
  * Aguardando validação conforme o protótipo (Figma, "04 Aguardando validação"): barra azul com o
- * título, um círculo de 72 dp (a 76 dp da barra), "Seu cadastro está em análise pela Netafim" 28 dp
+ * título, um círculo de 72 dp (a 76 dp da barra; fora do protótipo, com uma ampulheta dentro, para não parecer vazio), "Seu cadastro está em análise pela Netafim" 28 dp
  * abaixo e o aviso em cinza 21 dp abaixo disso, tudo centralizado.
  *
  * Fora do protótipo: o botão de contorno para voltar ao login (o botão voltar do sistema faz o
@@ -34,7 +36,7 @@ fun AguardandoValidacaoTela(aoVoltar: () -> Unit) {
         // O círculo fica 76 dp abaixo da barra; a página já deixa 36 dp.
         Spacer(Modifier.height(esc(40)))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            CirculoDoPrototipo()
+            CirculoDoPrototipo(icone = Icons.Outlined.HourglassEmpty)
             Spacer(Modifier.height(esc(28)))
             TituloDeEstado(stringResource(R.string.acesso_aguardando_mensagem))
             Spacer(Modifier.height(esc(21)))

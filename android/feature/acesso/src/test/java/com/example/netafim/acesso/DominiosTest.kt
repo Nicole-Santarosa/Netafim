@@ -4,15 +4,12 @@ import com.example.netafim.acesso.dados.AcessoApi
 import com.example.netafim.acesso.dados.ProvedorTokens
 import com.example.netafim.acesso.dados.Rede
 import com.example.netafim.acesso.dados.RepositorioDominiosRemoto
-import com.example.netafim.acesso.dominio.DadosAprovacao
 import com.example.netafim.acesso.dominio.DadosNovoDominio
 import com.example.netafim.acesso.dominio.Dominio
 import com.example.netafim.acesso.dominio.ErroAcesso
 import com.example.netafim.acesso.dominio.Opcao
-import com.example.netafim.acesso.dominio.OpcoesAprovacao
 import com.example.netafim.acesso.dominio.Organizacao
 import com.example.netafim.acesso.dominio.Perfil
-import com.example.netafim.acesso.dominio.RepositorioCadastros
 import com.example.netafim.acesso.dominio.RepositorioDominios
 import com.example.netafim.acesso.dominio.Resultado
 import com.example.netafim.acesso.dominio.TiposOrganizacao
@@ -21,6 +18,7 @@ import com.example.netafim.acesso.dominio.ValidacaoDominio
 import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.ui.dominios.AvisoDominio
 import com.example.netafim.acesso.ui.dominios.DominiosViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -79,6 +77,9 @@ private class DominiosFalso : RepositorioDominios {
     )
     var resultadoCriar: Resultado<Dominio>? = null
     var resultadoAtivo: Resultado<Dominio>? = null
+    var distribuidores: Resultado<List<Opcao>> = Resultado.Sucesso(listOf(Opcao(3, "Agro Irriga Ltda"), Opcao(4, "Campo Verde")))
+    /** Quando preenchido, `distribuidoresAtivos` espera por ele (simula a busca lenta dos nomes). */
+    var portaoDistribuidores: CompletableDeferred<Unit>? = null
     val chamadas = mutableListOf<String>()
     val criados = mutableListOf<DadosNovoDominio>()
 
@@ -94,21 +95,17 @@ private class DominiosFalso : RepositorioDominios {
         chamadas += "ativo:$idDominio:$ativo"
         return resultadoAtivo ?: Resultado.Sucesso(Dominio(idDominio, "netafim.com.br", TiposOrganizacao.NETAFIM, null, ativo))
     }
-}
 
-private class CadastrosParaDominiosFalso(var opcoes: Resultado<OpcoesAprovacao>) : RepositorioCadastros {
-    override suspend fun pendentes(): Resultado<List<Usuario>> = Resultado.Sucesso(emptyList())
-    override suspend fun opcoes(): Resultado<OpcoesAprovacao> = opcoes
-    override suspend fun aprovar(idUsuario: Int, dados: DadosAprovacao): Resultado<Usuario> = Resultado.Falha(ErroAcesso.SemConexao)
-    override suspend fun recusar(idUsuario: Int): Resultado<Usuario> = Resultado.Falha(ErroAcesso.SemConexao)
+    override suspend fun distribuidoresAtivos(): Resultado<List<Opcao>> {
+        portaoDistribuidores?.await()
+        chamadas += "distribuidores"
+        return distribuidores
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DominiosViewModelTest {
     private val repo = DominiosFalso()
-    private val cadastros = CadastrosParaDominiosFalso(
-        Resultado.Sucesso(OpcoesAprovacao(emptyList(), listOf(Opcao(3, "Agro Irriga Ltda"), Opcao(4, "Campo Verde")), emptyList())),
-    )
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -116,7 +113,7 @@ class DominiosViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = DominiosViewModel(repo, cadastros)
+    private fun vm() = DominiosViewModel(repo)
 
     @Test
     fun `carrega os dominios em ordem alfabetica e os nomes dos distribuidores`() {
@@ -124,6 +121,19 @@ class DominiosViewModelTest {
         assertFalse(e.carregando)
         assertEquals(listOf("agroirriga.com.br", "netafim.com.br"), e.dominios.map { it.dominio })
         assertEquals(listOf("Agro Irriga Ltda", "Campo Verde"), e.distribuidores.map { it.nome })
+    }
+
+    @Test
+    fun `a lista so aparece junto com os nomes dos distribuidores`() {
+        val portao = CompletableDeferred<Unit>().also { repo.portaoDistribuidores = it }
+        val vm = vm()
+        assertTrue(vm.estado.value.carregando)
+        assertTrue(vm.estado.value.dominios.isEmpty())
+        portao.complete(Unit)
+        val e = vm.estado.value
+        assertFalse(e.carregando)
+        assertEquals(listOf("agroirriga.com.br", "netafim.com.br"), e.dominios.map { it.dominio })
+        assertEquals("Agro Irriga Ltda", e.distribuidores.first { it.id == 3 }.nome)
     }
 
     @Test
@@ -138,7 +148,7 @@ class DominiosViewModelTest {
 
     @Test
     fun `falha ao buscar os distribuidores nao impede a lista`() {
-        cadastros.opcoes = Resultado.Falha(ErroAcesso.SemConexao)
+        repo.distribuidores = Resultado.Falha(ErroAcesso.SemConexao)
         val e = vm().estado.value
         assertEquals(2, e.dominios.size)
         assertTrue(e.distribuidores.isEmpty())
@@ -280,6 +290,18 @@ class DominiosRemotoTest {
         assertFalse(lista[1].ativo)
         assertEquals("/api/v1/dominios?page=1", servidor.takeRequest().path)
         assertEquals("/api/v1/dominios?page=2", servidor.takeRequest().path)
+    }
+
+    @Test
+    fun `distribuidores ativos percorre so GET distribuidores e ignora os inativos`() = runTest {
+        servidor.enqueue(json("""{"next":"http://x/api/v1/distribuidores?page=2","results":[{"id_distribuidor":3,"nome":"Agro","status":"ativo"}]}"""))
+        servidor.enqueue(json("""{"next":null,"results":[{"id_distribuidor":4,"nome":"Velho","status":"inativo"},{"id_distribuidor":5,"nome":"Campo","status":"ativo"}]}"""))
+        val lista = (repositorio.distribuidoresAtivos() as Resultado.Sucesso).valor
+        assertEquals(listOf(Opcao(3, "Agro"), Opcao(5, "Campo")), lista)
+        assertEquals("/api/v1/distribuidores?page=1", servidor.takeRequest().path)
+        assertEquals("/api/v1/distribuidores?page=2", servidor.takeRequest().path)
+        // Nada de perfis nem de clientes.
+        assertEquals(2, servidor.requestCount)
     }
 
     @Test
