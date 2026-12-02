@@ -189,7 +189,7 @@ Conferido em 14/11/2026 contra o banco real.
 | 008 + 013 | [`008`](../../infra/db/migracoes/008_agendado_para_em_atendimento.sql) e [`013`](../../infra/db/migracoes/013_trava_situacao_projeto.sql), `fn_atendimento_antes`: quem inicia o atendimento (008) e trava da situação do projeto (013) | Aplicadas em 14/11/2026, em uma única migração (a 013 contém a 008). **Nunca reaplicar a 008 depois da 013** |
 | 010 | Funções do titular LGPD | Aplicada em 08/11/2026 |
 | 011 | [`011`](../../infra/db/migracoes/011_anonimizar_contato_solicitante.sql), `fn_anonimizar_usuario` limpa o contato do solicitante | Aplicada em 14/11/2026 |
-| 012 | [`012`](../../infra/db/migracoes/012_prazo_avaliacao_30_dias.sql): prazo da avaliação de 30 dias, sem encerramento automático | **Não aplicada**. A verificação diária citada na seção 9.3 da Documentação Técnica não está nela: falta definir o que deve fazer |
+| 012 | [`012`](../../infra/db/migracoes/012_prazo_avaliacao_30_dias.sql): prazo da avaliação de 30 dias, sem encerramento automático | **Não aplicada**. Sem job diário (dispensado pelo grupo no PR #13): a elegibilidade da avaliação é verificada no registro da resposta (022). A retirada do `EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` fica para a 025, em PR próprio |
 
 As propostas 002 e 003 (DT-003 e DT-004) também continuam sem aplicar. O corpo de `fn_atendimento_antes` e de `fn_anonimizar_usuario` foi conferido por MD5 antes e depois da aplicação; o rollback e o registro estão em `01_Gestao_do_Projeto/Aplicacao_Supabase/`.
 
