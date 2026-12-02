@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.staticfiles",
     "rest_framework",
+    "apps.atendimentos",
     "drf_spectacular",
     "apps.contas",
 ]
@@ -259,6 +260,9 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Tratador central de erros dos atendimentos (SQLSTATE do banco e ErroNegocio, com codigo).
+    # Quando o PR #31 entrar, ele passa a chamar padronizar_erro (docs, secao 2.2).
+    "EXCEPTION_HANDLER": "apps.core.erros.tratar_excecao",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         "login": env("THROTTLE_LOGIN", default="10/min"),
@@ -298,6 +302,8 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # O esquema gerado cobre só o acesso; atendimentos e sync têm contrato próprio em docs/api.
+    "PREPROCESSING_HOOKS": ["apps.core.esquema.somente_acesso"],
     "ENUM_NAME_OVERRIDES": {
         "TipoOrganizacaoEnum": "apps.contas.constantes.TipoOrganizacao",
         "SituacaoUsuarioEnum": "apps.contas.constantes.SituacaoUsuario",
