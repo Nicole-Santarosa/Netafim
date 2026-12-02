@@ -20,11 +20,11 @@
 -- encerrado_sem_avaliacao também só é aceita depois de 30 dias.
 --
 -- Fora desta migração:
---   * a verificação diária citada na seção 9.3: falta o grupo definir o que ela deve fazer
---     (discussão no PR #13);
---   * fazer o prazo valer na resposta da pesquisa de satisfação (migração 022);
---   * os privilégios de fn_encerrar_atendimentos_vencidos(), que não mudam: a função continua
---     existindo e app_django continua podendo executá-la.
+--   * não há verificação diária: o job foi dispensado pelo grupo (PR #13, 30/11 e 01/12/2026).
+--     A elegibilidade da avaliação é verificada no registro da resposta, em
+--     fn_registrar_resposta_pesquisa (migração 022), com o prazo de fn_prazo_avaliacao_dias();
+--   * os privilégios de fn_encerrar_atendimentos_vencidos(), que não mudam aqui: a função continua
+--     existindo, e a retirada do EXECUTE de app_django fica para a migração 025, em PR próprio.
 --
 -- Pode ser executado mais de uma vez. A guarda recusa rodar se o corpo de
 -- fn_prazo_avaliacao_dias() não for o de 7 dias nem o desta migração.
