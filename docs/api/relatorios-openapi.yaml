@@ -35,9 +35,24 @@ info:
     3. evidências (todas, antes de finalizar);
     4. assinaturas (depois de o conteúdo estar completo: a assinatura vale para o conteúdo
        daquele instante);
-    5. finalizar.
+    5. finalizar;
+    6. só depois do 200 de finalizar, a passagem do atendimento para `resolvido` (contrato de
+       atendimentos). O banco recusa `resolvido` sem relatório finalizado (migração 013,
+       `resolver exige o relatório finalizado`, 23514).
     Alterar o texto do relatório depois de assinado invalida a assinatura para a finalização (o
     banco confere versão e hash).
+
+    Dependência entre as operações de um mesmo atendimento
+    - Se uma operação for recusada (409 ou 422), as seguintes do mesmo atendimento não são
+      enviadas: ficam na fila local até a recusa ser resolvida (por exemplo, não finalizar sem
+      uma evidência que voltou 422). Os outros atendimentos seguem normalmente.
+    - Os metadados das evidências vão antes de finalizar; o envio do arquivo pode vir depois,
+      porque o acompanhamento do upload continua liberado depois de finalizado.
+
+    Resultado do PUT do relatório
+    - 200 vale tanto para "atualizado" quanto para "idêntico ao que já estava gravado". O corpo
+      traz o relatório como está no servidor (com `versao`), então o aparelho trata os dois como
+      sucesso e grava essa cópia.
 servers:
 - url: http://localhost:8000
   description: Desenvolvimento local
@@ -571,4 +586,5 @@ x-decisoes-em-aberto:
   - 'Cifragem do documento (CPF) do assinante.'
   - 'Pendência 7 do MER: alcance de "Responder atendimento" para os perfis de cliente.'
   - 'Pendência 8 do MER: assinatura do cliente; a edição depois da assinatura exige nova assinatura?'
-  - 'Se a sincronização incluirá relatório, evidência e assinatura como entidades (cursor `sync_seq`) e em que ordem o aparelho envia.'
+  - 'Canal: relatório, evidência e assinatura usam estas rotas próprias, chamadas depois do push de atendimentos, ou entram como entidades no `POST /sync/push` e `GET /sync/pull`? Se ficarem para a v2, o aparelho não consegue levar um atendimento a `resolvido` na v1.'
+  - 'Leitura incremental: hoje só existe `GET /atendimentos/{id}/relatorio`. As tabelas do relatório têm `sync_seq`, mas nenhuma rota o usa. O relatório precisa chegar a outros aparelhos (por exemplo o do Netafim Admin) sem uma chamada por atendimento?'
