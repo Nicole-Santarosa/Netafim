@@ -10,18 +10,10 @@ object SyncEntityType {
 
 /**
  * Tipos de operações que podem ser enviadas ao servidor.
+ *
+ * A distinção dos resultados detalhados PUSH pertence ao fluxo que aplica a resposta; a fila persiste estados operacionais.
  */
 object SyncOperationType {
     const val CRIAR = "criar"
     const val ATUALIZAR = "atualizar"
-}
-
-/**
- * Resultados que podem ser retornados pelo servidor no PUSH.
- */
-object SyncResult {
-    const val APLICADO = "aplicado"
-    const val DUPLICADO = "duplicado"
-    const val CONFLITO = "conflito"
-    const val REJEITADO = "rejeitado"
 }

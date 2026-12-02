@@ -20,4 +20,7 @@ object SyncOperationStatus {
     // O servidor recusou a operação por alguma regra de negócio.
     // Não deve ser reenviada automaticamente sem edição do usuário.
     const val REJEITADA = "rejeitado"
+
+    // Falha terminal que deve permanecer na fila sem retry automático.
+    const val ERRO = "erro"
 }
