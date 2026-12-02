@@ -268,6 +268,7 @@ REST_FRAMEWORK = {
         "login": env("THROTTLE_LOGIN", default="10/min"),
         "cadastro": env("THROTTLE_CADASTRO", default="5/hour"),
         "mfa": env("THROTTLE_MFA", default="10/min"),
+        "titular": env("THROTTLE_TITULAR", default="20/hour"),
     },
 }
 
