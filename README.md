@@ -75,7 +75,7 @@ DB_PASSWORD=<senha-do-app_django>
 ### Regras do projeto
 
 - O Django nunca cria tabelas. Os models usam `managed = False`, não existe pasta `migrations` e o `migrate` não é usado.
-- As tabelas, funções, gatilhos e políticas de RLS vêm dos scripts SQL do banco. O SQL é a fonte da verdade. Os scripts ainda não estão versionados neste repositório; onde ficam será combinado com o grupo.
+- As tabelas, funções, gatilhos e políticas de RLS vêm dos scripts SQL do banco. O SQL é a fonte da verdade. Os scripts ficam em `infra/db`: o retrato inicial em `infra/db/base` e as mudanças numeradas em `infra/db/migracoes` (regras no `infra/db/README.md`). Quem aplica no banco compartilhado é a Pessoa 1.
 - Cada requisição roda dentro de uma transação (`ATOMIC_REQUESTS = True`).
 
 ### Estrutura de pastas do back-end
@@ -119,6 +119,7 @@ backend/
 │   │       ├── test_view_detalhe.py
 │   │       ├── test_view_listagem.py
 │   │       └── test_view_listagem_tecnico.py
+│   ├── contas/            módulo de acesso (contas, autenticação, LGPD), da Pessoa 1
 │   └── core/
 │       ├── __init__.py
 │       ├── erros.py    traduz erros do banco em respostas HTTP (EXCEPTION_HANDLER do DRF)
@@ -134,7 +135,7 @@ backend/
 ├── tests/
 │   ├── test_conexao.py
 │   └── test_trava_seguranca.py
-├── conftest.py            ajuste do pytest para usar o banco já montado
+├── conftest.py            monta o banco de teste a partir de infra/db e traz as fixtures dos testes de atendimentos
 ├── manage.py
 ├── pyproject.toml         dependências e versão do Python
 └── uv.lock
@@ -142,40 +143,36 @@ backend/
 
 ### Testes
 
-Os testes rodam sempre em um PostgreSQL local em Docker, nunca no Supabase. O SQLite não serve, porque não executa gatilhos nem RLS.
+Os testes rodam sempre em um PostgreSQL local, nunca no Supabase. O SQLite não serve, porque não executa gatilhos nem RLS.
 
-Os scripts SQL ainda não estão versionados no repositório. A pasta `infra/db` (scripts 01 a 04) é passada pelo responsável pelo banco.
+O banco de teste não é montado à mão. A suíte cria um banco novo a cada execução, aplica o retrato `infra/db/base/001_schema_inicial.sql` e depois cada arquivo de `infra/db/migracoes`, em ordem numérica, e apaga o banco no fim. É o mesmo conjunto de scripts que vale para o banco do grupo, então o teste confere o que será aplicado.
 
-1. Subir o PostgreSQL local:
+Para rodar, é preciso um PostgreSQL local com um superusuário. Ele só cria e derruba o banco de teste; os testes em si conectam como `app_django`, o papel da API, com RLS, gatilhos e funções reais.
+
+1. Subir um PostgreSQL local (Docker, na porta 5432 do próprio computador):
 
    ```
    docker run -d --name netafim-pg-teste \
-     -e POSTGRES_PASSWORD=senha_local_teste \
-     -p 127.0.0.1:5544:5432 postgres:16
+     -e POSTGRES_USER=netafim -e POSTGRES_PASSWORD=netafim \
+     -p 127.0.0.1:5432:5432 postgres:16
    ```
 
-2. Criar o banco e carregar os scripts em ordem (na raiz do repositório). O script 03 cria a role `app_django`; a senha dela é definida no último comando:
+2. Rodar os testes, dentro de `backend/`, apontando o `DATABASE_URL` para esse superusuário:
 
    ```
-   docker exec netafim-pg-teste createdb -U postgres netafim_teste
-   for f in 01_schema 02_funcoes_gatilhos 03_seguranca_rls 04_dados_iniciais; do
-     docker exec -i netafim-pg-teste psql -U postgres -d netafim_teste -v ON_ERROR_STOP=1 < infra/db/$f.sql || break
-   done
-   docker exec netafim-pg-teste psql -U postgres -d netafim_teste \
-     -c "alter role app_django with password 'senha_local_teste'"
-   ```
-
-3. Rodar os testes, dentro de `backend/`:
-
-   ```
+   export DATABASE_URL=postgres://netafim:netafim@localhost:5432/netafim
    uv run pytest
    ```
 
-O `config/settings_teste.py` aponta para esse banco por padrão. Para usar outro banco local, defina `TESTE_DB_HOST`, `TESTE_DB_PORT`, `TESTE_DB_NAME`, `TESTE_DB_USER`, `TESTE_DB_PASSWORD` e, se quiser, `TESTE_SECRET_KEY`. Os valores desse arquivo têm prioridade sobre o `backend/.env`, então o banco do Supabase nunca é usado nos testes.
+   O banco indicado no `DATABASE_URL` não precisa ter nada dentro; ele só serve de ponto de entrada. A CI faz o mesmo com o serviço PostgreSQL do workflow.
 
-Há uma trava de segurança: se o host do banco não for `127.0.0.1` nem `localhost`, o `settings_teste.py` levanta `ImproperlyConfigured` e os testes nem começam. O `test_trava_seguranca.py` confere essa trava.
+O `conftest.py` da raiz do `backend/` faz a montagem para os testes de `apps/atendimentos` e `apps/core`. Os testes de `apps/contas` usam o `conftest.py` da própria pasta, que monta o modelo de banco deles do mesmo jeito (retrato mais migrações). O `conftest.py` da raiz recusa um `DATABASE_URL` cujo host não seja `127.0.0.1` nem `localhost`, então o banco do Supabase nunca é usado nos testes.
 
-O que cada arquivo de teste cobre (355 testes no total, conferidos com `uv run pytest --collect-only -q`):
+Senhas dos papéis nos testes: `app_django` usa `app_django_teste` e `app_auth` usa `app_auth_teste`. Dá para trocar com `TEST_APP_DJANGO_PASSWORD` e `TEST_APP_AUTH_PASSWORD`.
+
+O `config/settings_teste.py` continua existindo para quem usar `--ds=config.settings_teste`: ele aponta para um banco local pelas variáveis `TESTE_DB_HOST`, `TESTE_DB_PORT`, `TESTE_DB_NAME`, `TESTE_DB_USER` e `TESTE_DB_PASSWORD`, e levanta `ImproperlyConfigured` se o host não for `127.0.0.1` nem `localhost`. O `test_trava_seguranca.py` confere essa trava.
+
+O que cada arquivo de teste cobre (355 testes nas pastas `tests`, `apps/core` e `apps/atendimentos`; com os 318 de `apps/contas` a suíte inteira tem 673, conferidos com `uv run pytest --collect-only -q`):
 
 - `tests/test_conexao.py` (1): a conexão de teste é local e não ignora o RLS.
 - `tests/test_trava_seguranca.py` (1): o `settings_teste.py` recusa host que não seja local.
@@ -208,7 +205,7 @@ Pronto:
 - Conexão com o banco no Supabase testada.
 - DRF configurado para aceitar e devolver só JSON.
 - App atendimentos com os models do atendimento (espelho das tabelas, sem migrations).
-- Base de testes (pytest contra o PostgreSQL local em Docker, com trava contra banco remoto).
+- Base de testes (pytest contra um PostgreSQL local, com o banco montado a partir de `infra/db/base` e `infra/db/migracoes` e trava contra banco remoto).
 - Tradutor de erros do banco para a API (`apps/core/erros.py`): erro de regra de negócio, duplicado, referência inválida, campo obrigatório, sem permissão e valor inválido viram respostas HTTP com `codigo` e `detail`. Erro de CHECK de tabela não mostra a mensagem do banco; erro de gatilho mostra a própria mensagem.
 - Serviço de abertura de atendimento (`apps/atendimentos/servicos.py`): `abrir_atendimento(id_solicitante, dados)` aceita só as colunas que o solicitante pode informar (o próprio solicitante entra como argumento, não nos dados), grava com `Atendimento.objects.create` e, na mesma transação, um `AtendimentoCultura` por id da chave opcional `culturas` (se um vínculo falhar, o atendimento também é desfeito), e relê a linha para trazer protocolo, versão, sync_seq e status gerados pelo banco. Erros do banco passam direto para o tradutor. Reenvio do mesmo id ainda não é tratado (o banco recusa o duplicado).
 - Serializer de entrada da abertura (`apps/atendimentos/serializers.py`): `AberturaAtendimentoSerializer` valida os campos que o aplicativo pode enviar (obrigatórios: `id_atendimento`, `origem`, `motivo`, `contato_solicitante`, `tipo_venda` e `culturas`), as listas fixas pelos `TextChoices` do model e as regras entre campos (`qtd_participantes_prevista` maior que zero e os obrigatórios por origem do formulário de solicitação da Netafim: `cliente_final` exige `id_cliente`, `cidade` e `nome_fazenda_informado`; `distribuidor` exige `nome_produtor` e `cidade`; `netafim` exige `area_setor`, `nome_produtor` e `cidade`; nulo, vazio ou só com espaços contam como ausente, e todos os que faltam vêm juntos, cada um no seu campo). Na abertura só valem cinco motivos: `programacao_feiras`, que só existe no relatório de resolução, responde 400 no campo `motivo`. Essas regras do formulário são da API: os CHECKs do banco não mudaram e não há migração. Os snapshots ficam de fora (o servidor monta), `id_distribuidor_origem` vem do corpo e é opcional para Netafim e cliente (o cliente final sem distribuidor padrão abre o atendimento sem ele, que fica na fila do Netafim Admin; o banco barra id inexistente), mas obrigatório e igual ao distribuidor do cadastro para o usuário de distribuidor, Admin ou Usuário (400 no campo; o servidor nunca preenche o valor); para esse mesmo perfil, o `id_cliente` informado precisa ser de cliente da carteira dele, conferido pela função `app_cliente_visivel` do banco (400 no campo `id_cliente`, em qualquer origem; cliente inexistente também dá 400), `tipo_venda` é obrigatório em todas as origens (ausente, nulo, vazio ou fora da lista responde 400 no campo), os outros quatro campos de lista fechada (`situacao_projeto`, `estado_projeto`, `tipo_atendimento` e `area_setor`) aceitam nulo ou ausente mas recusam texto vazio com 400 no campo, `culturas` é uma lista de ids com ao menos um item, que recusa repetição e cultura inexistente ou excluída (erro no campo `culturas`) e o `validated_data` pode ir direto para `abrir_atendimento`. O banco continua sendo a fonte da verdade. Só entrada.

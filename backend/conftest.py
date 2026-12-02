@@ -1,40 +1,131 @@
+"""Infraestrutura dos testes do módulo de atendimentos e do core.
+
+O banco de teste é montado a partir dos scripts versionados em infra/db, na ordem oficial:
+primeiro o retrato de infra/db/base/001_schema_inicial.sql e depois cada arquivo de
+infra/db/migracoes, em ordem numérica. Nada depende de uma instância montada à mão: quem tiver um
+PostgreSQL local com um superusuário (o DATABASE_URL) roda a suíte do zero.
+"""
+
 import os
+import re
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
-from django.db import connection
-from psycopg.conninfo import conninfo_to_dict
+from django.db import connection, connections
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+# Pasta infra/db do repositório (este arquivo fica em backend/).
+PASTA_DB = Path(__file__).resolve().parents[1] / "infra" / "db"
+RETRATO = PASTA_DB / "base" / "001_schema_inicial.sql"
+PASTA_MIGRACOES = PASTA_DB / "migracoes"
+
+# Senhas dos papéis nos testes. Os mesmos valores que os testes do módulo de acesso usam, porque
+# os papéis pertencem ao servidor PostgreSQL inteiro, e não a um banco só.
+SENHA_APP_DJANGO = os.environ.get("TEST_APP_DJANGO_PASSWORD", "app_django_teste")
+SENHA_APP_AUTH = os.environ.get("TEST_APP_AUTH_PASSWORD", "app_auth_teste")
+
+# Só os scripts numerados entram na sequência (001_..., 004_..., etc.). Arquivos de desfazer ou de
+# apoio, que não começam com número, ficam de fora.
+PADRAO_MIGRACAO = re.compile(r"^\d{3}_.+\.sql$")
 
 
-@pytest.fixture(scope="session")
-def django_db_setup():
-    """Não faz nada de propósito.
+def _conninfo(nome_banco: str) -> str:
+    """Monta a conexão do superusuário (DATABASE_URL) apontando para o banco informado."""
+    dados = conninfo_to_dict(os.environ["DATABASE_URL"])
+    dados["dbname"] = nome_banco
+    return make_conninfo(**dados)
 
-    O padrão do pytest-django é criar um banco novo de teste e rodar as
-    migrations nele. Aqui isso não serve: o banco local já existe, montado pelos
-    scripts SQL de infra/db, e o Django nunca cria tabelas (os models são
-    managed = False e não há migrations). Os testes usam esse banco como está.
+
+def _migracoes_em_ordem() -> list[Path]:
+    """Lista as migrações numeradas de infra/db/migracoes, da menor para a maior numeração.
+
+    A ordem do nome do arquivo é a ordem oficial de aplicação. Na prática isso coloca a 008 antes
+    da 013 (a 013 refaz o bloco da 008 e nunca pode ser desfeita por ela) e a 012 depois da 011 e
+    antes da 013. A 012 antiga, com pg_cron, não existe mais na pasta.
     """
-
-
-# Conexão de administrador (postgres), usada só para montar dados de teste.
-# Ela passa por cima do RLS, então fica restrita a banco local, igual ao
-# settings_teste.py.
-DSN_ADMIN_PADRAO = "postgresql://postgres:senha_local_teste@127.0.0.1:5544/netafim_teste"
+    return sorted(
+        arquivo
+        for arquivo in PASTA_MIGRACOES.iterdir()
+        if arquivo.is_file() and PADRAO_MIGRACAO.match(arquivo.name)
+    )
 
 
 @pytest.fixture(scope="session")
-def conexao_admin():
-    dsn = os.environ.get("TESTE_ADMIN_DSN", DSN_ADMIN_PADRAO)
-    host = conninfo_to_dict(dsn).get("host")
+def banco_de_teste():
+    """Cria um banco novo, aplica o retrato e as migrações e o apaga no fim da execução.
+
+    O superusuário do DATABASE_URL só monta e derruba o banco. Os testes em si conectam como
+    app_django, o mesmo papel da API, com RLS, gatilhos e funções reais.
+    """
+    host = conninfo_to_dict(os.environ["DATABASE_URL"]).get("host") or "localhost"
     if host not in ("127.0.0.1", "localhost"):
         raise pytest.UsageError(
-            "A conexão de administrador dos testes só pode apontar para um banco "
-            f"local (127.0.0.1 ou localhost), mas o host é {host!r}. "
-            "Confira a variável TESTE_ADMIN_DSN."
+            "O superusuário dos testes só pode apontar para um PostgreSQL local "
+            f"(127.0.0.1 ou localhost), mas o host do DATABASE_URL é {host!r}."
         )
-    with psycopg.connect(dsn) as conexao:
+
+    nome = f"netafim_atend_{os.getpid()}_{uuid.uuid4().hex[:6]}"
+    with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
+        adm.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nome)))
+
+    with psycopg.connect(_conninfo(nome), autocommit=True) as conn:
+        # Retrato do banco (esquema, funções, gatilhos, RLS e dados iniciais).
+        conn.execute(RETRATO.read_text(encoding="utf-8"))
+        # Migrações, uma a uma, na ordem oficial.
+        for migracao in _migracoes_em_ordem():
+            conn.execute(migracao.read_text(encoding="utf-8"))
+        # As senhas dos papéis não ficam nos scripts. Elas são definidas aqui, só para o teste.
+        conn.execute(
+            sql.SQL("ALTER ROLE app_django WITH PASSWORD {}").format(sql.Literal(SENHA_APP_DJANGO))
+        )
+        conn.execute(
+            sql.SQL("ALTER ROLE app_auth WITH PASSWORD {}").format(sql.Literal(SENHA_APP_AUTH))
+        )
+
+    yield nome
+
+    # Derruba o banco ao final, mesmo que algum teste tenha deixado conexão aberta.
+    connections.close_all()
+    with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
+        adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))
+
+
+@pytest.fixture(scope="session")
+def django_db_setup(banco_de_teste, django_db_blocker):
+    """Aponta a conexão padrão do Django para o banco montado acima, como app_django.
+
+    O padrão do pytest-django seria criar um banco de teste e rodar migrations nele, o que não
+    serve aqui: os models são managed = False e quem cria as tabelas são os scripts SQL.
+    """
+    base = conninfo_to_dict(os.environ["DATABASE_URL"])
+    conexao = connections["default"]
+    with django_db_blocker.unblock():
+        conexao.close()
+        originais = {
+            k: conexao.settings_dict.get(k) for k in ("NAME", "USER", "PASSWORD", "HOST", "PORT")
+        }
+        conexao.settings_dict.update(
+            NAME=banco_de_teste,
+            USER="app_django",
+            PASSWORD=SENHA_APP_DJANGO,
+            HOST=base.get("host", "localhost"),
+            PORT=base.get("port", "5432"),
+        )
+        yield
+        connections.close_all()
+        conexao.settings_dict.update(originais)
+
+
+@pytest.fixture(scope="session")
+def conexao_admin(banco_de_teste):
+    """Conexão do superusuário no banco de teste, só para montar dados de apoio.
+
+    Ela passa por cima do RLS, então só existe aqui, em banco local e descartável.
+    """
+    with psycopg.connect(_conninfo(banco_de_teste)) as conexao:
         yield conexao
 
 
