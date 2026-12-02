@@ -364,6 +364,57 @@ def test_sem_a_funcao_do_banco_a_troca_de_senha_funciona_e_avisa(
     assert api.post(REFRESH, {"refresh": refresh}, format="json").status_code == 200
 
 
+def _me(api, access):
+    return api.get(reverse("me"), HTTP_AUTHORIZATION=f"Bearer {access}")
+
+
+def test_alterar_senha_recusa_o_access_token_ja_emitido(api, netafim_usuario):
+    """Quem troca a senha por suspeita de invasão não pode esperar o access antigo vencer."""
+    antigo = logar(api, netafim_usuario).data["access"]
+    assert _me(api, antigo).status_code == 200
+
+    r = api.post(
+        reverse("me-senha"),
+        {"senha_atual": SENHA, "nova_senha": "Gotejamento#Novo2026"},
+        format="json",
+        HTTP_AUTHORIZATION=f"Bearer {antigo}",
+    )
+    assert r.status_code == 204
+
+    r = _me(api, antigo)
+    assert (r.status_code, r.data["codigo"]) == (401, "token_invalido")
+    novo = logar(api, netafim_usuario, senha="Gotejamento#Novo2026").data["access"]
+    assert _me(api, novo).status_code == 200
+
+
+def test_senha_atual_errada_nao_corta_o_access_token(api, netafim_usuario):
+    access = logar(api, netafim_usuario).data["access"]
+    r = api.post(
+        reverse("me-senha"),
+        {"senha_atual": "errada", "nova_senha": "Gotejamento#Novo2026"},
+        format="json",
+        HTTP_AUTHORIZATION=f"Bearer {access}",
+    )
+    assert r.status_code == 400
+    assert _me(api, access).status_code == 200
+
+
+def test_redefinir_senha_por_link_recusa_o_access_token_ja_emitido(api, netafim_usuario):
+    antigo = logar(api, netafim_usuario).data["access"]
+    api.post(reverse("auth-senha-esqueci"), {"email": netafim_usuario.email}, format="json")
+    token = re.search(r"token=([\w-]+)", mail.outbox[-1].body).group(1)
+    r = api.post(
+        reverse("auth-senha-redefinir"),
+        {"token": token, "nova_senha": "Aspersao#Nova2026"},
+        format="json",
+    )
+    assert r.status_code == 200
+
+    assert _me(api, antigo).status_code == 401
+    novo = logar(api, netafim_usuario, senha="Aspersao#Nova2026").data["access"]
+    assert _me(api, novo).status_code == 200
+
+
 def test_alterar_senha_exige_senha_atual_e_senha_forte(como, netafim_usuario):
     cli = como(netafim_usuario)
     r = cli.post(

@@ -39,6 +39,37 @@ passagem manual para `encerrado_sem_avaliacao`. Não há verificação diária: 
 `fn_registrar_resposta_pesquisa` (migração 022), com o prazo de `fn_prazo_avaliacao_dias()`. A retirada do
 `EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` fica para a migração 025, em PR próprio.
 
+## 023: o banco autoriza a anonimização (aplicada em 29/11/2026)
+
+`023_anonimizacao_exige_netafim_admin.sql` foi aplicada no Supabase pela Pessoa 1, depois do "de acordo" do
+grupo. Como `migracao_aplicada` não existe no banco, o registro é este:
+
+| Item | Valor |
+|---|---|
+| Commit de referência | `efd62645821d767fbca0d0a647ce70e96552561e` (última alteração do arquivo em `bdc7d80`) |
+| MD5 do arquivo (conteúdo do Git, LF) | `d3ca814bf0179a084f9f0e024faf8f62` |
+| SHA-256 do arquivo (conteúdo do Git, LF) | `f81ca80e1b7db4fd916279aeb800c7eeebf834a4839311e0adbac99fc61274e0` |
+| Conferido em | 29/11/2026 23:27 (Brasília) |
+| MD5 do corpo da função (sem CR) | antes `0eb73dc323a9a808f3391f71c8eb7ca6`, depois `b147cb6cd2708635c0d2d6acac18573d` |
+
+Foi executado o bloco de `begin` a `commit`. Depois da aplicação, dono (`postgres`), `security definer`,
+`search_path` e permissões (`postgres` e `app_django`) continuam iguais. No banco real, uma chamada sem
+usuário identificado, com `rollback`, foi recusada com `42501`. A anonimização feita por um Netafim Admin
+não foi executada no banco real (alteraria uma conta); está coberta pelos testes no banco local. O
+cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3). O bloco "como desfazer" foi testado em banco local em 30/11/2026: a função volta ao corpo da 011 e a reaplicação restaura a 023, sem mudar permissões.
+
+A proteção do último Netafim Admin ativo está na `024`, abaixo.
+
+## 024: o banco protege o último Netafim Admin ativo (não aplicada)
+
+`024_protege_ultimo_netafim_admin.sql` cria um gatilho em `usuario` que recusa (`23514`) tirar do último
+Netafim Admin ativo a situação, o perfil ou a organização, ou excluí-lo. Vale para todas as sessões,
+inclusive o SQL Editor. **Ainda não foi aplicada no banco compartilhado**: até lá a regra vale só na API.
+Limites no cabeçalho do arquivo (não cobre edição de `perfil` nem `TRUNCATE`; a garantia contra duas
+operações simultâneas vale em `READ COMMITTED`).
+
+O que o gatilho alcança: desativar, bloquear, excluir logicamente (`deletado_em`), trocar o perfil e `DELETE`. A anonimização (`fn_anonimizar_usuario`) também, porque marca a conta como inativa e excluída. Mas, pela 023, quem anonimiza precisa ser outro Netafim Admin ativo, então o último nunca é alcançado em sequência: o gatilho age como rede de segurança na corrida entre dois administradores que se anonimizam ao mesmo tempo (coberta por teste).
+
 ## 022: quem responde a pesquisa é conferido pelo banco
 
 `022_resposta_pesquisa_validada.sql` depende da 012. `fn_registrar_resposta_pesquisa` passa a aceitar só
@@ -53,6 +84,14 @@ feito. O cenário está em `backend/db/testes/testar_022_com_014.sql`: com a 014
 ## Ordem de 008 e 013
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
+
+## 021 (pendente de aplicação)
+
+`021_atendimento_insert_origem_distribuidor.sql`: na policy de `INSERT` de `atendimento`, usuário de distribuidor
+só abre atendimento com `id_distribuidor_origem` igual ao próprio distribuidor e `id_cliente` nulo ou visível por
+`app_cliente_visivel` (a mesma regra que a API já aplica). Não depende da 014, 015, 017 nem 018. Teste isolado:
+`backend/db/testes/testar_migration_021.sql` (7 testes, termina em `rollback`, mas avança sequências: rode só em
+ambiente isolado). Não está aplicada no Supabase.
 
 ## Registro das migrações aplicadas
 
@@ -71,6 +110,17 @@ A função recusa o mesmo arquivo duas vezes (execução duplicada) e recusa o m
 diferente (arquivo alterado depois de aplicado). Dados registrados: arquivo, checksum, data e quem aplicou.
 Os scripts que **já estão** aplicados no Supabase (a base) precisam ser registrados à mão uma vez, por quem
 tem acesso ao banco e sabe o estado real.
+
+## Migração 016: aplicada antes do acordo do grupo
+
+A `016_auditoria_dominio_email_corporativo.sql` foi aplicada no Supabase em 21/11/2026, por decisão da Pessoa 1, **antes** de o número e o "de acordo" do grupo estarem registrados, fora do que dizem as regras 2 e 5. A confirmação veio depois, em novembro, e está registrada no PR #33.
+
+Para desfazer, quem administra o banco executa os comandos abaixo. Com isso, as alterações em domínios corporativos deixam de gerar evento de auditoria; os eventos já gravados em `log_auditoria` permanecem, porque a trilha é imutável:
+
+```sql
+drop trigger if exists trg_dominio_depois on dominio_email_corporativo;
+drop function if exists fn_dominio_depois();
+```
 
 ## Banco de teste
 
