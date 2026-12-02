@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.netafim.data.sync.SyncOperationDao
 import com.example.netafim.data.sync.SyncOperationEntity
+import com.example.netafim.data.sync.SyncOperationStatus
 import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
 
@@ -200,6 +201,25 @@ abstract class NetafimDatabase : RoomDatabase() {
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
 
+        /**
+         * Recupera operações interrompidas antes da próxima leitura da fila.
+         * A atualização altera somente o estado, preservando UUID, payload e tentativas.
+         */
+        internal val RECUPERAR_OPERACOES_EM_PROCESSAMENTO = object : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                if (db.isReadOnly) return
+
+                db.execSQL(
+                    """
+                    UPDATE `OPERACAO_SYNC`
+                    SET `estado` = '${SyncOperationStatus.PENDENTE}'
+                    WHERE `estado` = '${SyncOperationStatus.EM_PROCESSAMENTO}'
+                    """.trimIndent()
+                )
+            }
+        }
+
         // Função que retorna a instância do banco de dados, criando-a se necessário.
         fun getDatabase(context: Context): NetafimDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -208,6 +228,7 @@ abstract class NetafimDatabase : RoomDatabase() {
                     NetafimDatabase::class.java,
                     "netafim_local.db"
                 )
+                    .addCallback(RECUPERAR_OPERACOES_EM_PROCESSAMENTO)
                     // Registra as migrações sequenciais até a versão atual sem descartar dados locais.
                     .addMigrations(
                         MIGRATION_1_2,

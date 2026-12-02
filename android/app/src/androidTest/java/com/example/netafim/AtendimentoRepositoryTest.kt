@@ -115,11 +115,16 @@ class AtendimentoRepositoryTest {
         return Pair(atendimento, operacoes.first())
     }
 
-    private fun criarRegistroDoServidor(): RegistroDoServidor {
+    private fun criarRegistroDoServidor(
+        idAtendimento: String = UUID.randomUUID().toString(),
+        protocolo: String? = null,
+        versao: Int = 1,
+        syncSeq: Long = 1L
+    ): RegistroDoServidor {
         val atendimento = Atendimento(
             item = ItemDeAtendimento(
-                id = UUID.randomUUID().toString(),
-                protocolo = null,
+                id = idAtendimento,
+                protocolo = protocolo,
                 motivo = MotivoAtendimento.DUVIDAS,
                 status = StatusAtendimento.ABERTO,
                 origem = OrigemAtendimento.NETAFIM,
@@ -142,8 +147,8 @@ class AtendimentoRepositoryTest {
 
         return RegistroDoServidor(
             atendimento = atendimento,
-            versao = 1,
-            syncSeq = 1L
+            versao = versao,
+            syncSeq = syncSeq
         )
     }
 
@@ -1019,6 +1024,131 @@ class AtendimentoRepositoryTest {
     }
 
     @Test
+    fun deveMapearCriadoAtualizadoEDuplicadoIgualComoSucesso() = runBlocking {
+        val criarResultado: List<(RegistroDoServidor) -> ResultadoDaOperacao> = listOf(
+            { ResultadoDaOperacao.Criado(it) },
+            { ResultadoDaOperacao.Atualizado(it) },
+            { ResultadoDaOperacao.DuplicadoIgual(it) }
+        )
+
+        criarResultado.forEachIndexed { indice, criar ->
+            val usuarioDonoId = 20 + indice
+            val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = """{"descricao":"Conteúdo local $indice"}"""
+            )
+            val registro = criarRegistroDoServidor(
+                idAtendimento = atendimento.idAtendimento,
+                protocolo = "NET-2026-$indice",
+                versao = indice + 1,
+                syncSeq = 100L + indice
+            )
+            val jsonServidor = """{"id":"${atendimento.idAtendimento}","origem":"servidor-$indice"}"""
+
+            repository.aplicarResultadoPush(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                resultado = criar(registro),
+                registroServidorJson = jsonServidor
+            )
+
+            val atendimentoAtualizado = repository.buscarAtendimento(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = atendimento.idAtendimento
+            )
+            assertEquals(jsonServidor, atendimentoAtualizado?.dadosJson)
+            assertEquals("NET-2026-$indice", atendimentoAtualizado?.numeroProtocolo)
+            assertEquals(SyncStatus.SINCRONIZADO, atendimentoAtualizado?.statusLocal)
+            assertEquals(indice + 1, atendimentoAtualizado?.versaoBase)
+            assertEquals(100L + indice, atendimentoAtualizado?.syncSeqServidor)
+            assertNull(database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao))
+        }
+    }
+
+    @Test
+    fun deveMapearDuplicidadeComConteudoDiferenteComoConflitoSemReenvio() = runBlocking {
+        val usuarioDonoId = 30
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Edição local preservada"}"""
+        )
+        val registro = criarRegistroDoServidor(
+            idAtendimento = atendimento.idAtendimento,
+            versao = 5,
+            syncSeq = 200L
+        )
+        val jsonServidor = """{"id":"${atendimento.idAtendimento}","descricao":"Versão do servidor"}"""
+
+        repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.DuplicidadeComConteudoDiferente(
+                registroDoServidor = registro,
+                mensagem = "O identificador já existe com outro conteúdo."
+            ),
+            registroServidorJson = jsonServidor
+        )
+
+        val atendimentoSalvo = repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)
+        val operacaoSalva = database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao)
+        val conflito = database.syncConflictDao().listarPorAtendimento(
+            usuarioDonoId,
+            atendimento.idAtendimento
+        ).single()
+
+        assertEquals(atendimento.dadosJson, atendimentoSalvo?.dadosJson)
+        assertEquals(SyncStatus.CONFLITO, atendimentoSalvo?.statusLocal)
+        assertEquals(SyncOperationStatus.CONFLITO, operacaoSalva?.estado)
+        assertEquals(operacao.idOperacao, operacaoSalva?.idOperacao)
+        assertEquals(atendimento.dadosJson, conflito.registroLocalJson)
+        assertEquals(jsonServidor, conflito.registroServidorJson)
+        assertEquals(5, conflito.versaoServidor)
+        assertTrue(database.syncOperationDao().listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE).isEmpty())
+    }
+
+    @Test
+    fun deveMapearConflitoDeVersaoUsandoVersaoAtualDoServidor() = runBlocking {
+        val usuarioDonoId = 31
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Alteração local ainda preservada"}"""
+        )
+        val registro = criarRegistroDoServidor(
+            idAtendimento = atendimento.idAtendimento,
+            versao = 4,
+            syncSeq = 201L
+        )
+        val jsonServidor = """{"id":"${atendimento.idAtendimento}","descricao":"Estado atual"}"""
+
+        repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.ConflitoDeVersao(
+                versaoAtualDoServidor = 9,
+                registroDoServidor = registro
+            ),
+            registroServidorJson = jsonServidor
+        )
+
+        val atendimentoSalvo = repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)
+        val operacaoSalva = database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao)
+        val conflito = database.syncConflictDao().listarPorAtendimento(
+            usuarioDonoId,
+            atendimento.idAtendimento
+        ).single()
+
+        assertEquals(atendimento.dadosJson, atendimentoSalvo?.dadosJson)
+        assertEquals(SyncStatus.CONFLITO, atendimentoSalvo?.statusLocal)
+        assertEquals(SyncOperationStatus.CONFLITO, operacaoSalva?.estado)
+        assertEquals(jsonServidor, conflito.registroServidorJson)
+        assertEquals(9, conflito.versaoServidor)
+        assertTrue(database.syncOperationDao().listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE).isEmpty())
+    }
+
+    @Test
     fun deveRegistrarRejeicaoPushPreservandoDadosEDetalhes() = runBlocking {
         val usuarioDonoId = 1
         val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
@@ -1027,7 +1157,7 @@ class AtendimentoRepositoryTest {
         )
         val antesDoRegistro = System.currentTimeMillis()
 
-        repository.registrarErroPush(
+        repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
             idAtendimento = atendimento.idAtendimento,
@@ -1081,7 +1211,7 @@ class AtendimentoRepositoryTest {
             dadosJson = """{"descricao":"Preservar reutilizada"}"""
         )
 
-        repository.registrarErroPush(
+        repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
             idAtendimento = atendimento.idAtendimento,
@@ -1124,7 +1254,7 @@ class AtendimentoRepositoryTest {
         )
         val codigoDesconhecido = "resultado_novo_v2"
 
-        repository.registrarErroPush(
+        repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
             idAtendimento = atendimento.idAtendimento,
@@ -1155,6 +1285,153 @@ class AtendimentoRepositoryTest {
                 usuarioDonoId = usuarioDonoId,
                 estado = SyncOperationStatus.PENDENTE
             ).isEmpty()
+        )
+    }
+
+    @Test
+    fun deveTratarDuplicado409SemRegistroComoErroSemReenvio() = runBlocking {
+        val usuarioDonoId = 32
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Preservar duplicado invisível"}"""
+        )
+
+        repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Rejeitada(
+                status = 409,
+                codigo = "duplicado",
+                mensagem = "O identificador já está em uso.",
+                erros = emptyMap()
+            )
+        )
+
+        val atendimentoSalvo = repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)
+        val operacaoSalva = database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao)
+
+        assertEquals(atendimento.dadosJson, atendimentoSalvo?.dadosJson)
+        assertEquals(SyncStatus.ERRO, atendimentoSalvo?.statusLocal)
+        assertEquals(SyncOperationStatus.ERRO, operacaoSalva?.estado)
+        assertEquals("duplicado", operacaoSalva?.codigoErro)
+        assertEquals(409, operacaoSalva?.httpStatus)
+        assertEquals(1, database.syncOperationDao().contarOperacoesDoAtendimento(usuarioDonoId, atendimento.idAtendimento))
+        assertTrue(database.syncOperationDao().listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE).isEmpty())
+    }
+
+    @Test
+    fun deveRejeitar409DuplicadoQueIncluiRegistroDoServidor() = runBlocking {
+        val usuarioDonoId = 34
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Edição local"}"""
+        )
+        val registro = criarRegistroDoServidor(idAtendimento = atendimento.idAtendimento)
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.aplicarResultadoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Rejeitada(
+                        status = 409,
+                        codigo = "duplicado",
+                        mensagem = "O identificador já existe.",
+                        erros = emptyMap()
+                    ),
+                    registroServidorJson = """{"id":"${atendimento.idAtendimento}"}"""
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        assertEquals(
+            SyncOperationStatus.PENDENTE,
+            database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao)?.estado
+        )
+        assertEquals(atendimento.idAtendimento, registro.atendimento.item.id)
+    }
+
+    @Test
+    fun naoDeveTratarHttp500ComoRejeicaoNemTrocarIdDaOperacao() = runBlocking {
+        val usuarioDonoId = 35
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Falha de transporte mantém fila"}"""
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.aplicarResultadoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Rejeitada(
+                        status = 500,
+                        codigo = "erro_banco",
+                        mensagem = "Falha temporária do servidor.",
+                        erros = emptyMap()
+                    )
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        val operacaoMantida = database.syncOperationDao().buscarPorId(
+            usuarioDonoId,
+            operacao.idOperacao
+        )
+        assertEquals(operacao.idOperacao, operacaoMantida?.idOperacao)
+        assertEquals(SyncOperationStatus.PENDENTE, operacaoMantida?.estado)
+        assertTrue(
+            database.syncOperationDao()
+                .listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE)
+                .any { it.idOperacao == operacao.idOperacao }
+        )
+    }
+
+    @Test
+    fun naoDeveReduzirReutilizacaoDeOperacaoARejeicaoGenerica() = runBlocking {
+        val usuarioDonoId = 33
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Reutilização tem tipo próprio"}"""
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.aplicarResultadoPush(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = atendimento.idAtendimento,
+                    resultado = ResultadoDaOperacao.Rejeitada(
+                        status = 409,
+                        codigo = "operacao_reutilizada",
+                        mensagem = "A operação foi reutilizada.",
+                        erros = emptyMap()
+                    )
+                )
+            }
+        }
+
+        assertAtendimentoLocalPreservado(
+            usuarioDonoId = usuarioDonoId,
+            original = atendimento,
+            statusEsperado = SyncStatus.PENDENTE_ENVIO
+        )
+        assertEquals(
+            SyncOperationStatus.PENDENTE,
+            database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao)?.estado
         )
     }
 
