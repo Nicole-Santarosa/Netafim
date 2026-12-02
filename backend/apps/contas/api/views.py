@@ -7,6 +7,7 @@ from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
+    OpenApiResponse,
     extend_schema,
     extend_schema_view,
 )
@@ -390,6 +391,26 @@ class SolicitacaoTitularViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"])
     def atender(self, request, pk=None):
         return Response(titular.atender(request.user, int(pk), request=request))
+
+    @extend_schema(
+        request=None,
+        responses={
+            200: s.DadosPessoaisSerializer,
+            400: OpenApiResponse(
+                description="`tipo_sem_exportacao` (não é acesso nem portabilidade), "
+                "`pedido_negado` ou `titular_sem_conta`."
+            ),
+            404: OpenApiResponse(description="`solicitacao_nao_encontrada`."),
+        },
+    )
+    @action(detail=True, methods=["get"], url_path="dados")
+    def dados(self, request, pk=None):
+        """Cópia dos dados do titular do pedido (acesso ou portabilidade), para o Netafim Admin.
+
+        Só lê, sem mudar o pedido. Vale também para pedido já atendido (a cópia pode ser gerada de
+        novo) e para titular inativo ou anonimizado (sai o que restou). Cada leitura é auditada.
+        """
+        return Response(titular.exportar_dados_do_titular(request.user, int(pk), request=request))
 
     @extend_schema(request=s.NegarSolicitacaoSerializer, responses=s.SolicitacaoAdminSerializer)
     @action(detail=True, methods=["post"])
