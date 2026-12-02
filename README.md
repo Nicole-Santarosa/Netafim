@@ -166,6 +166,12 @@ Para rodar, é preciso um PostgreSQL local com um superusuário. Ele só cria e 
 
    O banco indicado no `DATABASE_URL` não precisa ter nada dentro; ele só serve de ponto de entrada. A CI faz o mesmo com o serviço PostgreSQL do workflow.
 
+   Se o seu `backend/.env` aponta para o Supabase, o `settings.py` exige SSL (`sslmode=require`) e o PostgreSQL local de teste não tem SSL, então as conexões são recusadas e quase todos os testes falham. Nesse caso rode com `DB_SSLMODE=disable`, que vale só para o comando:
+
+   ```
+   DB_SSLMODE=disable uv run pytest
+   ```
+
 O `conftest.py` da raiz do `backend/` faz a montagem para os testes de `apps/atendimentos` e `apps/core`. Os testes de `apps/contas` usam o `conftest.py` da própria pasta, que monta o modelo de banco deles do mesmo jeito (retrato mais migrações). O `conftest.py` da raiz recusa um `DATABASE_URL` cujo host não seja `127.0.0.1` nem `localhost`, então o banco do Supabase nunca é usado nos testes.
 
 Senhas dos papéis nos testes: `app_django` usa `app_django_teste` e `app_auth` usa `app_auth_teste`. Dá para trocar com `TEST_APP_DJANGO_PASSWORD` e `TEST_APP_AUTH_PASSWORD`.

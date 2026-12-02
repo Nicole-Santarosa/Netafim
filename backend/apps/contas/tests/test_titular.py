@@ -136,7 +136,12 @@ def test_exportacao_traz_os_dados_do_titular_sem_segredos(api, como, banco_sql, 
     assert banco_sql.um("select count(*) from log_auditoria where acao = 'exportacao_dados'") == 1
 
 
-def test_exportacao_sem_o_modulo_de_atendimentos_nao_traz_a_secao(como, cliente_usuario):
+def test_exportacao_sem_o_modulo_de_atendimentos_nao_traz_a_secao(
+    como, cliente_usuario, monkeypatch
+):
+    # Com o app de atendimentos instalado a seção existe, então o teste simula a ausência do
+    # módulo: a função da seção devolve None, como faz quando o app não está instalado.
+    monkeypatch.setattr(titular, "_secao_atendimentos", lambda usuario: None)
     r = como(cliente_usuario).get(DADOS)
     assert r.status_code == 200
     assert "atendimentos" not in r.data
@@ -527,6 +532,8 @@ def test_se_a_auditoria_falha_a_exportacao_nao_e_entregue(
     admin = como(netafim_admin)
     admin.raise_request_exception = False
     r = admin.get(f"/api/v1/solicitacoes-lgpd/{acesso}/dados")
-    assert r.status_code == 500
+    # O CHECK violado vira 422 pelo tradutor de erros do banco (apps/core/erros.py), que não deixa
+    # estourar 500 por erro de CHECK. O que importa aqui é que nada é entregue nem auditado.
+    assert r.status_code == 422
     assert b"dispositivos" not in r.content
     assert _exportacoes(banco_sql) == 0
