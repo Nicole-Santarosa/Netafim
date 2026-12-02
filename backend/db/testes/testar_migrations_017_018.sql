@@ -31,9 +31,10 @@
 -- Resultado: uma tabela com OK, FALHA ou NAO EXECUTADO por teste e uma linha RESUMO no fim. O aceite
 -- exige RESUMO = OK (zero FALHA e zero NAO EXECUTADO).
 --
--- Este script NÃO foi executado por quem o escreveu (não havia PostgreSQL isolado com 015, 017 e 018):
--- foi conferido só contra as definições lidas do banco real e dos arquivos. A primeira execução real
--- é a do ambiente isolado.
+-- Executado em 02/12/2026 (Pessoa 1) em PostgreSQL 16.15 local e isolado, com a base e todas as migrações
+-- em ordem numérica: as da main (b8a9c9f), a 014 e a 015 finais do PR #62 (3804aff) e a 017 e a 018 deste
+-- PR. Antes, foram criados só um Netafim Admin ativo e um cliente. RESUMO = OK, 7 de 7. Saída completa em
+-- backend/db/testes/resultado_testar_migrations_017_018_2026-12-02.txt.
 -- =====================================================================
 begin;
 

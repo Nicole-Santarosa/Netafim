@@ -56,6 +56,9 @@ neste commit. Nenhuma das duas está aplicada no Supabase. **Não mesclar antes 
 saiu deste PR e está no #60. Os testes terminam em `rollback`, mas avançam
 sequências: rode só em ambiente isolado.
 
+Teste executado em 02/12/2026 com a 014 e a 015 finais do #62, na ordem 014, 015, 017 e 018: RESUMO = OK,
+7 de 7 (`backend/db/testes/resultado_testar_migrations_017_018_2026-12-02.txt`).
+
 ## Registro das migrações aplicadas
 
 A migração `006_registro_de_migracoes.sql` (em PR próprio, junto das propostas 002 e 003) cria a tabela `migracao_aplicada` e a função
