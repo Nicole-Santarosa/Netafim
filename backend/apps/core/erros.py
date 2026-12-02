@@ -1,7 +1,9 @@
 from django.db.utils import Error as ErroDeBanco
 from rest_framework import status
 from rest_framework.response import Response
-from rest_framework.views import exception_handler, set_rollback
+from rest_framework.views import set_rollback
+
+from apps.contas.erros_drf import padronizar_erro
 
 # SQLSTATE exato do PostgreSQL para (status HTTP, código do corpo, mensagem curta).
 # A mensagem não cita tabela nem coluna do banco. O 23514 fica de fora porque
@@ -65,8 +67,9 @@ def _traduzir(causa):
 def tratar_excecao(exc, contexto):
     """EXCEPTION_HANDLER do DRF. Traduz erros do PostgreSQL em respostas HTTP
     com o corpo {"codigo": ..., "detail": ...}. O resto segue o caminho normal."""
-    # Erros que o próprio DRF já sabe tratar (validação, 404, 401 etc.).
-    resposta = exception_handler(exc, contexto)
+    # Erros que o próprio DRF já sabe tratar (validação, 404, 401 etc.), pelo tratador do acesso,
+    # que acrescenta "codigo" no 401, 403, 404, 405 e 415 (seção 2.2).
+    resposta = padronizar_erro(exc, contexto)
     if resposta is not None:
         return resposta
 
