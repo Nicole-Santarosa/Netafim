@@ -80,6 +80,9 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 dependencies {
     implementation(project(":feature:acesso"))
 
+    // Contratos compartilhados usados pela persistência e pela fila de sincronização.
+    implementation(project(":core:modelo"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

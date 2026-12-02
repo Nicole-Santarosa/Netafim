@@ -45,5 +45,12 @@ data class SyncOperationEntity(
     val estado: String,
 
     // Atendimento de origem, usado para aplicar dependências entre relatório e evidências.
-    val idAtendimento: String? = null
+    val idAtendimento: String? = null,
+
+    // Diagnóstico persistido para rejeições e resultados não processáveis automaticamente.
+    val codigoErro: String? = null,
+    val mensagemErro: String? = null,
+    val detalhesErroJson: String? = null,
+    val httpStatus: Int? = null,
+    val dataUltimoErro: Long? = null
 )
