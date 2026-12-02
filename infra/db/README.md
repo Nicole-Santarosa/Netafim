@@ -43,6 +43,14 @@ passagem manual para `encerrado_sem_avaliacao`. Não há verificação diária: 
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
 
+## 021 (pendente de aplicação)
+
+`021_atendimento_insert_origem_distribuidor.sql`: na policy de `INSERT` de `atendimento`, usuário de distribuidor
+só abre atendimento com `id_distribuidor_origem` igual ao próprio distribuidor e `id_cliente` nulo ou visível por
+`app_cliente_visivel` (a mesma regra que a API já aplica). Não depende da 014, 015, 017 nem 018. Teste isolado:
+`backend/db/testes/testar_migration_021.sql` (7 testes, termina em `rollback`, mas avança sequências: rode só em
+ambiente isolado). Não está aplicada no Supabase.
+
 ## Registro das migrações aplicadas
 
 A migração `006_registro_de_migracoes.sql` (em PR próprio, junto das propostas 002 e 003) cria a tabela `migracao_aplicada` e a função
