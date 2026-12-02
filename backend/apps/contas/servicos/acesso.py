@@ -12,9 +12,9 @@ from rest_framework.exceptions import ValidationError
 
 from .. import contexto
 from ..constantes import SituacaoUsuario, TipoToken
-from ..excecoes import CredenciaisInvalidas, ErroNegocio
+from ..excecoes import CredenciaisInvalidas, DesafioMfa, ErroNegocio
 from ..models import Dispositivo, Usuario
-from . import auditoria, banco, credenciais, notificacoes, tokens
+from . import auditoria, banco, credenciais, mfa, notificacoes, tokens
 from .auditoria import Acao, Resultado
 
 
@@ -52,7 +52,7 @@ def autenticar(
     ip = auditoria.ip_da_requisicao(request)
     agente = (request.META.get("HTTP_USER_AGENT", "")[:255] or None) if request else None
     erro: Exception | None = None
-    usuario = par = None
+    usuario = par = desafio = None
 
     with transaction.atomic():
         contexto.limpar()
@@ -61,6 +61,9 @@ def autenticar(
 
         if usuario is None:
             make_password(senha)  # mesmo custo de tempo de um usuário existente
+            auditoria.gravar(
+                Acao.LOGIN_FALHA, Resultado.FALHA, request=request, motivo="email_inexistente"
+            )
             auditoria.registrar(
                 Acao.LOGIN_FALHA, Resultado.FALHA, request=request, motivo="email_inexistente"
             )
@@ -74,10 +77,20 @@ def autenticar(
             bloqueado = usuario.bloqueado_ate is not None and usuario.bloqueado_ate > timezone.now()
             if bloqueado or not senha_ok:
                 # Bloqueado: o banco audita a tentativa e não anda o contador. Senha errada: conta.
-                _registrar_login(usuario.pk, False, ip, agente)
+                _, _, bloqueado_ate = _registrar_login(usuario.pk, False, ip, agente)
+                if bloqueado_ate is not None and bloqueado_ate > timezone.now():
+                    mfa.invalidar_desafios(usuario.pk)
                 erro = CredenciaisInvalidas()
             elif usuario.situacao != SituacaoUsuario.ATIVO:
                 codigo, mensagem = MENSAGENS_SITUACAO[usuario.situacao]
+                # o banco só audita o login por fn_registrar_login, que não é chamada aqui
+                auditoria.gravar(
+                    Acao.LOGIN_FALHA,
+                    Resultado.NEGADO,
+                    id_usuario=usuario.pk,
+                    request=request,
+                    motivo=codigo,
+                )
                 auditoria.registrar(
                     Acao.LOGIN_FALHA,
                     Resultado.NEGADO,
@@ -86,6 +99,27 @@ def autenticar(
                     motivo=codigo,
                 )
                 erro = ErroNegocio(mensagem, codigo, status_code=403)
+            elif usuario.mfa_ativo:
+                # Senha certa, mas a conta tem MFA: não abre sessão nem zera as falhas. O contador
+                # só zera quando o segundo fator também for correto (concluir_login_mfa).
+                if dispositivo is None:
+                    erro = ErroNegocio(
+                        "Informe o identificador do aparelho para entrar.",
+                        "dispositivo_obrigatorio",
+                    )
+                elif recusa := _recusa_do_aparelho(usuario, dispositivo):
+                    # Já neste passo: é aqui que o app sabe gerar outro identificador e repetir.
+                    erro = recusa
+                else:
+                    desafio = mfa.emitir_desafio(
+                        usuario.pk,
+                        email,
+                        {
+                            "id": str(dispositivo.id_dispositivo),
+                            "m": dispositivo.modelo,
+                            "v": dispositivo.versao_app,
+                        },
+                    )
             else:
                 _, _, bloqueado_ate = _registrar_login(usuario.pk, True, ip, agente)
                 if bloqueado_ate is not None and bloqueado_ate > timezone.now():
@@ -101,8 +135,77 @@ def autenticar(
 
     if erro is not None:
         raise erro
+    if desafio is not None:
+        raise DesafioMfa(*desafio)
 
     auditoria.registrar(Acao.LOGIN_SUCESSO, usuario=usuario, request=request)
+    with transaction.atomic():
+        contexto.limpar()
+        contexto.definir_ator(usuario.pk)
+        usuario = banco.carregar_usuario_completo(usuario.pk)
+    return usuario, par
+
+
+def concluir_login_mfa(desafio: str, codigo: str, *, request=None):
+    """
+    Segundo passo do login com MFA: confere o código (TOTP ou de recuperação) e abre a sessão.
+
+    Cada código errado conta como falha de login: 5 seguidas bloqueiam a conta por 15 minutos,
+    como na senha, e o erro só sobe DEPOIS de a transação gravar a contagem (mesmo padrão de
+    ``autenticar``).
+    """
+    dados = mfa.ler_desafio(desafio)
+    email = dados["e"]
+    d = dados["d"]
+    dispositivo = DadosDispositivo(
+        id_dispositivo=UUID(str(d["id"])), modelo=d.get("m"), versao_app=d.get("v")
+    )
+    ip = auditoria.ip_da_requisicao(request)
+    agente = (request.META.get("HTTP_USER_AGENT", "")[:255] or None) if request else None
+    erro: Exception | None = None
+    usuario = par = metodo = None
+
+    with transaction.atomic():
+        contexto.limpar()
+        contexto.definir_email_login(email)
+        usuario = Usuario.objects.select_related("perfil").filter(email__iexact=email).first()
+        if (
+            usuario is None
+            or usuario.pk != dados["u"]
+            or usuario.situacao != SituacaoUsuario.ATIVO
+            or not usuario.mfa_ativo
+        ):
+            erro = ErroNegocio("Desafio inválido.", "desafio_mfa_invalido", status_code=401)
+        elif usuario.bloqueado_ate is not None and usuario.bloqueado_ate > timezone.now():
+            _registrar_login(usuario.pk, False, ip, agente)  # o banco audita e não anda o contador
+            mfa.invalidar_desafios(usuario.pk)
+            erro = CredenciaisInvalidas()
+        elif recusa := _recusa_do_aparelho(usuario, dispositivo):
+            # Antes de olhar o código: código usado e desafio não voltam se a sessão for recusada
+            # depois. O aparelho pode ter mudado de dono ou sido revogado desde o passo 1.
+            erro = recusa
+        else:
+            metodo = mfa.verificar_segundo_fator(usuario.pk, codigo)
+            if metodo is None:
+                _, _, bloqueado_ate = _registrar_login(usuario.pk, False, ip, agente)
+                if bloqueado_ate is not None and bloqueado_ate > timezone.now():
+                    mfa.invalidar_desafios(usuario.pk)
+                erro = ErroNegocio(
+                    "Código incorreto ou expirado.", "codigo_mfa_invalido", status_code=401
+                )
+            else:
+                mfa.consumir_desafio(desafio)  # uso único: levanta se outra requisição já gastou
+                _registrar_login(usuario.pk, True, ip, agente)
+                try:
+                    with transaction.atomic():
+                        par = _abrir_sessao(usuario, dispositivo, ip)
+                except ErroNegocio as exc:
+                    erro = exc
+
+    if erro is not None:
+        raise erro
+
+    auditoria.registrar(Acao.LOGIN_SUCESSO, usuario=usuario, request=request, mfa=metodo)
     with transaction.atomic():
         contexto.limpar()
         contexto.definir_ator(usuario.pk)
@@ -132,8 +235,33 @@ def _abrir_sessao(usuario: Usuario, dados: DadosDispositivo | None, ip: str | No
     return tokens.emitir_sessao(usuario, id_dispositivo=aparelho.pk, ip=ip)
 
 
+def _recusa_do_aparelho(usuario: Usuario, dados: DadosDispositivo) -> ErroNegocio | None:
+    """
+    O erro que ``_registrar_dispositivo`` daria para este aparelho, ou ``None``. Não grava nada.
+
+    Faz o registro num savepoint e desfaz: é assim que se percebe o aparelho de outra pessoa que o
+    RLS esconde. O ator definido aqui é desfeito junto com o savepoint.
+    """
+    try:
+        with transaction.atomic():
+            contexto.definir_ator(usuario.pk)
+            _registrar_dispositivo(usuario, dados)
+            transaction.set_rollback(True)
+    except ErroNegocio as exc:
+        return exc
+    return None
+
+
+def _aparelho_de_outro_usuario() -> ErroNegocio:
+    return ErroNegocio(
+        "Este identificador de aparelho pertence a outro usuário. Gere um novo e tente novamente.",
+        "dispositivo_de_outro_usuario",
+        status_code=409,
+    )
+
+
 def _registrar_dispositivo(usuario: Usuario, dados: DadosDispositivo) -> Dispositivo:
-    # O RLS só mostra ao usuário os aparelhos dele.
+    # O RLS esconde de cada usuário os aparelhos alheios, menos do Netafim Admin, que vê todos.
     aparelho = Dispositivo.objects.select_for_update().filter(pk=dados.id_dispositivo).first()
     if aparelho is None:
         try:
@@ -148,12 +276,11 @@ def _registrar_dispositivo(usuario: Usuario, dados: DadosDispositivo) -> Disposi
             if banco.sqlstate(exc) != "23505":
                 raise
             # O identificador existe e é de outro usuário (o RLS o esconde): o app gera outro.
-            raise ErroNegocio(
-                "Este identificador de aparelho pertence a outro usuário. Gere um novo e tente "
-                "novamente.",
-                "dispositivo_de_outro_usuario",
-                status_code=409,
-            ) from exc
+            raise _aparelho_de_outro_usuario() from exc
+    if aparelho.usuario_id != usuario.pk:
+        # Visível por causa do Netafim Admin. Sem esta checagem o banco recusava a sessão e a API
+        # dizia "revogado" para um aparelho que nunca foi revogado.
+        raise _aparelho_de_outro_usuario()
     if aparelho.revogado_em is not None:
         raise ErroNegocio(
             "Este aparelho teve o acesso revogado. Procure a Netafim.",
@@ -179,6 +306,7 @@ def renovar_sessao(refresh: str, *, request=None):
 
 def encerrar_sessao(usuario: Usuario, refresh: str, *, request=None) -> None:
     tokens.revogar(refresh)
+    auditoria.gravar(Acao.LOGOUT, id_usuario=usuario.pk, request=request)
     auditoria.registrar(Acao.LOGOUT, usuario=usuario, request=request)
 
 
@@ -196,6 +324,7 @@ def alterar_senha(usuario: Usuario, senha_atual: str, nova_senha: str, *, reques
     )
     # Encerra as sessões (o app pede login com a nova senha), se o banco já tiver a função.
     tokens.revogar_todos(usuario.pk, tipo=TipoToken.REFRESH)
+    mfa.invalidar_desafios(usuario.pk)
     auditoria.registrar(Acao.SENHA_ALTERADA, usuario=usuario, request=request)
 
 
@@ -239,5 +368,6 @@ def definir_senha_por_token(token: str, nova_senha: str, tipo: str, *, request=N
         # Ainda com o dono do token como ator: a função do banco só aceita o titular ou o Netafim
         # Admin.
         tokens.revogar_todos(usuario.pk, tipo=TipoToken.REFRESH)
+        mfa.invalidar_desafios(usuario.pk)
     auditoria.registrar(Acao.SENHA_ALTERADA, usuario=usuario, request=request, via=tipo)
     return usuario

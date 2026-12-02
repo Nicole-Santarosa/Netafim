@@ -240,6 +240,30 @@ def test_aparelho_de_outro_usuario(api, netafim_usuario, netafim_admin):
     assert r.data["codigo"] == "dispositivo_de_outro_usuario"
 
 
+def test_netafim_admin_com_aparelho_de_outro_usuario_tambem_recebe_409(
+    api, netafim_usuario, netafim_admin, banco_sql
+):
+    # O RLS deixa o Netafim Admin enxergar o aparelho alheio: sem checar o dono, a API
+    # respondia 403 "dispositivo_revogado" (mensagem errada) em vez de pedir outro identificador.
+    id_aparelho = {"id_dispositivo": str(uuid.uuid4())}
+    assert logar(api, netafim_usuario, dispositivo=id_aparelho).status_code == 200
+    r = logar(api, netafim_admin, dispositivo=id_aparelho)
+    assert r.status_code == 409
+    assert r.data["codigo"] == "dispositivo_de_outro_usuario"
+    # o aparelho continua sendo de quem o registrou e não ganhou token para o admin
+    assert (
+        banco_sql.um(
+            "select id_usuario from dispositivo where id_dispositivo = %s",
+            id_aparelho["id_dispositivo"],
+        )
+        == netafim_usuario.pk
+    )
+    assert (
+        banco_sql.um("select count(*) from token_acesso where id_usuario = %s", netafim_admin.pk)
+        == 0
+    )
+
+
 def test_aparelho_revogado_nao_entra_nem_renova(api, como, netafim_usuario, netafim_admin):
     id_aparelho = {"id_dispositivo": str(uuid.uuid4())}
     dados = logar(api, netafim_usuario, dispositivo=id_aparelho).data
@@ -259,6 +283,23 @@ def test_somente_netafim_admin_revoga_aparelho(api, como, netafim_usuario, distr
     id_aparelho = str(uuid.uuid4())
     logar(api, netafim_usuario, dispositivo={"id_dispositivo": id_aparelho})
     r = como(distrib_admin).post(f"/api/v1/dispositivos/{id_aparelho}/revogar")
+    assert r.status_code in (403, 404)
+
+
+def test_aparelhos_do_usuario_voltam_como_lista_simples(api, como, netafim_usuario, netafim_admin):
+    # O contrato (docs/api/acesso-openapi.yaml) descreve uma lista, sem paginação.
+    id_aparelho = str(uuid.uuid4())
+    logar(api, netafim_usuario, dispositivo={"id_dispositivo": id_aparelho, "modelo": "Pixel 8"})
+    r = como(netafim_admin).get(f"/api/v1/usuarios/{netafim_usuario.pk}/dispositivos")
+    assert r.status_code == 200
+    assert isinstance(r.data, list)
+    assert [a["id_dispositivo"] for a in r.data] == [id_aparelho]
+    assert {"id_dispositivo", "modelo", "versao_app", "revogado_em"} <= r.data[0].keys()
+
+
+def test_usuario_comum_nao_lista_aparelhos_de_outro(api, como, netafim_usuario, cliente_usuario):
+    logar(api, cliente_usuario)
+    r = como(netafim_usuario).get(f"/api/v1/usuarios/{cliente_usuario.pk}/dispositivos")
     assert r.status_code in (403, 404)
 
 
@@ -383,3 +424,57 @@ def test_esqueci_senha_de_conta_nao_ativa_nao_envia(api, criar_usuario, cliente)
     r = api.post(reverse("auth-senha-esqueci"), {"email": pendente.email}, format="json")
     assert r.status_code == 202
     assert len(mail.outbox) == 0
+
+
+@pytest.mark.parametrize("quem", ["distrib_admin", "netafim_usuario"])
+def test_so_netafim_admin_lista_aparelhos(request, api, como, distrib_usuario, quem):
+    logar(api, distrib_usuario)
+    r = como(request.getfixturevalue(quem)).get(
+        f"/api/v1/usuarios/{distrib_usuario.pk}/dispositivos"
+    )
+    assert r.status_code == 403
+
+
+# --------------------------------------------------------------------------- trilha do banco
+
+
+def _trilha(banco_sql, acao, resultado):
+    return banco_sql.um(
+        "select count(*) from log_auditoria where acao = %s and resultado = %s", acao, resultado
+    )
+
+
+def test_logout_fica_na_trilha_do_banco(api, banco_sql, netafim_usuario):
+    dados = logar(api, netafim_usuario).data
+    api.credentials(HTTP_AUTHORIZATION=f"Bearer {dados['access']}")
+    r = api.post("/api/v1/auth/logout", {"refresh": dados["refresh"]}, format="json")
+    assert r.status_code == 204
+    assert _trilha(banco_sql, "logout", "sucesso") == 1
+    assert (
+        banco_sql.um("select id_usuario from log_auditoria where acao = 'logout'")
+        == netafim_usuario.pk
+    )
+
+
+def test_login_de_email_inexistente_fica_na_trilha_sem_o_email(api, banco_sql):
+    r = api.post(
+        "/api/v1/auth/login",
+        {
+            "email": "ninguem@netafim.com",
+            "senha": "x",
+            "dispositivo": {"id_dispositivo": str(uuid.uuid4())},
+        },
+        format="json",
+    )
+    assert r.status_code == 401
+    assert _trilha(banco_sql, "login_falha", "falha") == 1
+    assert "ninguem" not in banco_sql.um(
+        "select detalhes::text from log_auditoria where acao = 'login_falha'"
+    )
+
+
+def test_login_de_conta_inativa_fica_na_trilha(api, banco_sql, criar_usuario):
+    pessoa = criar_usuario(situacao=SituacaoUsuario.INATIVO)
+    r = logar(api, pessoa)
+    assert r.status_code == 403
+    assert _trilha(banco_sql, "login_falha", "negado") == 1
