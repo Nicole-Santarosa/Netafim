@@ -47,8 +47,10 @@ fun PaginaComCabecalho(
                     modifier = Modifier
                         .widthIn(max = larguraConteudo())
                         .fillMaxWidth()
-                        .then(if (rolavel) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        // Primeiro o recuo da barra de navegação, depois a rolagem: assim a área rolável
+                        // termina acima da barra e o conteúdo não passa por baixo dela ao rolar.
                         .navigationBarsPadding()
+                        .then(if (rolavel) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                         .padding(start = esc(20), end = esc(20), top = esc(36), bottom = esc(32)),
                     content = conteudo,
                 )

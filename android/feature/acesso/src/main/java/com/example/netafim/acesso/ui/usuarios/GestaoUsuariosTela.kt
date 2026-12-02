@@ -144,8 +144,10 @@ private fun CartaoUsuario(usuario: Usuario, aoClicar: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(esc(6))) {
             Etiqueta(
                 texto = stringResource(if (admin) R.string.usuarios_admin else R.string.usuarios_usuario),
-                // No protótipo: Admin em azul-marinho; Usuário em cinza claro (C9C9C2).
+                // No protótipo: Admin em azul-marinho; Usuário em cinza claro (C9C9C2). O texto do Usuário
+                // fica em onSurfaceVariant: C9C9C2 sobre o próprio fundo claro não tinha contraste para ler.
                 cor = if (admin) cores.primary else cores.outlineVariant,
+                corTexto = if (admin) cores.primary else cores.onSurfaceVariant,
             )
             // Fora do protótipo: quem ainda não está ativo ganha uma segunda etiqueta com a situação
             // (sempre texto, nunca só cor), para não parecer um usuário comum.
@@ -166,9 +168,9 @@ private fun situacaoDe(usuario: Usuario): Pair<String, Color>? {
     }
 }
 
-/** Etiqueta arredondada: fundo da cor a 18% e texto na cor (11 sp). */
+/** Etiqueta arredondada: fundo da cor a 18% e texto na cor, ou em [corTexto] (11 sp). */
 @Composable
-private fun Etiqueta(texto: String, cor: Color) {
+private fun Etiqueta(texto: String, cor: Color, corTexto: Color = cor) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -176,7 +178,7 @@ private fun Etiqueta(texto: String, cor: Color) {
             .background(cor.copy(alpha = 0.18f), RoundedCornerShape(esc(11)))
             .padding(horizontal = esc(10)),
     ) {
-        Text(texto, color = cor, style = estilo(11, FontWeight.Medium))
+        Text(texto, color = corTexto, style = estilo(11, FontWeight.Medium))
     }
 }
 

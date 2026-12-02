@@ -11,6 +11,8 @@ data class Usuario(
     val organizacao: Organizacao?,
     val permissoes: Set<String>,
     val exigeTrocaSenha: Boolean,
+    /** A pessoa ainda não definiu a senha: só nesse caso a API aceita reenviar o convite. */
+    val convitePendente: Boolean = false,
 ) {
     fun temPermissao(codigo: String): Boolean = codigo in permissoes
 }
