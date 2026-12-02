@@ -25,7 +25,6 @@ from apps.atendimentos.tests.test_sync_push import (
 )
 from apps.atendimentos.tests.test_view_abertura import (
     URL,
-    cliente_autenticado,
     corpo_valido,
 )
 
@@ -73,7 +72,10 @@ def existe_no_banco(entrar_como, org, id_atendimento):  # noqa: F811
 
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 def test_distribuidor_com_o_proprio_id_abre_com_201(
-    perfil, org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     id_usuario = usuarios_de_distribuidor[perfil]
     cliente = como(entrar_como, id_usuario)
@@ -93,7 +95,11 @@ def test_distribuidor_com_o_proprio_id_abre_com_201(
 
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 def test_distribuidor_com_id_de_outro_distribuidor_recebe_400_no_campo(
-    perfil, org, usuarios_de_distribuidor, outro_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    org,
+    usuarios_de_distribuidor,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor[perfil])
     corpo = corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor)
@@ -109,7 +115,11 @@ def test_distribuidor_com_id_de_outro_distribuidor_recebe_400_no_campo(
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 @pytest.mark.parametrize("situacao", ["omitido", "nulo"])
 def test_distribuidor_sem_o_campo_recebe_400_no_campo_e_nada_e_gravado(
-    perfil, situacao, org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    situacao,
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     # Para o usuário de distribuidor o campo é obrigatório: o Distribuidor Admin
     # nem leria de volta o atendimento sem ele (403 do SELECT no RETURNING).
@@ -133,7 +143,11 @@ def test_distribuidor_sem_o_campo_recebe_400_no_campo_e_nada_e_gravado(
 @pytest.mark.parametrize("situacao", ["omitido", "nulo", "de_outro_distribuidor"])
 @pytest.mark.parametrize("quem", ["admin", "cliente"])
 def test_netafim_e_cliente_nao_sao_afetados(
-    quem, situacao, org, outro_distribuidor, entrar_como  # noqa: F811
+    quem,
+    situacao,
+    org,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     id_usuario = org[quem]
     cliente = como(entrar_como, id_usuario)
@@ -159,7 +173,10 @@ def test_netafim_e_cliente_nao_sao_afetados(
 
 
 def test_serializer_sem_context_pula_a_validacao(
-    org, usuarios_de_distribuidor, outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     entrar_como(usuarios_de_distribuidor["Distribuidor Admin"])
     corpo = corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor)
@@ -170,7 +187,10 @@ def test_serializer_sem_context_pula_a_validacao(
 
 
 def test_serializer_com_context_recusa_o_distribuidor_de_outro(
-    org, usuarios_de_distribuidor, outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     id_usuario = usuarios_de_distribuidor["Distribuidor Admin"]
     entrar_como(id_usuario)
@@ -183,12 +203,14 @@ def test_serializer_com_context_recusa_o_distribuidor_de_outro(
 
 
 def test_serializer_com_ator_nulo_nao_valida_o_distribuidor(
-    org, outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     # O corpo é montado antes, com um ator ativo: ele lê a cultura do banco, e
     # sem ator a consulta não devolve nada.
     entrar_como(org["admin"])
-    corpo =corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor)
+    corpo = corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor)
     # Id de usuário que não existe: app_tipo_org() volta nulo e a regra não vale.
     entrar_como(0)
 
@@ -202,12 +224,13 @@ def test_serializer_com_ator_nulo_nao_valida_o_distribuidor(
 
 
 def test_push_rejeita_so_a_operacao_com_distribuidor_de_outro(
-    org, usuarios_de_distribuidor, outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor["Distribuidor Admin"])
-    errada = operacao_criar(
-        corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor)
-    )
+    errada = operacao_criar(corpo_do_distribuidor(org, id_distribuidor_origem=outro_distribuidor))
     certa = operacao_criar(
         corpo_do_distribuidor(org, id_distribuidor_origem=org["id_distribuidor"])
     )
@@ -230,7 +253,9 @@ def test_push_rejeita_so_a_operacao_com_distribuidor_de_outro(
 
 
 def test_push_reenvio_igual_da_criacao_aceita_volta_como_duplicado_igual(
-    org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor["Distribuidor Usuário"])
     operacao = operacao_criar(
@@ -248,7 +273,9 @@ def test_push_reenvio_igual_da_criacao_aceita_volta_como_duplicado_igual(
 
 
 def test_push_do_distribuidor_admin_sem_o_campo_e_rejeitado_e_o_lote_responde_200(
-    org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor["Distribuidor Admin"])
     sem_o_campo = corpo_do_distribuidor(org)
@@ -313,7 +340,11 @@ def cliente_de_outro_distribuidor(conexao_admin):
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 @pytest.mark.parametrize("origem", ["distribuidor", "cliente_final"])
 def test_distribuidor_com_cliente_da_propria_carteira_abre_com_201(
-    perfil, origem, org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    origem,
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor[perfil])
     if origem == "distribuidor":
@@ -333,7 +364,12 @@ def test_distribuidor_com_cliente_da_propria_carteira_abre_com_201(
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 @pytest.mark.parametrize("origem", ["distribuidor", "cliente_final"])
 def test_distribuidor_com_cliente_de_outro_distribuidor_recebe_400_no_campo(
-    perfil, origem, org, usuarios_de_distribuidor, cliente_de_outro_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    origem,
+    org,
+    usuarios_de_distribuidor,
+    cliente_de_outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor[perfil])
     if origem == "distribuidor":
@@ -356,7 +392,10 @@ def test_distribuidor_com_cliente_de_outro_distribuidor_recebe_400_no_campo(
 
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 def test_distribuidor_com_cliente_inexistente_recebe_400_no_campo(
-    perfil, org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor[perfil])
     # Id muito acima de qualquer cliente real: para esse perfil o inexistente
@@ -374,7 +413,11 @@ def test_distribuidor_com_cliente_inexistente_recebe_400_no_campo(
 @pytest.mark.parametrize("perfil", PERFIS_DE_DISTRIBUIDOR)
 @pytest.mark.parametrize("situacao", ["omitido", "nulo"])
 def test_distribuidor_sem_id_cliente_na_origem_distribuidor_segue_aceito(
-    perfil, situacao, org, usuarios_de_distribuidor, entrar_como  # noqa: F811
+    perfil,
+    situacao,
+    org,
+    usuarios_de_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor[perfil])
     corpo = corpo_do_distribuidor(org, id_distribuidor_origem=org["id_distribuidor"])
@@ -387,7 +430,11 @@ def test_distribuidor_sem_id_cliente_na_origem_distribuidor_segue_aceito(
 
 
 def test_distribuidor_com_os_dois_erros_recebe_os_dois_numa_resposta_so(
-    org, usuarios_de_distribuidor, outro_distribuidor, cliente_de_outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    outro_distribuidor,
+    cliente_de_outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor["Distribuidor Admin"])
     corpo = corpo_do_distribuidor_com_cliente(
@@ -410,7 +457,10 @@ def test_distribuidor_com_os_dois_erros_recebe_os_dois_numa_resposta_so(
 
 @pytest.mark.parametrize("quem", ["admin", "cliente"])
 def test_netafim_e_cliente_nao_tem_a_regra_da_carteira(
-    quem, org, cliente_de_outro_distribuidor, entrar_como  # noqa: F811
+    quem,
+    org,
+    cliente_de_outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     id_usuario = org[quem]
     entrar_como(id_usuario)
@@ -422,7 +472,10 @@ def test_netafim_e_cliente_nao_tem_a_regra_da_carteira(
 
 
 def test_serializer_sem_context_pula_a_regra_do_cliente(
-    org, usuarios_de_distribuidor, cliente_de_outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    cliente_de_outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     entrar_como(usuarios_de_distribuidor["Distribuidor Admin"])
     corpo = corpo_valido(
@@ -438,7 +491,10 @@ def test_serializer_sem_context_pula_a_regra_do_cliente(
 
 
 def test_push_rejeita_so_a_operacao_com_cliente_de_fora_da_carteira(
-    org, usuarios_de_distribuidor, cliente_de_outro_distribuidor, entrar_como  # noqa: F811
+    org,
+    usuarios_de_distribuidor,
+    cliente_de_outro_distribuidor,
+    entrar_como,  # noqa: F811
 ):
     cliente = como(entrar_como, usuarios_de_distribuidor["Distribuidor Admin"])
     errada = operacao_criar(

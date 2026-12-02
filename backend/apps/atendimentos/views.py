@@ -69,9 +69,7 @@ class AtendimentosView(APIView):
 
         paginador = PaginacaoAtendimentos()
         pagina = paginador.paginate_queryset(consulta, request, view=self)
-        return paginador.get_paginated_response(
-            AtendimentoListaSerializer(pagina, many=True).data
-        )
+        return paginador.get_paginated_response(AtendimentoListaSerializer(pagina, many=True).data)
 
     def post(self, request):
         # Valida o corpo. Se estiver errado, o DRF responde 400 com o erro por
@@ -153,7 +151,5 @@ class CulturasView(APIView):
         # inteiro. Só as culturas em uso (o RLS libera o catálogo para todo
         # usuário ativo, mas não esconde as excluídas logicamente), em ordem de
         # nome, com o id para desempatar.
-        culturas = Cultura.objects.filter(deletado_em__isnull=True).order_by(
-            "nome", "id_cultura"
-        )
+        culturas = Cultura.objects.filter(deletado_em__isnull=True).order_by("nome", "id_cultura")
         return Response(CulturaSerializer(culturas, many=True).data)

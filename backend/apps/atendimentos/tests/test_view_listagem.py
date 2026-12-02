@@ -97,9 +97,7 @@ def abrir_dois(mundo):
 
 
 @pytest.mark.django_db
-def test_lista_os_atendimentos_do_usuario_do_mais_novo_para_o_mais_antigo(
-    mundo, entrar_como
-):
+def test_lista_os_atendimentos_do_usuario_do_mais_novo_para_o_mais_antigo(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
     antigo, novo = abrir_dois(mundo)
 

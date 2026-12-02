@@ -87,9 +87,8 @@ def test_id_repetido_levanta_erro_do_banco(mundo, entrar_como):
 
     # O atomic isola o erro num savepoint, para a transação do teste continuar
     # utilizável depois da falha.
-    with pytest.raises(IntegrityError):
-        with transaction.atomic():
-            abrir_atendimento(mundo["id_usuario_cliente"], dados)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        abrir_atendimento(mundo["id_usuario_cliente"], dados)
 
 
 @pytest.mark.django_db

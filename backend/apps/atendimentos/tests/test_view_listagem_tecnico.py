@@ -17,9 +17,7 @@ from apps.atendimentos.tests.test_view_listagem import (
 
 
 @pytest.mark.django_db
-def test_lista_traz_o_tecnico_atribuido_e_nulo_para_quem_nao_tem(
-    mundo, conexao_admin, entrar_como
-):
+def test_lista_traz_o_tecnico_atribuido_e_nulo_para_quem_nao_tem(mundo, conexao_admin, entrar_como):
     id_cliente_usuario = mundo["id_usuario_cliente"]
     entrar_como(id_cliente_usuario)
     com_tecnico = abrir_atendimento(
@@ -34,9 +32,7 @@ def test_lista_traz_o_tecnico_atribuido_e_nulo_para_quem_nao_tem(
     tecnico = criar_usuario(conexao_admin, "Netafim Usuário", "netafim")
     # Só o Netafim Admin vincula técnico.
     entrar_como(admin)
-    atualizar_atendimento(
-        com_tecnico.id_atendimento, 1, {"id_tecnico_responsavel": tecnico}
-    )
+    atualizar_atendimento(com_tecnico.id_atendimento, 1, {"id_tecnico_responsavel": tecnico})
 
     # A lista é lida por quem abriu os pedidos.
     entrar_como(id_cliente_usuario)

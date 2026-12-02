@@ -49,9 +49,7 @@ def protocolos(exportacao):
 
 
 @pytest.mark.django_db
-def test_titular_sem_atendimento_devolve_listas_vazias(
-    conexao_admin, mundo, entrar_como
-):
+def test_titular_sem_atendimento_devolve_listas_vazias(conexao_admin, mundo, entrar_como):
     titular = novo_cliente(conexao_admin, mundo)
     entrar_como(titular)
 
@@ -99,16 +97,12 @@ def test_titular_que_abriu_recebe_os_proprios_atendimentos_e_eventos(
 
 
 @pytest.mark.django_db
-def test_aceita_o_objeto_do_usuario_e_recusa_outros_tipos(
-    conexao_admin, mundo, entrar_como
-):
+def test_aceita_o_objeto_do_usuario_e_recusa_outros_tipos(conexao_admin, mundo, entrar_como):
     titular = novo_cliente(conexao_admin, mundo)
     abrir(entrar_como, mundo, titular)
 
     # Qualquer objeto com pk serve, como o request.user das views.
-    assert exportar_atendimentos(SimpleNamespace(pk=titular)) == exportar_atendimentos(
-        titular
-    )
+    assert exportar_atendimentos(SimpleNamespace(pk=titular)) == exportar_atendimentos(titular)
     for invalido in (str(titular), True, None):
         with pytest.raises(TypeError):
             exportar_atendimentos(invalido)
@@ -139,9 +133,7 @@ def test_tecnico_responsavel_recebe_o_atendimento_sem_o_que_o_cliente_digitou(
     tecnico = criar_usuario(conexao_admin, "Netafim Usuário", "netafim")
     atendimento = abrir(entrar_como, mundo, cliente)
     entrar_como(admin)
-    atualizar_atendimento(
-        atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico}
-    )
+    atualizar_atendimento(atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico})
 
     entrar_como(tecnico)
     exportacao = exportar_atendimentos(tecnico)
@@ -156,9 +148,7 @@ def test_tecnico_responsavel_recebe_o_atendimento_sem_o_que_o_cliente_digitou(
 
 
 @pytest.mark.django_db
-def test_admin_exportando_outro_usuario_recebe_so_o_do_titular(
-    conexao_admin, mundo, entrar_como
-):
+def test_admin_exportando_outro_usuario_recebe_so_o_do_titular(conexao_admin, mundo, entrar_como):
     titular = novo_cliente(conexao_admin, mundo)
     outro = novo_cliente(conexao_admin, mundo)
     admin = criar_admin_netafim(conexao_admin)
@@ -209,15 +199,9 @@ def test_ordem_por_data_de_abertura_e_protocolo(conexao_admin, mundo, entrar_com
     agora = timezone.now()
     # Abertos fora de ordem; dois com a mesma data, para o protocolo desempatar.
     tarde = abrir(entrar_como, mundo, titular, data_abertura=agora)
-    cedo = abrir(
-        entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=2)
-    )
-    empate_1 = abrir(
-        entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=1)
-    )
-    empate_2 = abrir(
-        entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=1)
-    )
+    cedo = abrir(entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=2))
+    empate_1 = abrir(entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=1))
+    empate_2 = abrir(entrar_como, mundo, titular, data_abertura=agora - timezone.timedelta(days=1))
     empates = sorted([empate_1.numero_protocolo, empate_2.numero_protocolo])
 
     primeira = exportar_atendimentos(titular)
@@ -324,17 +308,13 @@ def eventos_do_tipo(exportacao, tipo):
 
 
 @pytest.mark.django_db
-def test_admin_que_atribuiu_o_tecnico_nao_recebe_o_id_do_tecnico(
-    conexao_admin, mundo, entrar_como
-):
+def test_admin_que_atribuiu_o_tecnico_nao_recebe_o_id_do_tecnico(conexao_admin, mundo, entrar_como):
     cliente = novo_cliente(conexao_admin, mundo)
     admin = criar_admin_netafim(conexao_admin)
     tecnico = criar_usuario(conexao_admin, "Netafim Usuário", "netafim")
     atendimento = abrir(entrar_como, mundo, cliente)
     entrar_como(admin)
-    atualizar_atendimento(
-        atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico}
-    )
+    atualizar_atendimento(atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico})
 
     exportacao = exportar_atendimentos(admin)
 
@@ -360,9 +340,7 @@ def test_titular_que_se_atribuiu_ve_o_proprio_id_e_nao_o_do_tecnico_anterior(
     atendimento = abrir(entrar_como, mundo, cliente)
     entrar_como(admin)
     # Primeiro o técnico, depois o próprio admin passa a ser o responsável.
-    atualizar_atendimento(
-        atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico}
-    )
+    atualizar_atendimento(atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico})
     atualizar_atendimento(atendimento.id_atendimento, 2, {"id_tecnico_responsavel": admin})
 
     exportacao = exportar_atendimentos(admin)
@@ -384,9 +362,7 @@ def test_tecnico_retirado_mantem_o_marcador_e_mascara_o_id_anterior(
     tecnico = criar_usuario(conexao_admin, "Netafim Usuário", "netafim")
     atendimento = abrir(entrar_como, mundo, cliente)
     entrar_como(admin)
-    atualizar_atendimento(
-        atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico}
-    )
+    atualizar_atendimento(atendimento.id_atendimento, 1, {"id_tecnico_responsavel": tecnico})
     atualizar_atendimento(atendimento.id_atendimento, 2, {"id_tecnico_responsavel": None})
 
     exportacao = exportar_atendimentos(admin)
@@ -398,9 +374,7 @@ def test_tecnico_retirado_mantem_o_marcador_e_mascara_o_id_anterior(
 
 
 @pytest.mark.django_db
-def test_evento_destinado_continua_com_o_id_do_distribuidor(
-    conexao_admin, mundo, entrar_como
-):
+def test_evento_destinado_continua_com_o_id_do_distribuidor(conexao_admin, mundo, entrar_como):
     cliente = novo_cliente(conexao_admin, mundo)
     admin = criar_admin_netafim(conexao_admin)
     atendimento = abrir(entrar_como, mundo, cliente)

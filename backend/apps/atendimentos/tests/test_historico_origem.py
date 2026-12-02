@@ -73,9 +73,7 @@ def test_evento_criado_da_abertura_pela_api_e_do_usuario(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
     corpo = corpo_valido(mundo)
 
-    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).post(
-        URL, corpo, format="json"
-    )
+    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).post(URL, corpo, format="json")
     assert resposta.status_code == 201
 
     with connection.cursor() as cursor:

@@ -22,17 +22,16 @@ def test_erro_real_do_banco_vira_422_regra_de_negocio(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
 
     # O gatilho do atendimento recusa qualquer status diferente de aberto na criação.
-    with pytest.raises(IntegrityError) as capturado:
-        with transaction.atomic():
-            Atendimento.objects.create(
-                id_atendimento=uuid.uuid4(),
-                origem="cliente_final",
-                motivo="pos_venda",
-                status="destinado",
-                id_solicitante=mundo["id_usuario_cliente"],
-                id_cliente=mundo["id_cliente"],
-                contato_solicitante="11999990000",
-            )
+    with pytest.raises(IntegrityError) as capturado, transaction.atomic():
+        Atendimento.objects.create(
+            id_atendimento=uuid.uuid4(),
+            origem="cliente_final",
+            motivo="pos_venda",
+            status="destinado",
+            id_solicitante=mundo["id_usuario_cliente"],
+            id_cliente=mundo["id_cliente"],
+            contato_solicitante="11999990000",
+        )
 
     resposta = tratar_excecao(capturado.value, {})
 
@@ -46,16 +45,15 @@ def test_check_de_tabela_nao_expoe_a_mensagem_do_banco(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
 
     # origem fora da lista quebra o CHECK da tabela (não é erro de gatilho).
-    with pytest.raises(IntegrityError) as capturado:
-        with transaction.atomic():
-            Atendimento.objects.create(
-                id_atendimento=uuid.uuid4(),
-                origem="invalida",
-                motivo="pos_venda",
-                id_solicitante=mundo["id_usuario_cliente"],
-                id_cliente=mundo["id_cliente"],
-                contato_solicitante="11999990000",
-            )
+    with pytest.raises(IntegrityError) as capturado, transaction.atomic():
+        Atendimento.objects.create(
+            id_atendimento=uuid.uuid4(),
+            origem="invalida",
+            motivo="pos_venda",
+            id_solicitante=mundo["id_usuario_cliente"],
+            id_cliente=mundo["id_cliente"],
+            contato_solicitante="11999990000",
+        )
 
     resposta = tratar_excecao(capturado.value, {})
 

@@ -65,8 +65,8 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     Recebe o id do usuário autenticado, que quem chama (a view) deve passar a
     partir de request.user, e os dados já validados (a validação por campo é do
     serializer). O solicitante é sempre o id recebido no argumento, mesmo que
-    os dados tragam outro. Esta função só filtra as chaves e insere. As regras de negócio (protocolo,
-    status inicial, versão, histórico) ficam no banco, e os erros dele não são
+    os dados tragam outro. Esta função só filtra as chaves e insere. As regras de negócio
+    (protocolo, status inicial, versão, histórico) ficam no banco, e os erros dele não são
     capturados aqui: o tradutor de apps/core/erros.py converte em HTTP.
 
     A chave opcional "culturas" (lista de ids) não é coluna do atendimento:
@@ -74,9 +74,7 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     """
     # Mantém só as colunas permitidas; o resto (status, numero_protocolo etc.)
     # é ignorado em silêncio.
-    campos = {
-        coluna: dados[coluna] for coluna in COLUNAS_ACEITAS_NA_ABERTURA if coluna in dados
-    }
+    campos = {coluna: dados[coluna] for coluna in COLUNAS_ACEITAS_NA_ABERTURA if coluna in dados}
     # O solicitante vem do argumento, nunca dos dados: sobrescreve qualquer valor
     # que tenha escapado do filtro.
     campos["id_solicitante"] = id_solicitante

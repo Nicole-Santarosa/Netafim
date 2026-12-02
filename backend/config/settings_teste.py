@@ -1,5 +1,6 @@
 """Configurações usadas só nos testes. Apontam para o PostgreSQL local em Docker,
 nunca para o Supabase."""
+
 import os
 
 from django.core.exceptions import ImproperlyConfigured
@@ -18,9 +19,9 @@ os.environ["DB_PASSWORD"] = os.environ.get("TESTE_DB_PASSWORD", "senha_local_tes
 from .settings import *  # noqa: E402,F401,F403
 
 # Trava de segurança: teste escreve e apaga dados, então só roda em banco local.
-if DATABASES["default"]["HOST"] not in ("127.0.0.1", "localhost"):
+if DATABASES["default"]["HOST"] not in ("127.0.0.1", "localhost"):  # noqa: F405
     raise ImproperlyConfigured(
         "Os testes só podem rodar em um banco local (127.0.0.1 ou localhost), "
-        f"mas o host configurado é {DATABASES['default']['HOST']!r}. "
+        f"mas o host configurado é {DATABASES['default']['HOST']!r}. "  # noqa: F405
         "Confira as variáveis TESTE_DB_* ."
     )

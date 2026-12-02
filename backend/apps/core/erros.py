@@ -53,7 +53,11 @@ def _traduzir(causa):
 
     # Classe 22 do PostgreSQL: valor com formato ou tamanho inválido.
     if sqlstate.startswith("22"):
-        return status.HTTP_400_BAD_REQUEST, "valor_invalido", "Um dos valores informados é inválido."
+        return (
+            status.HTTP_400_BAD_REQUEST,
+            "valor_invalido",
+            "Um dos valores informados é inválido.",
+        )
 
     return None
 

@@ -91,9 +91,7 @@ def entrar_como():
 
     def entrar(id_usuario):
         with connection.cursor() as cursor:
-            cursor.execute(
-                "select set_config('app.current_user_id', %s, true)", [str(id_usuario)]
-            )
+            cursor.execute("select set_config('app.current_user_id', %s, true)", [str(id_usuario)])
 
     return entrar
 

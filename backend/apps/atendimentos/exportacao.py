@@ -121,9 +121,9 @@ def exportar_atendimentos(usuario):
     # Eventos do histórico em que o titular foi o responsável. O protocolo vem
     # numa subconsulta, na mesma ida ao banco, para cada evento dizer de qual
     # atendimento é sem precisar de uma consulta por evento.
-    protocolo = Atendimento.objects.filter(
-        id_atendimento=OuterRef("id_atendimento")
-    ).values("numero_protocolo")[:1]
+    protocolo = Atendimento.objects.filter(id_atendimento=OuterRef("id_atendimento")).values(
+        "numero_protocolo"
+    )[:1]
     eventos = (
         HistoricoAtendimento.objects.filter(id_usuario_responsavel=id_usuario)
         .annotate(numero_protocolo=Subquery(protocolo))

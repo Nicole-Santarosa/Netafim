@@ -1,10 +1,10 @@
 from django.db import models
 from django.db.models.functions import Now
 
-
 # Listas de valores permitidos. São iguais aos CHECKs da tabela atendimento
 # em infra/db/01_schema.sql. O banco é quem barra um valor fora da lista; elas
 # existem aqui para o resto do código não repetir texto solto.
+
 
 class Origem(models.TextChoices):
     NETAFIM = "netafim"
@@ -91,9 +91,7 @@ class Atendimento(models.Model):
     # valor é o default, e a abertura pela API não aceita essa coluna.
     origem = models.CharField(max_length=20, choices=Origem.choices)
     motivo = models.CharField(max_length=30, choices=Motivo.choices)
-    status = models.CharField(
-        max_length=25, choices=Status.choices, db_default=Status.ABERTO
-    )
+    status = models.CharField(max_length=25, choices=Status.choices, db_default=Status.ABERTO)
     prioridade = models.CharField(
         max_length=10, choices=Prioridade.choices, db_default=Prioridade.MEDIA
     )
@@ -107,17 +105,13 @@ class Atendimento(models.Model):
     nome_produtor = models.CharField(max_length=150, null=True, blank=True)
     nome_fazenda_informado = models.CharField(max_length=150, null=True, blank=True)
     cidade = models.CharField(max_length=100, null=True, blank=True)
-    area_setor = models.CharField(
-        max_length=20, choices=AreaSetor.choices, null=True, blank=True
-    )
+    area_setor = models.CharField(max_length=20, choices=AreaSetor.choices, null=True, blank=True)
     contato_solicitante = models.CharField(max_length=20)
 
     # Destinação e responsável. Não nascem no pedido: só o Netafim Admin destina
     # e o técnico exige a permissão vincular_tecnico.
     id_distribuidor_origem = models.IntegerField(null=True, blank=True)
-    destinado_a = models.CharField(
-        max_length=15, choices=DestinadoA.choices, null=True, blank=True
-    )
+    destinado_a = models.CharField(max_length=15, choices=DestinadoA.choices, null=True, blank=True)
     id_distribuidor = models.IntegerField(null=True, blank=True)
     id_tecnico_responsavel = models.IntegerField(null=True, blank=True)
 
@@ -129,9 +123,7 @@ class Atendimento(models.Model):
     estado_projeto = models.CharField(
         max_length=20, choices=EstadoProjeto.choices, null=True, blank=True
     )
-    tipo_venda = models.CharField(
-        max_length=20, choices=TipoVenda.choices, null=True, blank=True
-    )
+    tipo_venda = models.CharField(max_length=20, choices=TipoVenda.choices, null=True, blank=True)
     tipo_atendimento = models.CharField(
         max_length=15, choices=TipoAtendimento.choices, null=True, blank=True
     )
@@ -179,6 +171,9 @@ class Atendimento(models.Model):
         managed = False
         db_table = "atendimento"
 
+    def __str__(self) -> str:
+        return str(self.numero_protocolo or self.id_atendimento)
+
 
 class AtendimentoProblema(models.Model):
     """Espelho da tabela atendimento_problema: a categoria (e, se houver, a
@@ -206,6 +201,9 @@ class AtendimentoProblema(models.Model):
         managed = False
         db_table = "atendimento_problema"
 
+    def __str__(self) -> str:
+        return f"{self.id_atendimento} / problema {self.id_categoria}"
+
 
 class Cultura(models.Model):
     """Espelho da tabela cultura: o catálogo de culturas (Café, Citrus...).
@@ -231,6 +229,9 @@ class Cultura(models.Model):
         managed = False
         db_table = "cultura"
 
+    def __str__(self) -> str:
+        return self.nome
+
 
 class AtendimentoCultura(models.Model):
     """Espelho da tabela atendimento_cultura: as culturas ligadas ao atendimento.
@@ -253,6 +254,9 @@ class AtendimentoCultura(models.Model):
         managed = False
         db_table = "atendimento_cultura"
 
+    def __str__(self) -> str:
+        return f"{self.id_atendimento} / cultura {self.id_cultura}"
+
 
 class AtendimentoTipoTreinamento(models.Model):
     """Espelho da tabela atendimento_tipo_treinamento: os tipos de treinamento
@@ -274,9 +278,13 @@ class AtendimentoTipoTreinamento(models.Model):
         managed = False
         db_table = "atendimento_tipo_treinamento"
 
+    def __str__(self) -> str:
+        return f"{self.id_atendimento} / treinamento {self.id_tipo_treinamento}"
+
 
 # Listas de valores permitidos do histórico, iguais aos CHECKs de
 # historico_atendimento em infra/db/01_schema.sql.
+
 
 class TipoEvento(models.TextChoices):
     CRIADO = "criado"
@@ -332,16 +340,17 @@ class HistoricoAtendimento(models.Model):
     # também são recusados pelos gatilhos de imutabilidade.
     def save(self, *args, **kwargs):
         raise RuntimeError(
-            "O histórico do atendimento é gravado só pelos gatilhos do banco, "
-            "nunca pelo Django."
+            "O histórico do atendimento é gravado só pelos gatilhos do banco, nunca pelo Django."
         )
 
     def delete(self, *args, **kwargs):
         raise RuntimeError(
-            "O histórico do atendimento é gravado só pelos gatilhos do banco, "
-            "nunca pelo Django."
+            "O histórico do atendimento é gravado só pelos gatilhos do banco, nunca pelo Django."
         )
 
     class Meta:
         managed = False
         db_table = "historico_atendimento"
+
+    def __str__(self) -> str:
+        return f"{self.id_atendimento} / evento {self.tipo_evento}"

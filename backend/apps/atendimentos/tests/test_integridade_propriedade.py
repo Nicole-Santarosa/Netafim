@@ -65,18 +65,16 @@ def test_check_propriedade_exige_cliente(mundo, conexao_admin):
     # origem netafim com area_setor preenchida e id_cliente nulo.
     id_propriedade = criar_propriedade(conexao_admin, mundo["id_cliente"])
 
-    with pytest.raises(psycopg.errors.CheckViolation) as erro:
-        # O bloco transaction() usa um savepoint, então a conexão segue
-        # utilizável depois da recusa.
-        with conexao_admin.transaction():
-            conexao_admin.execute(
-                """
-                insert into atendimento (id_atendimento, origem, motivo, area_setor,
-                                         id_solicitante, id_propriedade, contato_solicitante)
-                values (%s, 'netafim', 'duvidas', 'comercial', %s, %s, '11999990000')
-                """,
-                (uuid.uuid4(), mundo["id_usuario_cliente"], id_propriedade),
-            )
+    # O bloco transaction() usa um savepoint, então a conexão segue utilizável depois da recusa.
+    with pytest.raises(psycopg.errors.CheckViolation) as erro, conexao_admin.transaction():
+        conexao_admin.execute(
+            """
+            insert into atendimento (id_atendimento, origem, motivo, area_setor,
+                                     id_solicitante, id_propriedade, contato_solicitante)
+            values (%s, 'netafim', 'duvidas', 'comercial', %s, %s, '11999990000')
+            """,
+            (uuid.uuid4(), mundo["id_usuario_cliente"], id_propriedade),
+        )
 
     assert erro.value.diag.constraint_name == "ck_atend_propriedade_cliente"
 

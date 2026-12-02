@@ -12,15 +12,44 @@ from apps.atendimentos.tests.test_view_listagem import (
 )
 
 CAMPOS_DO_DETALHE = {
-    "id_atendimento", "numero_protocolo", "origem", "motivo", "status", "prioridade",
-    "id_solicitante", "id_cliente", "id_propriedade", "id_distribuidor_origem",
-    "nome_produtor", "nome_fazenda_informado", "cidade", "area_setor", "destinado_a",
-    "id_distribuidor", "id_tecnico_responsavel", "contato_solicitante",
-    "numero_projeto_br", "situacao_projeto", "estado_projeto", "tipo_venda",
-    "tipo_atendimento", "descricao_problema", "data_inicio_problema", "data_sugerida",
-    "necessidade", "qtd_participantes_prevista", "snapshot_cliente",
-    "snapshot_propriedade", "data_abertura", "data_conclusao", "data_encerramento",
-    "versao", "sync_seq", "data_criacao", "data_atualizacao", "culturas",
+    "id_atendimento",
+    "numero_protocolo",
+    "origem",
+    "motivo",
+    "status",
+    "prioridade",
+    "id_solicitante",
+    "id_cliente",
+    "id_propriedade",
+    "id_distribuidor_origem",
+    "nome_produtor",
+    "nome_fazenda_informado",
+    "cidade",
+    "area_setor",
+    "destinado_a",
+    "id_distribuidor",
+    "id_tecnico_responsavel",
+    "contato_solicitante",
+    "numero_projeto_br",
+    "situacao_projeto",
+    "estado_projeto",
+    "tipo_venda",
+    "tipo_atendimento",
+    "descricao_problema",
+    "data_inicio_problema",
+    "data_sugerida",
+    "necessidade",
+    "qtd_participantes_prevista",
+    "snapshot_cliente",
+    "snapshot_propriedade",
+    "data_abertura",
+    "data_conclusao",
+    "data_encerramento",
+    "versao",
+    "sync_seq",
+    "data_criacao",
+    "data_atualizacao",
+    "culturas",
 }  # mais a chave "historico", que a view acrescenta
 
 
@@ -31,13 +60,9 @@ def url(id_atendimento):
 @pytest.mark.django_db
 def test_quem_abriu_recebe_o_detalhe_com_a_linha_do_tempo(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
-    atendimento = abrir_atendimento(
-        mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"])
-    )
+    atendimento = abrir_atendimento(mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"]))
 
-    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(
-        url(atendimento.id_atendimento)
-    )
+    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(url(atendimento.id_atendimento))
 
     assert resposta.status_code == 200
     assert set(resposta.data) == CAMPOS_DO_DETALHE | {"historico"}
@@ -50,9 +75,7 @@ def test_quem_abriu_recebe_o_detalhe_com_a_linha_do_tempo(mundo, entrar_como):
 @pytest.mark.django_db
 def test_usuario_de_outra_empresa_recebe_404(mundo, conexao_admin, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
-    atendimento = abrir_atendimento(
-        mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"])
-    )
+    atendimento = abrir_atendimento(mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"]))
     outro = criar_empresa_e_usuario(conexao_admin, mundo)
 
     entrar_como(outro["id_usuario"])
@@ -108,13 +131,9 @@ def test_sem_autenticacao_nao_devolve_detalhe():
 @pytest.mark.django_db
 def test_resposta_nao_traz_deletado_em_nem_observacao(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
-    atendimento = abrir_atendimento(
-        mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"])
-    )
+    atendimento = abrir_atendimento(mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"]))
 
-    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(
-        url(atendimento.id_atendimento)
-    )
+    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(url(atendimento.id_atendimento))
 
     assert "deletado_em" not in resposta.data
     assert resposta.data["historico"]
@@ -168,13 +187,9 @@ def esperado(culturas):
 @pytest.mark.django_db
 def test_atendimento_sem_cultura_devolve_lista_vazia(mundo, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
-    atendimento = abrir_atendimento(
-        mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"])
-    )
+    atendimento = abrir_atendimento(mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"]))
 
-    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(
-        url(atendimento.id_atendimento)
-    )
+    resposta = cliente_autenticado(mundo["id_usuario_cliente"]).get(url(atendimento.id_atendimento))
 
     assert resposta.status_code == 200
     assert resposta.data["culturas"] == []
@@ -207,17 +222,19 @@ def test_culturas_de_outro_atendimento_nao_aparecem(mundo, conexao_admin, entrar
     entrar_como(outro["id_usuario"])
     cliente = cliente_autenticado(outro["id_usuario"])
 
-    assert cliente.get(url(atendimento_a)).data["culturas"] == [{"id_cultura": id_a, "nome": nome_a}]
-    assert cliente.get(url(atendimento_b)).data["culturas"] == [{"id_cultura": id_b, "nome": nome_b}]
+    assert cliente.get(url(atendimento_a)).data["culturas"] == [
+        {"id_cultura": id_a, "nome": nome_a}
+    ]
+    assert cliente.get(url(atendimento_b)).data["culturas"] == [
+        {"id_cultura": id_b, "nome": nome_b}
+    ]
 
 
 @pytest.mark.django_db
 def test_patch_tambem_devolve_as_culturas(mundo, conexao_admin, entrar_como):
     culturas = duas_culturas(conexao_admin)
     outro = criar_empresa_e_usuario(conexao_admin, mundo)
-    id_atendimento = gravar_atendimento_com_culturas(
-        conexao_admin, outro, [i for i, _ in culturas]
-    )
+    id_atendimento = gravar_atendimento_com_culturas(conexao_admin, outro, [i for i, _ in culturas])
     # Quem altera é o Netafim Admin, que pode cancelar e enxerga todos.
     admin = criar_admin_netafim(conexao_admin)
 

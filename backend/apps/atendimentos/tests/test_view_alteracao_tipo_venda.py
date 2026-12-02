@@ -49,9 +49,7 @@ ALTERACOES = {
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("alteracao", list(ALTERACOES))
-def test_patch_parcial_sem_tipo_venda_e_aceito(
-    mundo, conexao_admin, entrar_como, alteracao
-):
+def test_patch_parcial_sem_tipo_venda_e_aceito(mundo, conexao_admin, entrar_como, alteracao):
     atendimento = abrir_com_tipo_de_venda(mundo, entrar_como)
     admin = criar_admin_netafim(conexao_admin)
     tecnico = criar_usuario(conexao_admin, "Netafim Usuário", "netafim")

@@ -10,7 +10,6 @@ from apps.atendimentos.tests.test_view_listagem import (
     dados_pedido,
 )
 
-
 DOMINIO_DE_TESTE = "netafim-teste.exemplo"
 
 
@@ -42,8 +41,13 @@ def criar_usuario(conexao_admin, nome_perfil, tipo_organizacao, id_cliente=None)
               from perfil p where p.nome_perfil = %s
             returning id_usuario
             """,
-            (f"{nome_perfil} {sufixo}", f"u-{sufixo}@{DOMINIO_DE_TESTE}", tipo_organizacao,
-             id_cliente, nome_perfil),
+            (
+                f"{nome_perfil} {sufixo}",
+                f"u-{sufixo}@{DOMINIO_DE_TESTE}",
+                tipo_organizacao,
+                id_cliente,
+                nome_perfil,
+            ),
         )
         id_usuario = cur.fetchone()[0]
     conexao_admin.commit()
@@ -58,9 +62,7 @@ def criar_admin_netafim(conexao_admin):
 
 def abrir_pedido_do_cliente(mundo):
     """Abre um atendimento no nome do usuário cliente do mundo."""
-    return abrir_atendimento(
-        mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"])
-    )
+    return abrir_atendimento(mundo["id_usuario_cliente"], dados_pedido(mundo["id_cliente"]))
 
 
 @pytest.mark.django_db
@@ -144,9 +146,7 @@ def test_cliente_tentando_destinar_recebe_422_do_gatilho(mundo, entrar_como):
 
 
 @pytest.mark.django_db
-def test_atendimento_inexistente_e_de_outra_empresa_devolvem_404(
-    mundo, conexao_admin, entrar_como
-):
+def test_atendimento_inexistente_e_de_outra_empresa_devolvem_404(mundo, conexao_admin, entrar_como):
     entrar_como(mundo["id_usuario_cliente"])
     atendimento = abrir_pedido_do_cliente(mundo)
     outro = criar_empresa_e_usuario(conexao_admin, mundo)
@@ -213,9 +213,7 @@ def test_cliente_admin_da_mesma_empresa_nao_altera_pedido_de_outro_usuario(
     atendimento = abrir_pedido_do_cliente(mundo)
     # Cliente Admin da mesma empresa: enxerga o atendimento (vê toda a empresa),
     # mas o RLS de UPDATE só deixa alterar o que ele mesmo abriu.
-    cliente_admin = criar_usuario(
-        conexao_admin, "Cliente Admin", "cliente", mundo["id_cliente"]
-    )
+    cliente_admin = criar_usuario(conexao_admin, "Cliente Admin", "cliente", mundo["id_cliente"])
 
     entrar_como(cliente_admin)
     resposta = cliente_autenticado(cliente_admin).patch(

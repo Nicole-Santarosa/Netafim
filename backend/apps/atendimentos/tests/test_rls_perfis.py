@@ -22,7 +22,9 @@ from apps.atendimentos.tests.test_view_alteracao import DOMINIO_DE_TESTE
 #   um que enxergam; cliente (Admin ou Usuário) só altera os que ele abriu.
 
 
-def criar_usuario_do_perfil(conexao_admin, nome_perfil, tipo, id_distribuidor=None, id_cliente=None):
+def criar_usuario_do_perfil(
+    conexao_admin, nome_perfil, tipo, id_distribuidor=None, id_cliente=None
+):
     """Cria, pela conexão de administrador e com commit, um usuário ativo do
     perfil dado. A organização segue o CHECK ck_usuario_organizacao: netafim sem
     nenhuma, distribuidor com id_distribuidor, cliente com id_cliente.
@@ -56,8 +58,14 @@ def criar_usuario_do_perfil(conexao_admin, nome_perfil, tipo, id_distribuidor=No
               from perfil p where p.nome_perfil = %s
             returning id_usuario
             """,
-            (f"{nome_perfil} {sufixo}", f"rls-{sufixo}@{dominio}", tipo,
-             id_distribuidor, id_cliente, nome_perfil),
+            (
+                f"{nome_perfil} {sufixo}",
+                f"rls-{sufixo}@{dominio}",
+                tipo,
+                id_distribuidor,
+                id_cliente,
+                nome_perfil,
+            ),
         )
         id_usuario = cur.fetchone()[0]
     conexao_admin.commit()
@@ -78,6 +86,7 @@ def elenco(conexao_admin):
     no banco, e se fossem do cliente do mundo apareceriam nas listagens dos
     outros testes, que esperam encontrar só o que eles mesmos abriram.
     """
+
     def criar_organizacao(numero):
         sufixo = uuid.uuid4().hex[:8]
         with conexao_admin.cursor() as cur:
@@ -100,35 +109,62 @@ def elenco(conexao_admin):
     u = {
         "netafim_admin": criar_usuario_do_perfil(conexao_admin, "Netafim Admin", "netafim"),
         "netafim_usuario": criar_usuario_do_perfil(conexao_admin, "Netafim Usuário", "netafim"),
-        "dist_admin": criar_usuario_do_perfil(conexao_admin, "Distribuidor Admin", "distribuidor", id_distribuidor=d1),
-        "dist_usuario": criar_usuario_do_perfil(conexao_admin, "Distribuidor Usuário", "distribuidor", id_distribuidor=d1),
-        "cliente_admin": criar_usuario_do_perfil(conexao_admin, "Cliente Admin", "cliente", id_cliente=c1),
-        "cliente_usuario": criar_usuario_do_perfil(conexao_admin, "Cliente Usuário", "cliente", id_cliente=c1),
-        "dist_admin_2": criar_usuario_do_perfil(conexao_admin, "Distribuidor Admin", "distribuidor", id_distribuidor=d2),
-        "cliente_usuario_2": criar_usuario_do_perfil(conexao_admin, "Cliente Usuário", "cliente", id_cliente=c2),
+        "dist_admin": criar_usuario_do_perfil(
+            conexao_admin, "Distribuidor Admin", "distribuidor", id_distribuidor=d1
+        ),
+        "dist_usuario": criar_usuario_do_perfil(
+            conexao_admin, "Distribuidor Usuário", "distribuidor", id_distribuidor=d1
+        ),
+        "cliente_admin": criar_usuario_do_perfil(
+            conexao_admin, "Cliente Admin", "cliente", id_cliente=c1
+        ),
+        "cliente_usuario": criar_usuario_do_perfil(
+            conexao_admin, "Cliente Usuário", "cliente", id_cliente=c1
+        ),
+        "dist_admin_2": criar_usuario_do_perfil(
+            conexao_admin, "Distribuidor Admin", "distribuidor", id_distribuidor=d2
+        ),
+        "cliente_usuario_2": criar_usuario_do_perfil(
+            conexao_admin, "Cliente Usuário", "cliente", id_cliente=c2
+        ),
     }
 
     # Cada atendimento: quem abriu e o que o torna visível para os outros.
     # origem "netafim" exige area_setor; "cliente_final" exige id_cliente.
     modelos = {
-        "do_cliente_usuario": dict(solicitante="cliente_usuario", origem="cliente_final", id_cliente=c1),
-        "do_cliente_admin": dict(solicitante="cliente_admin", origem="cliente_final", id_cliente=c1),
-        "do_netafim_usuario": dict(solicitante="netafim_usuario", origem="netafim", area_setor="comercial"),
+        "do_cliente_usuario": dict(
+            solicitante="cliente_usuario", origem="cliente_final", id_cliente=c1
+        ),
+        "do_cliente_admin": dict(
+            solicitante="cliente_admin", origem="cliente_final", id_cliente=c1
+        ),
+        "do_netafim_usuario": dict(
+            solicitante="netafim_usuario", origem="netafim", area_setor="comercial"
+        ),
         "do_dist_usuario": dict(solicitante="dist_usuario", origem="distribuidor"),
-        "do_outro_cliente": dict(solicitante="cliente_usuario_2", origem="cliente_final", id_cliente=c2),
+        "do_outro_cliente": dict(
+            solicitante="cliente_usuario_2", origem="cliente_final", id_cliente=c2
+        ),
         # Abertos pelo Netafim Admin e atribuídos como técnico a outra pessoa.
         "tecnico_netafim_usuario": dict(
-            solicitante="netafim_admin", origem="netafim", area_setor="comercial",
+            solicitante="netafim_admin",
+            origem="netafim",
+            area_setor="comercial",
             id_tecnico_responsavel=u["netafim_usuario"],
         ),
         # Também destinado ao distribuidor 1, o que o torna visível ao Admin dele.
         "tecnico_dist_usuario": dict(
-            solicitante="netafim_admin", origem="netafim", area_setor="comercial",
-            destinado_a="distribuidor", id_distribuidor=d1,
+            solicitante="netafim_admin",
+            origem="netafim",
+            area_setor="comercial",
+            destinado_a="distribuidor",
+            id_distribuidor=d1,
             id_tecnico_responsavel=u["dist_usuario"],
         ),
         # Origem no distribuidor 1, sem cliente nem técnico.
-        "origem_distribuidor_1": dict(solicitante="netafim_admin", origem="distribuidor", id_distribuidor_origem=d1),
+        "origem_distribuidor_1": dict(
+            solicitante="netafim_admin", origem="distribuidor", id_distribuidor_origem=d1
+        ),
     }
 
     ids = {}
@@ -146,9 +182,17 @@ def elenco(conexao_admin):
                        destinado_a, id_tecnico_responsavel, contato_solicitante)
                 values (%s, %s, 'duvidas', %s, %s, %s, %s, %s, %s, %s, '11999990000')
                 """,
-                (id_atendimento, m["origem"], m.get("area_setor"), u[m["solicitante"]],
-                 m.get("id_cliente"), m.get("id_distribuidor"), m.get("id_distribuidor_origem"),
-                 m.get("destinado_a"), m.get("id_tecnico_responsavel")),
+                (
+                    id_atendimento,
+                    m["origem"],
+                    m.get("area_setor"),
+                    u[m["solicitante"]],
+                    m.get("id_cliente"),
+                    m.get("id_distribuidor"),
+                    m.get("id_distribuidor_origem"),
+                    m.get("destinado_a"),
+                    m.get("id_tecnico_responsavel"),
+                ),
             )
             ids[nome] = id_atendimento
     conexao_admin.commit()
@@ -156,8 +200,13 @@ def elenco(conexao_admin):
 
 
 TODOS = [
-    "do_cliente_usuario", "do_cliente_admin", "do_netafim_usuario", "do_dist_usuario",
-    "do_outro_cliente", "tecnico_netafim_usuario", "tecnico_dist_usuario",
+    "do_cliente_usuario",
+    "do_cliente_admin",
+    "do_netafim_usuario",
+    "do_dist_usuario",
+    "do_outro_cliente",
+    "tecnico_netafim_usuario",
+    "tecnico_dist_usuario",
     "origem_distribuidor_1",
 ]
 
@@ -167,7 +216,12 @@ VISIVEIS = {
     "netafim_usuario": {"do_netafim_usuario", "tecnico_netafim_usuario"},
     "dist_usuario": {"do_dist_usuario", "tecnico_dist_usuario"},
     # Carteira do distribuidor 1 (cliente 1), destino no distribuidor 1 e origem nele.
-    "dist_admin": {"do_cliente_usuario", "do_cliente_admin", "tecnico_dist_usuario", "origem_distribuidor_1"},
+    "dist_admin": {
+        "do_cliente_usuario",
+        "do_cliente_admin",
+        "tecnico_dist_usuario",
+        "origem_distribuidor_1",
+    },
     "cliente_admin": {"do_cliente_usuario", "do_cliente_admin"},
     "cliente_usuario": {"do_cliente_usuario"},
     # Organização 2: só o que é dela.
