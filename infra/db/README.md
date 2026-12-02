@@ -111,8 +111,8 @@ ficam no #62, à espera da validação do Rafael.
 | `017_notificacao_cadastro_aprovado.sql` | o gatilho de aprovação de cadastro cria a notificação | 015 | `backend/db/testes/testar_migrations_017_018.sql` |
 | `018_revoga_insert_notificacao.sql` | tira o `INSERT` do `app_django` em `notificacao` | 015 e 017 | o mesmo da 017 |
 
-Ordem: 015, 017, 018; para desfazer: 018, 017, 015. A 014 e a 015 são do Douglas e estão no #65. Nenhuma das quatro está aplicada no Supabase. **Não mesclar antes do #65 estar na
-`main`**: o `conftest` monta o banco de teste com todas as migrações desta pasta, e a 017 exige a 015. A 021
+Ordem: 015, 017, 018; para desfazer: 018, 017, 015. A 014 e a 015 são do Douglas e entram pelo #65. Nenhuma das quatro está aplicada no Supabase. **Este PR entra
+depois do #65**: o `conftest` monta o banco de teste com todas as migrações desta pasta, e a 017 exige a 015. A 021
 saiu deste PR e está no #60. Os testes terminam em `rollback`, mas avançam
 sequências: rode só em ambiente isolado.
 
