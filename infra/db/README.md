@@ -93,6 +93,18 @@ só abre atendimento com `id_distribuidor_origem` igual ao próprio distribuidor
 `backend/db/testes/testar_migration_021.sql` (7 testes, termina em `rollback`, mas avança sequências: rode só em
 ambiente isolado). Não está aplicada no Supabase.
 
+## 014, 015, 019 e 020 (Pessoa 5, pendentes de aplicação)
+
+| Script | O que faz | Teste | Desfazer |
+|---|---|---|---|
+| `014_criar_pesquisa_ao_resolver_atendimento.sql` | cria a pesquisa de satisfação quando o atendimento passa a resolvido, em função `SECURITY DEFINER` (funciona com a 022, que tira o `INSERT` do `app_django`) | `backend/db/testes/testar_migration_014_pesquisa_satisfacao.sql` e `testar_022_com_014.sql` | comentário no próprio arquivo |
+| `015_funcoes_notificacoes.sql` | funções `app_admins_netafim_ativos` e `app_criar_notificacao` (seção 44 da documentação) | `backend/db/testes/testar_migration_015_notificacoes.sql` (exige a 017 aplicada antes) | `backend/db/testes/rollback_015_funcoes_notificacoes.sql` (ordem 018, 017, 015) |
+| `019_historico_sync_seq.sql` | `sync_seq` em `historico_atendimento` | `backend/db/testes/testar_migration_019_historico_sync_seq.sql` (exige um atendimento no banco) | `backend/db/testes/rollback_019_historico_sync_seq.sql` |
+| `020_sync_operacao.sql` | tabela `sync_operacao` (só estrutura, seção 9.7) | `backend/db/testes/testar_migration_020_sync_operacao.sql` | comentário no fim do arquivo |
+
+Ordem: 014 antes da 015; a 017 e a 018 (#44) depois da 015. Os testes terminam em `rollback`, mas avançam
+sequências: rode só em ambiente isolado. Nenhuma das quatro está aplicada no Supabase.
+
 ## Registro das migrações aplicadas
 
 A migração `006_registro_de_migracoes.sql` (em PR próprio, junto das propostas 002 e 003) cria a tabela `migracao_aplicada` e a função
