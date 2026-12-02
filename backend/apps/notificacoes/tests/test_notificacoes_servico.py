@@ -1,4 +1,4 @@
-﻿from contextlib import contextmanager
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -65,9 +65,7 @@ def test_listar_notificacoes_ordena_por_data_e_id(monkeypatch):
         (TipoNotificacao.AVALIACAO_PENDENTE, uuid4()),
     ],
 )
-def test_chama_funcao_postgresql_com_parametros_compativeis(
-    dependencias_sql, tipo, id_atendimento
-):
+def test_chama_funcao_postgresql_com_parametros_compativeis(dependencias_sql, tipo, id_atendimento):
     cursor, _ = dependencias_sql
 
     resultado = notificacoes.criar_notificacao(37, tipo, id_atendimento)
@@ -138,5 +136,3 @@ def test_erro_python_inesperado_nao_e_silenciado(dependencias_sql):
             TipoNotificacao.AGENDADO,
             uuid4(),
         )
-
-

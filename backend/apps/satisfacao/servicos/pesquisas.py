@@ -40,8 +40,11 @@ def _pode_operar_atendimento(id_atendimento):
 
 def registrar_resposta(id_pesquisa, nota_geral, respostas):
     with transaction.atomic():
-        # app_django tem SELECT e INSERT na tabela, sem UPDATE; o bloqueio de
-        # concorrência é feito pela função SECURITY DEFINER do esquema.
+        # Desde a 022, app_django só lê pesquisa_satisfacao. A resposta passa por
+        # fn_registrar_resposta_pesquisa (SECURITY DEFINER), que confere no banco:
+        # usuário logado com responder_atendimento, ser o solicitante (42501, 403),
+        # atendimento resolvido, não excluído e dentro do prazo (23514, 422) e
+        # grava o respondente como app_usuario_id().
         pesquisa = PesquisaSatisfacao.objects.filter(pk=id_pesquisa).first()
         if pesquisa is None or not _pode_operar_atendimento(pesquisa.id_atendimento):
             return None
@@ -64,7 +67,9 @@ def registrar_resposta(id_pesquisa, nota_geral, respostas):
             with transaction.atomic(), connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    select fn_registrar_resposta_pesquisa(%s, %s, %s, %s::jsonb)
+                    select fn_registrar_resposta_pesquisa(
+                        %s::integer, %s::text, %s::smallint, %s::jsonb
+                    )
                     """,
                     [id_pesquisa, None, nota_geral, notas],
                 )

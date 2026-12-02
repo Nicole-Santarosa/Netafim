@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.satisfacao.models import PerguntaSatisfacao, PesquisaSatisfacao, RespostaSatisfacao
@@ -40,13 +41,13 @@ class PesquisaSatisfacaoDetalheSerializer(PesquisaSatisfacaoSerializer):
     class Meta(PesquisaSatisfacaoSerializer.Meta):
         fields = (*PesquisaSatisfacaoSerializer.Meta.fields, "perguntas", "respostas")
 
+    @extend_schema_field(PerguntaSatisfacaoSerializer(many=True))
     def get_perguntas(self, obj):
         return PerguntaSatisfacaoSerializer(pesquisas.perguntas_ativas(), many=True).data
 
+    @extend_schema_field(RespostaSatisfacaoSerializer(many=True))
     def get_respostas(self, obj):
-        return RespostaSatisfacaoSerializer(
-            pesquisas.respostas_da_pesquisa(obj.pk), many=True
-        ).data
+        return RespostaSatisfacaoSerializer(pesquisas.respostas_da_pesquisa(obj.pk), many=True).data
 
 
 class RespostaSatisfacaoItemSerializer(serializers.Serializer):

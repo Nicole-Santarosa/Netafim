@@ -192,9 +192,7 @@ def test_excecao_inesperada_na_notificacao_nao_desfaz_criacao(monkeypatch, caplo
     assert str(id_atendimento) in caplog.text
 
 
-def test_excecao_inesperada_na_notificacao_nao_desfaz_reagendamento(
-    monkeypatch, caplog
-):
+def test_excecao_inesperada_na_notificacao_nao_desfaz_reagendamento(monkeypatch, caplog):
     id_atendimento = uuid4()
     atual = SimpleNamespace(id_atendimento=id_atendimento)
     novo = SimpleNamespace(id_atendimento=id_atendimento)

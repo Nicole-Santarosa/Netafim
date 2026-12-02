@@ -12,9 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def listar(id_atendimento=None):
-    agendamentos = Agendamento.objects.filter(deletado_em__isnull=True).order_by(
-        "id_agendamento"
-    )
+    agendamentos = Agendamento.objects.filter(deletado_em__isnull=True).order_by("id_agendamento")
     if id_atendimento is not None:
         agendamentos = agendamentos.filter(id_atendimento=id_atendimento)
     return agendamentos
@@ -41,8 +39,7 @@ def _pode_operar_atendimento(id_atendimento):
     # duplicar o modelo nem as regras do módulo de atendimentos.
     with connection.cursor() as cursor:
         cursor.execute(
-            "select app_atendimento_visivel(%s) is true "
-            "and app_atendimento_operavel(%s) is true",
+            "select app_atendimento_visivel(%s) is true and app_atendimento_operavel(%s) is true",
             [id_atendimento, id_atendimento],
         )
         return cursor.fetchone()[0] is True
@@ -81,8 +78,7 @@ def _notificar_solicitante(id_usuario, id_atendimento):
         )
     except Exception:
         logger.exception(
-            "Falha ao criar notificação de agendamento "
-            "(tipo=%s, id_usuario=%s, id_atendimento=%s)",
+            "Falha ao criar notificação de agendamento (tipo=%s, id_usuario=%s, id_atendimento=%s)",
             TipoNotificacao.AGENDADO,
             id_usuario,
             id_atendimento,

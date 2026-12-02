@@ -6,9 +6,7 @@ URL_AGENDAMENTOS = "/api/v1/agendamentos"
 
 def criar_atendimento_de_teste(banco_sql, usuario):
     id_atendimento = uuid.uuid4()
-    banco_sql.executar(
-        "select set_config('app.current_user_id', %s, false)", str(usuario.pk)
-    )
+    banco_sql.executar("select set_config('app.current_user_id', %s, false)", str(usuario.pk))
     banco_sql.executar(
         """
         insert into atendimento (
@@ -34,9 +32,7 @@ def horario_teste():
     return datetime(2030, 6, 15, 13, 30, tzinfo=UTC).isoformat()
 
 
-def test_cria_e_consulta_agendamento(
-    banco_sql, como, netafim_usuario, notificacao_mock
-):
+def test_cria_e_consulta_agendamento(banco_sql, como, netafim_usuario, notificacao_mock):
     id_atendimento = criar_atendimento_de_teste(banco_sql, netafim_usuario)
 
     resposta = como(netafim_usuario).post(
@@ -48,9 +44,10 @@ def test_cria_e_consulta_agendamento(
     assert resposta.status_code == 201
     assert resposta.data["status"] == "ativo"
     assert resposta.data["id_criado_por"] == netafim_usuario.pk
-    assert banco_sql.um(
-        "select status from atendimento where id_atendimento = %s", id_atendimento
-    ) == "agendado"
+    assert (
+        banco_sql.um("select status from atendimento where id_atendimento = %s", id_atendimento)
+        == "agendado"
+    )
     notificacao_mock.assert_called_once_with(
         netafim_usuario.pk,
         "agendado",
@@ -97,9 +94,10 @@ def test_nao_cria_agendamento_em_atendimento_fora_do_escopo(
     )
 
     assert resposta.status_code == 404
-    assert banco_sql.um(
-        "select count(*) from agendamento where id_atendimento = %s", id_atendimento
-    ) == 0
+    assert (
+        banco_sql.um("select count(*) from agendamento where id_atendimento = %s", id_atendimento)
+        == 0
+    )
 
 
 def test_reagendar_cancela_anterior_e_cria_ativo_na_mesma_operacao(
@@ -127,15 +125,14 @@ def test_reagendar_cancela_anterior_e_cria_ativo_na_mesma_operacao(
         id_atendimento,
     )
     assert sorted(status for (status,) in status_agendamentos) == ["ativo", "cancelado"]
-    assert banco_sql.um(
-        "select status from atendimento where id_atendimento = %s", id_atendimento
-    ) == "agendado"
+    assert (
+        banco_sql.um("select status from atendimento where id_atendimento = %s", id_atendimento)
+        == "agendado"
+    )
     assert notificacao_mock.call_count == 2
 
 
-def test_cancelamento_marca_agendamento_ativo_como_cancelado(
-    banco_sql, como, netafim_usuario
-):
+def test_cancelamento_marca_agendamento_ativo_como_cancelado(banco_sql, como, netafim_usuario):
     id_atendimento = criar_atendimento_de_teste(banco_sql, netafim_usuario)
     criado = como(netafim_usuario).post(
         URL_AGENDAMENTOS,
@@ -148,10 +145,13 @@ def test_cancelamento_marca_agendamento_ativo_como_cancelado(
     )
 
     assert resposta.status_code == 204
-    assert banco_sql.um(
-        "select status from agendamento where id_agendamento = %s",
-        criado.data["id_agendamento"],
-    ) == "cancelado"
+    assert (
+        banco_sql.um(
+            "select status from agendamento where id_agendamento = %s",
+            criado.data["id_agendamento"],
+        )
+        == "cancelado"
+    )
 
 
 def test_usuario_nao_acessa_atendimento_fora_do_escopo(
@@ -165,8 +165,6 @@ def test_usuario_nao_acessa_atendimento_fora_do_escopo(
         format="json",
     )
 
-    resposta = como(outro_usuario).get(
-        f"{URL_AGENDAMENTOS}/{criado.data['id_agendamento']}"
-    )
+    resposta = como(outro_usuario).get(f"{URL_AGENDAMENTOS}/{criado.data['id_agendamento']}")
 
     assert resposta.status_code == 404

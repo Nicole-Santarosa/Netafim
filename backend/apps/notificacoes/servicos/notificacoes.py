@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from uuid import UUID
 
 from django.db import DatabaseError, connection, transaction
@@ -39,9 +39,7 @@ def criar_notificacao(id_usuario, tipo, id_atendimento=None) -> None:
                 [id_usuario, tipo, id_atendimento],
             )
             if cursor.fetchone() is None:
-                raise RuntimeError(
-                    "app_criar_notificacao() não retornou o identificador esperado."
-                )
+                raise RuntimeError("app_criar_notificacao() não retornou o identificador esperado.")
     except DatabaseError:
         logger.exception(
             "Falha ao criar notificação (tipo=%s, id_usuario=%s, id_atendimento=%s)",
@@ -69,7 +67,3 @@ def marcar_como_lida(id_usuario, id_notificacao):
         notificacao.lida = True
         notificacao.save(update_fields=["lida"])
     return notificacao
-
-
-
-

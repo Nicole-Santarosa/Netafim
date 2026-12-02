@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
@@ -47,10 +47,13 @@ def test_usuario_marca_a_propria_notificacao_como_lida(banco_sql, como, netafim_
 
     assert resposta.status_code == 200
     assert resposta.data["lida"] is True
-    assert banco_sql.um(
-        "select lida from notificacao where id_notificacao = %s",
-        id_notificacao,
-    ) is True
+    assert (
+        banco_sql.um(
+            "select lida from notificacao where id_notificacao = %s",
+            id_notificacao,
+        )
+        is True
+    )
 
 
 def test_usuario_nao_marca_notificacao_de_outra_pessoa(
@@ -66,10 +69,13 @@ def test_usuario_nao_marca_notificacao_de_outra_pessoa(
     )
 
     assert resposta.status_code == 404
-    assert banco_sql.um(
-        "select lida from notificacao where id_notificacao = %s",
-        id_notificacao,
-    ) is False
+    assert (
+        banco_sql.um(
+            "select lida from notificacao where id_notificacao = %s",
+            id_notificacao,
+        )
+        is False
+    )
 
 
 def test_listagem_exige_autenticacao(api):
@@ -78,9 +84,7 @@ def test_listagem_exige_autenticacao(api):
     assert resposta.status_code == 401
 
 
-def test_app_django_nao_pode_inserir_diretamente_notificacao(
-    criar_usuario, netafim_usuario
-):
+def test_app_django_nao_pode_inserir_diretamente_notificacao(criar_usuario, netafim_usuario):
     admin = criar_usuario(nivel=NivelPerfil.ADMIN)
 
     with (
@@ -97,6 +101,3 @@ def test_app_django_nao_pode_inserir_diretamente_notificacao(
         )
 
     assert erro.value.__cause__.sqlstate == "42501"
-
-
-
