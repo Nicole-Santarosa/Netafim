@@ -70,6 +70,17 @@ operações simultâneas vale em `READ COMMITTED`).
 
 O que o gatilho alcança: desativar, bloquear, excluir logicamente (`deletado_em`), trocar o perfil e `DELETE`. A anonimização (`fn_anonimizar_usuario`) também, porque marca a conta como inativa e excluída. Mas, pela 023, quem anonimiza precisa ser outro Netafim Admin ativo, então o último nunca é alcançado em sequência: o gatilho age como rede de segurança na corrida entre dois administradores que se anonimizam ao mesmo tempo (coberta por teste).
 
+## 022: quem responde a pesquisa é conferido pelo banco
+
+`022_resposta_pesquisa_validada.sql` depende da 012. `fn_registrar_resposta_pesquisa` passa a aceitar só
+usuário logado que seja o solicitante, com `responder_atendimento`, em atendimento resolvido, não excluído
+e dentro do prazo; e `app_django` deixa de escrever direto em `pesquisa_satisfacao`. A resposta por link,
+sem login, fica para uma migração própria. A 022 também protege `atendimento.data_conclusao`, de onde o
+prazo é contado: o banco grava o relógio do servidor quando o atendimento passa a resolvido (o valor
+informado é ignorado) e depois recusa qualquer mudança, para todos os papéis. Pendência: a versão final
+da 014 precisa continuar criando a pesquisa em função `SECURITY DEFINER`; o teste com ela ainda não foi
+feito. O cenário está em `backend/db/testes/testar_022_com_014.sql`: com a 014 final (de 01/12) e a 022, resolver um atendimento como `app_django` ainda cria a pesquisa.
+
 ## Ordem de 008 e 013
 
 `013_trava_situacao_projeto.sql` redefine `fn_atendimento_antes` **incluindo** o bloco da `008`. Aplique a `008` e depois a `013`, ou só a `013`; **nunca a `008` depois da `013`**, porque ela apaga a trava da situação do projeto. No Supabase as duas entraram juntas em 14/11/2026. Os arquivos são cópias exatas das propostas do Rafael (mesmo SHA-256 do que foi aplicado); não edite o texto, crie uma migração nova.
