@@ -152,16 +152,23 @@ UPDATE public.atendimento AS a
 ALTER TABLE public.atendimento ENABLE TRIGGER trg_atendimento_depois;
 ALTER TABLE public.atendimento ENABLE TRIGGER trg_atendimento_antes;
 
--- O INSERT a seguir prepara uma pesquisa preexistente com respondente preenchido.
+-- O INSERT a seguir prepara uma pesquisa preexistente já respondida, com respondente preenchido.
 -- O backfill executado depois deve preserva-la sem duplicar nem sobrescrever o respondente.
+-- Ajuste de 02/12/2026 (Rodrigo): a 022 criou o CHECK ck_pesquisa_respondente (sem data_resposta
+-- não há respondente), então a pesquisa preexistente com respondente passa a ter data_resposta (e
+-- nota_geral, pelo CHECK ck_pesquisa_resposta da base).
 
 -- Cria a fixture de pesquisa preexistente com o solicitante como respondente.
 INSERT INTO public.pesquisa_satisfacao (
   id_atendimento,
-  id_usuario_respondente
+  id_usuario_respondente,
+  nota_geral,
+  data_resposta
 )
 SELECT a.id_atendimento,
-       a.id_solicitante
+       a.id_solicitante,
+       9,
+       now()
   FROM public.atendimento AS a
   JOIN pg_temp._teste_migration_014 AS t
     ON t.id_backfill = a.id_atendimento
@@ -186,9 +193,9 @@ BEGIN
     SELECT 1
       FROM public.pesquisa_satisfacao AS p
      WHERE p.id_atendimento = v_id_atendimento
-       AND p.data_resposta IS NULL
+       AND p.data_resposta IS NOT NULL
   ) THEN
-    RAISE EXCEPTION 'A fixture preexistente deveria conter uma pesquisa pendente.';
+    RAISE EXCEPTION 'A fixture preexistente deveria conter uma pesquisa respondida.';
   END IF;
 END;
 $$;
@@ -249,7 +256,7 @@ BEGIN
       FROM public.pesquisa_satisfacao AS p
      WHERE p.id_atendimento = v_id_preexistente
        AND p.id_usuario_respondente = v_id_usuario
-       AND p.data_resposta IS NULL
+       AND p.data_resposta IS NOT NULL
   ) THEN
     RAISE EXCEPTION 'O backfill duplicou ou sobrescreveu a pesquisa preexistente.';
   END IF;
