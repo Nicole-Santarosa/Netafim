@@ -58,7 +58,17 @@ usuário identificado, com `rollback`, foi recusada com `42501`. A anonimizaçã
 não foi executada no banco real (alteraria uma conta); está coberta pelos testes no banco local. O
 cabeçalho do arquivo continua "Aplicado em: pendente", porque migração aplicada não se edita (regra 3). O bloco "como desfazer" foi testado em banco local em 30/11/2026: a função volta ao corpo da 011 e a reaplicação restaura a 023, sem mudar permissões.
 
-A proteção do último Netafim Admin ativo continua só na API (pendência).
+A proteção do último Netafim Admin ativo está na `024`, abaixo.
+
+## 024: o banco protege o último Netafim Admin ativo (não aplicada)
+
+`024_protege_ultimo_netafim_admin.sql` cria um gatilho em `usuario` que recusa (`23514`) tirar do último
+Netafim Admin ativo a situação, o perfil ou a organização, ou excluí-lo. Vale para todas as sessões,
+inclusive o SQL Editor. **Ainda não foi aplicada no banco compartilhado**: até lá a regra vale só na API.
+Limites no cabeçalho do arquivo (não cobre edição de `perfil` nem `TRUNCATE`; a garantia contra duas
+operações simultâneas vale em `READ COMMITTED`).
+
+O que o gatilho alcança: desativar, bloquear, excluir logicamente (`deletado_em`), trocar o perfil e `DELETE`. A anonimização (`fn_anonimizar_usuario`) também, porque marca a conta como inativa e excluída. Mas, pela 023, quem anonimiza precisa ser outro Netafim Admin ativo, então o último nunca é alcançado em sequência: o gatilho age como rede de segurança na corrida entre dois administradores que se anonimizam ao mesmo tempo (coberta por teste).
 
 ## Ordem de 008 e 013
 
