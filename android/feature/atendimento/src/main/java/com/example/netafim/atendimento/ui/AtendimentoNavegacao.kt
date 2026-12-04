@@ -1,0 +1,357 @@
+package com.example.netafim.atendimento.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.ui.abrir.AbrirAtendimentoTela
+import com.example.netafim.atendimento.ui.abrir.AbrirAtendimentoViewModel
+import com.example.netafim.atendimento.ui.admin.ListaDoAdminTela
+import com.example.netafim.atendimento.ui.comum.IndicadorDeCarregando
+import com.example.netafim.atendimento.ui.comum.MensagemDeContaSemEmpresa
+import com.example.netafim.atendimento.ui.comum.MensagemDeEstadoVazio
+import com.example.netafim.atendimento.ui.detalhe.DetalheAtendimentoTela
+import com.example.netafim.atendimento.ui.detalhe.DetalheAtendimentoViewModel
+import com.example.netafim.atendimento.ui.detalhe.EstadoDoDetalhe
+import com.example.netafim.atendimento.ui.distribuidor.DetalheDoDistribuidorTela
+import com.example.netafim.atendimento.ui.edicao.EdicaoDoAtendimentoTela
+import com.example.netafim.atendimento.ui.edicao.EdicaoDoAtendimentoViewModel
+import com.example.netafim.atendimento.ui.fila.FilaDoTecnicoTela
+import com.example.netafim.atendimento.ui.lista.AtendimentosDaRegiaoViewModel
+import com.example.netafim.atendimento.ui.lista.FilaDoTecnicoViewModel
+import com.example.netafim.atendimento.ui.lista.ListaDoAdminViewModel
+import com.example.netafim.atendimento.ui.lista.MeusAtendimentosViewModel
+import com.example.netafim.atendimento.ui.meus.MeusAtendimentosTela
+import com.example.netafim.atendimento.ui.regiao.AtendimentosDaRegiaoTela
+import com.example.netafim.atendimento.ui.tecnico.DetalheDoTecnicoTela
+import com.example.netafim.core.modelo.AtendimentoRepository
+import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
+import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
+import com.example.netafim.core.modelo.sessao.UsuarioDaSessao
+import java.time.Instant
+import java.time.ZoneId
+
+// Rotas do módulo de atendimento. O app raiz só precisa conhecer as cinco telas de entrada (as listas e a
+// abertura) e, para saber onde começar, a função rotaInicialDoAtendimento. Detalhe e edição são rotas internas,
+// alcançadas a partir das listas com o id do atendimento.
+// Todas começam com "atendimento/", o mesmo costume do módulo de acesso. Detalhe e edição ganharam um segmento
+// próprio ("detalhe/" e "edicao/") para que um id nunca seja confundido com uma rota fixa como "atendimento/abrir".
+object RotasAtendimento {
+    const val FILA_DO_TECNICO = "atendimento/fila"
+    const val MEUS_ATENDIMENTOS = "atendimento/meus"
+    const val REGIAO = "atendimento/regiao"
+    const val LISTA_DO_ADMIN = "atendimento/admin"
+    const val ABRIR = "atendimento/abrir"
+    const val DETALHE = "atendimento/detalhe/{id}"
+    const val EDICAO = "atendimento/edicao/{id}"
+
+    // Nome do argumento das rotas com id. O id é o UUID do atendimento, que é texto.
+    internal const val ARGUMENTO_ID = "id"
+
+    // Monta a rota concreta do detalhe de um atendimento, para usar no navigate.
+    fun detalhe(id: String) = "atendimento/detalhe/$id"
+
+    // Monta a rota concreta da edição de um atendimento (só o Netafim Admin chega a ela).
+    fun edicao(id: String) = "atendimento/edicao/$id"
+}
+
+// Primeira tela de atendimento de quem está logado. A regra é provisória e fica isolada aqui de propósito, para
+// mudar num lugar só quando o grupo fechar a definição:
+// - Netafim Admin vê a lista geral, com filtro por origem;
+// - técnico (ver ehTecnico, hoje todo Netafim sem admin) vai para a fila do técnico;
+// - distribuidor (admin ou não) acompanha os atendimentos da região;
+// - cliente (admin ou não) vê os atendimentos que abriu.
+fun rotaInicialDoAtendimento(usuario: UsuarioDaSessao): String = when (usuario.tipoDeOrganizacao) {
+    // Dentro da Netafim só há duas saídas: quem é técnico vai para a fila, e quem não é só pode ser o admin.
+    TipoDeOrganizacao.NETAFIM ->
+        if (usuario.ehTecnico()) RotasAtendimento.FILA_DO_TECNICO else RotasAtendimento.LISTA_DO_ADMIN
+    TipoDeOrganizacao.DISTRIBUIDOR -> RotasAtendimento.REGIAO
+    TipoDeOrganizacao.CLIENTE -> RotasAtendimento.MEUS_ATENDIMENTOS
+}
+
+// Netafim Admin: o único perfil que edita um atendimento. Usado pela rota de edição.
+private fun UsuarioDaSessao.ehNetafimAdmin(): Boolean =
+    tipoDeOrganizacao == TipoDeOrganizacao.NETAFIM && ehAdmin
+
+// Técnico: hoje é todo usuário Netafim que não é admin. A regra é provisória e inferida, porque a sessão não traz
+// um campo próprio que diga "este usuário é técnico". Fica num lugar só para que a tela inicial e o detalhe
+// mudem juntos quando o grupo definir como o técnico é identificado.
+private fun UsuarioDaSessao.ehTecnico(): Boolean =
+    tipoDeOrganizacao == TipoDeOrganizacao.NETAFIM && !ehAdmin
+
+// Registra todas as telas de atendimento no NavHost do app. O app entrega o navController e as duas
+// dependências que as telas precisam: o repositório de atendimentos e a sessão de quem está logado. As duas
+// são as interfaces do :core:modelo, então este módulo não sabe nada de Room, de rede nem do módulo de acesso.
+fun NavGraphBuilder.telasAtendimento(
+    navController: NavController,
+    repositorio: AtendimentoRepository,
+    sessao: SessaoDoUsuario,
+) {
+    // Fábrica dos ViewModels que não dependem de id. Segue o molde do módulo de acesso: um viewModelFactory
+    // com um initializer por classe, e o viewModel() de cada tela escolhe o seu pelo tipo. Ela é montada aqui
+    // dentro para fechar sobre o repositório e a sessão que o app passou, sem precisar de um objeto global.
+    val fabrica = viewModelFactory {
+        initializer { FilaDoTecnicoViewModel(repositorio, sessao) }
+        initializer { MeusAtendimentosViewModel(repositorio, sessao) }
+        initializer { AtendimentosDaRegiaoViewModel(repositorio, sessao) }
+        initializer { ListaDoAdminViewModel(repositorio, sessao) }
+        initializer { AbrirAtendimentoViewModel(repositorio, sessao) }
+    }
+
+    // Detalhe e edição precisam do id do atendimento no construtor, então a fábrica deles é montada na hora,
+    // já com o id que veio na rota.
+    fun fabricaDoDetalhe(id: String) = viewModelFactory {
+        initializer { DetalheAtendimentoViewModel(id, repositorio, sessao) }
+    }
+    fun fabricaDaEdicao(id: String) = viewModelFactory {
+        initializer { EdicaoDoAtendimentoViewModel(id, repositorio, sessao) }
+    }
+
+    // Abrir um atendimento a partir de qualquer lista leva ao detalhe dele.
+    val abrirDetalhe: (String) -> Unit = { id -> navController.navigate(RotasAtendimento.detalhe(id)) }
+    // Voltar é sempre tirar a tela atual da pilha.
+    val voltar: () -> Unit = { navController.popBackStack() }
+
+    // Fila do técnico: filtro e busca vivem no ViewModel, a tela só desenha e devolve os toques.
+    composable(RotasAtendimento.FILA_DO_TECNICO) {
+        val viewModel: FilaDoTecnicoViewModel = viewModel(factory = fabrica)
+        val estado by viewModel.estado.collectAsStateWithLifecycle()
+        val filtro by viewModel.filtro.collectAsStateWithLifecycle()
+        val busca by viewModel.busca.collectAsStateWithLifecycle()
+        FilaDoTecnicoTela(
+            estado = estado,
+            filtro = filtro,
+            busca = busca,
+            aoMudarFiltro = viewModel::trocarFiltro,
+            aoMudarBusca = viewModel::buscar,
+            aoAbrir = abrirDetalhe,
+        )
+    }
+
+    // Meus atendimentos do cliente. A tela pede o instante atual e o fuso para escrever "há N dias"; o instante
+    // é lembrado para não mudar a cada recomposição (a conta de dias só precisa ser refeita quando a tela volta).
+    composable(RotasAtendimento.MEUS_ATENDIMENTOS) {
+        val viewModel: MeusAtendimentosViewModel = viewModel(factory = fabrica)
+        val estado by viewModel.estado.collectAsStateWithLifecycle()
+        val agora = remember { Instant.now() }
+        MeusAtendimentosTela(
+            estado = estado,
+            agora = agora,
+            zona = ZoneId.systemDefault(),
+            aoAbrirNovo = { navController.navigate(RotasAtendimento.ABRIR) },
+            aoAbrirDetalhe = abrirDetalhe,
+        )
+    }
+
+    // Atendimentos da região do distribuidor: mesmo arranjo da fila, com os filtros próprios da região.
+    composable(RotasAtendimento.REGIAO) {
+        val viewModel: AtendimentosDaRegiaoViewModel = viewModel(factory = fabrica)
+        val estado by viewModel.estado.collectAsStateWithLifecycle()
+        val filtro by viewModel.filtro.collectAsStateWithLifecycle()
+        val busca by viewModel.busca.collectAsStateWithLifecycle()
+        AtendimentosDaRegiaoTela(
+            estado = estado,
+            filtro = filtro,
+            busca = busca,
+            aoMudarFiltro = viewModel::trocarFiltro,
+            aoMudarBusca = viewModel::buscar,
+            aoAbrir = abrirDetalhe,
+        )
+    }
+
+    // Lista do Netafim Admin. Diferente das outras listas, tocar num atendimento leva direto à edição, que é a
+    // tela de trabalho do admin.
+    composable(RotasAtendimento.LISTA_DO_ADMIN) {
+        val viewModel: ListaDoAdminViewModel = viewModel(factory = fabrica)
+        val estado by viewModel.estado.collectAsStateWithLifecycle()
+        val filtro by viewModel.filtro.collectAsStateWithLifecycle()
+        ListaDoAdminTela(
+            estado = estado,
+            filtro = filtro,
+            aoMudarFiltro = viewModel::trocarFiltro,
+            aoAbrir = { id -> navController.navigate(RotasAtendimento.edicao(id)) },
+            aoVoltar = voltar,
+        )
+    }
+
+    composable(RotasAtendimento.ABRIR) {
+        RotaDeAbrir(viewModel = viewModel(factory = fabrica), sessao = sessao, aoVoltar = voltar)
+    }
+
+    composable(
+        route = RotasAtendimento.DETALHE,
+        arguments = listOf(navArgument(RotasAtendimento.ARGUMENTO_ID) { type = NavType.StringType }),
+    ) { entrada ->
+        // Sem id não há o que mostrar; a rota nunca é montada assim pelo próprio módulo.
+        val id = entrada.arguments?.getString(RotasAtendimento.ARGUMENTO_ID) ?: return@composable
+        // A chave é o id: se a pilha tiver dois detalhes de atendimentos diferentes, cada um tem o seu ViewModel.
+        val viewModel: DetalheAtendimentoViewModel = viewModel(key = id, factory = fabricaDoDetalhe(id))
+        RotaDoDetalhe(viewModel = viewModel, sessao = sessao, aoVoltar = voltar)
+    }
+
+    composable(
+        route = RotasAtendimento.EDICAO,
+        arguments = listOf(navArgument(RotasAtendimento.ARGUMENTO_ID) { type = NavType.StringType }),
+    ) { entrada ->
+        val id = entrada.arguments?.getString(RotasAtendimento.ARGUMENTO_ID) ?: return@composable
+        RotaDaEdicao(id = id, fabrica = { fabricaDaEdicao(id) }, sessao = sessao, aoVoltar = voltar)
+    }
+}
+
+// Abertura de atendimento. O formulário depende da origem de quem está logado, que o ViewModel tira da sessão.
+@Composable
+private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUsuario, aoVoltar: () -> Unit) {
+    val usuario by sessao.usuario.collectAsStateWithLifecycle()
+    val origem by viewModel.origem.collectAsStateWithLifecycle()
+    val formulario by viewModel.formulario.collectAsStateWithLifecycle()
+    val erros by viewModel.erros.collectAsStateWithLifecycle()
+    val culturas by viewModel.culturas.collectAsStateWithLifecycle()
+    val distribuidores by viewModel.distribuidores.collectAsStateWithLifecycle()
+    val enviando by viewModel.enviando.collectAsStateWithLifecycle()
+    val erro by viewModel.erro.collectAsStateWithLifecycle()
+    val aberto by viewModel.aberto.collectAsStateWithLifecycle()
+
+    // Quando o envio dá certo o ViewModel guarda o id do atendimento criado, e a tela volta para a lista uma vez
+    // só. A chave do efeito é o próprio id: recomposições não disparam de novo, porque a chave não muda, e não
+    // há como voltar a esta mesma tela depois, porque o popBackStack tira a entrada da pilha e o ViewModel vai
+    // junto. Por isso o sinal não precisa de uma função para ser consumido.
+    LaunchedEffect(aberto) {
+        if (aberto != null) aoVoltar()
+    }
+
+    // Ordem das checagens: sem usuário ainda (sessão carregando ou saindo da conta) mostra o carregando; com
+    // usuário mas sem origem quer dizer conta de cliente ou distribuidor sem empresa vinculada, que não pode
+    // abrir atendimento, então aparece a mesma mensagem das listas em vez do formulário.
+    val origemAtual = origem
+    when {
+        usuario == null -> IndicadorDeCarregando()
+        origemAtual == null -> MensagemDeContaSemEmpresa()
+        else -> AbrirAtendimentoTela(
+            formulario = formulario,
+            origem = origemAtual.origem,
+            erros = erros,
+            culturas = culturas,
+            distribuidores = distribuidores,
+            enviando = enviando,
+            erro = erro,
+            aoAlterar = viewModel::alterar,
+            aoEnviar = viewModel::enviar,
+            aoDispensarErro = viewModel::dispensarErro,
+            aoVoltar = aoVoltar,
+        )
+    }
+}
+
+// Detalhe de um atendimento. É uma rota só para todos os perfis: o ViewModel é o mesmo (ele mesmo diz que
+// cliente, técnico e distribuidor usam o mesmo estado) e o que muda é a tela, escolhida pelo perfil de quem
+// está logado.
+@Composable
+private fun RotaDoDetalhe(viewModel: DetalheAtendimentoViewModel, sessao: SessaoDoUsuario, aoVoltar: () -> Unit) {
+    val usuario by sessao.usuario.collectAsStateWithLifecycle()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val iniciando by viewModel.iniciando.collectAsStateWithLifecycle()
+    val erro by viewModel.erro.collectAsStateWithLifecycle()
+
+    val usuarioAtual = usuario
+    val estadoAtual = estado
+    when {
+        // Sem usuário não dá para escolher a tela; o ViewModel também fica em Carregando nesse caso.
+        usuarioAtual == null -> IndicadorDeCarregando()
+        estadoAtual is EstadoDoDetalhe.Carregando -> IndicadorDeCarregando()
+        // Atendimento apagado ou fora do alcance de quem está logado: reaproveita o texto que o módulo já usa
+        // para o erro "não encontrado".
+        estadoAtual is EstadoDoDetalhe.NaoEncontrado ->
+            MensagemDeEstadoVazio(stringResource(R.string.atendimento_erro_nao_encontrado))
+        estadoAtual is EstadoDoDetalhe.Pronto -> {
+            val atendimento = estadoAtual.atendimento
+            when {
+                // Técnico (mesma regra de rotaInicialDoAtendimento): é o único detalhe com o botão Iniciar
+                // atendimento.
+                usuarioAtual.ehTecnico() ->
+                    DetalheDoTecnicoTela(
+                        atendimento = atendimento,
+                        iniciando = iniciando,
+                        erro = erro,
+                        aoIniciar = viewModel::iniciar,
+                        aoDispensarErro = viewModel::dispensarErro,
+                        aoVoltar = aoVoltar,
+                    )
+                // O distribuidor só acompanha: tela de leitura, sem ações.
+                usuarioAtual.tipoDeOrganizacao == TipoDeOrganizacao.DISTRIBUIDOR ->
+                    DetalheDoDistribuidorTela(atendimento = atendimento, aoVoltar = aoVoltar)
+                // Cliente, e também o Netafim Admin se chegar aqui por algum caminho: o admin trabalha na edição
+                // (a lista dele leva direto para lá), então o detalhe de acompanhamento, só de leitura, basta.
+                else -> DetalheAtendimentoTela(atendimento = atendimento, aoVoltar = aoVoltar)
+            }
+        }
+    }
+}
+
+// Edição do atendimento, só do Netafim Admin. O ViewModel é criado só depois de confirmar o perfil, para nenhum
+// outro usuário chegar a consultar o repositório por esta rota.
+@Composable
+private fun RotaDaEdicao(
+    id: String,
+    fabrica: () -> ViewModelProvider.Factory,
+    sessao: SessaoDoUsuario,
+    aoVoltar: () -> Unit,
+) {
+    val usuario by sessao.usuario.collectAsStateWithLifecycle()
+    val usuarioAtual = usuario
+    when {
+        usuarioAtual == null -> IndicadorDeCarregando()
+        // Perfil sem direito à edição: volta uma vez para a tela anterior, sem desenhar nada. A chave fixa faz o
+        // efeito rodar só na primeira composição desta entrada.
+        !usuarioAtual.ehNetafimAdmin() -> LaunchedEffect(Unit) { aoVoltar() }
+        else -> {
+            // Mesma ideia do detalhe: o id é a chave, um ViewModel por atendimento editado.
+            val viewModel: EdicaoDoAtendimentoViewModel = viewModel(key = id, factory = fabrica())
+            ConteudoDaEdicao(viewModel = viewModel, aoVoltar = aoVoltar)
+        }
+    }
+}
+
+@Composable
+private fun ConteudoDaEdicao(viewModel: EdicaoDoAtendimentoViewModel, aoVoltar: () -> Unit) {
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val escolhida by viewModel.escolhida.collectAsStateWithLifecycle()
+    val salvando by viewModel.salvando.collectAsStateWithLifecycle()
+    val erro by viewModel.erro.collectAsStateWithLifecycle()
+    val salvo by viewModel.salvo.collectAsStateWithLifecycle()
+
+    // Salvou com sucesso: volta para a lista uma vez só. A chave é o próprio sinal, então o efeito só reage à
+    // passagem de falso para verdadeiro; depois do popBackStack a entrada sai da pilha com o ViewModel, e o
+    // sinal não fica pendurado para uma próxima visita.
+    LaunchedEffect(salvo) {
+        if (salvo) aoVoltar()
+    }
+
+    when (val estadoAtual = estado) {
+        is EstadoDoDetalhe.Carregando -> IndicadorDeCarregando()
+        is EstadoDoDetalhe.NaoEncontrado ->
+            MensagemDeEstadoVazio(stringResource(R.string.atendimento_erro_nao_encontrado))
+        is EstadoDoDetalhe.Pronto -> EdicaoDoAtendimentoTela(
+            atendimento = estadoAtual.atendimento,
+            escolhida = escolhida,
+            salvando = salvando,
+            erro = erro,
+            aoEscolher = viewModel::escolher,
+            aoSalvar = viewModel::salvar,
+            aoRecarregar = viewModel::recarregar,
+            aoDispensarErro = viewModel::dispensarErro,
+            aoVoltar = aoVoltar,
+        )
+    }
+}
