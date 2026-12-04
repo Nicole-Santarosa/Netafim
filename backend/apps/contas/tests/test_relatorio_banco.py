@@ -321,6 +321,46 @@ def test_evidencia_de_relatorio_finalizado_nao_muda(finalizado, mudanca):
     )
 
 
+CONTEUDO_DA_EVIDENCIA = {
+    "storage_key": "'outra/chave'",
+    "etapa": "'geral'",
+    "tipo_arquivo": "'video'",
+    "origem_captura": "'anexo'",
+}
+
+
+@pytest.mark.parametrize("campo", CONTEUDO_DA_EVIDENCIA)
+def test_conteudo_da_evidencia_finalizada_so_o_netafim_admin_altera(
+    finalizado, netafim_admin, campo
+):
+    comando = (
+        f"update evidencia set {campo} = {CONTEUDO_DA_EVIDENCIA[campo]} where id_evidencia = %s"  # noqa: S608, E501
+    )
+    evidencia = finalizado.evidencias["atividade"]
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim altera a evidência"):
+        executar(finalizado.tecnico, comando, evidencia)
+    # Para o admin, tipo e origem trocados sozinhos caem nos CHECKs da evidência (tipo x mime,
+    # origem x tipo), que não são da 026; por isso a liberação do admin é conferida nos outros dois.
+    if campo in ("storage_key", "etapa"):
+        assert executar(netafim_admin, comando, evidencia) == 1
+
+
+def test_upload_junto_com_mudanca_de_conteudo_e_recusado_inteiro(finalizado, banco_sql):
+    evidencia = finalizado.evidencias["atividade"]
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim altera a evidência"):
+        executar(
+            finalizado.tecnico,
+            "update evidencia set status_upload = 'enviado', storage_key = 'outra/chave'"
+            " where id_evidencia = %s",
+            evidencia,
+        )
+    storage_key, status = banco_sql.todos(
+        "select storage_key, status_upload from evidencia where id_evidencia = %s", evidencia
+    )[0]
+    assert storage_key == f"teste/{evidencia}"
+    assert status != "enviado"
+
+
 def test_nao_entra_evidencia_nova_depois_de_finalizado(finalizado):
     with pytest.raises(DatabaseError, match="somente o Administrador Netafim acrescenta"):
         finalizado.evidencia(finalizado.tecnico, "geral")
