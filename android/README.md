@@ -6,6 +6,7 @@
 |---|---|---|
 | `:app` | Application, MainActivity, tema e navegação raiz (**provisório**) | a alinhar |
 | `:feature:acesso` | login, solicitação de cadastro, esqueci a senha, perfil, sessão e links de convite e redefinição de senha | Rodrigo |
+| `:core:ui` | componentes visuais comuns: `LogoNetafim`, `SinoDeNotificacoes` e `CabecalhoNetafim` (logo à esquerda, sino à direita). Para usar: `implementation(project(":core:ui"))` | Rodrigo |
 
 Cada integrante cria o próprio módulo em `feature/` e o registra no `settings.gradle.kts`, assim ninguém precisa editar o código do outro.
 
