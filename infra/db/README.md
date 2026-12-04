@@ -93,16 +93,33 @@ só abre atendimento com `id_distribuidor_origem` igual ao próprio distribuidor
 `backend/db/testes/testar_migration_021.sql` (7 testes, termina em `rollback`, mas avança sequências: rode só em
 ambiente isolado). Não está aplicada no Supabase.
 
-## 014 e 015 (Pessoa 5, pendentes de aplicação)
+## 014, 015, 019 e 020 (Pessoa 5, pendentes de aplicação)
 
 | Script | O que faz | Teste | Desfazer |
 |---|---|---|---|
 | `014_criar_pesquisa_ao_resolver_atendimento.sql` | cria a pesquisa de satisfação quando o atendimento passa a resolvido, em função `SECURITY DEFINER` (funciona com a 022, que tira o `INSERT` do `app_django`) | `backend/db/testes/testar_migration_014_pesquisa_satisfacao.sql` e `testar_022_com_014.sql` | comentário no próprio arquivo |
 | `015_funcoes_notificacoes.sql` | funções `app_admins_netafim_ativos` e `app_criar_notificacao` (seção 44 da documentação) | `backend/db/testes/testar_migration_015_notificacoes.sql` (exige a 017 aplicada antes) | `backend/db/testes/rollback_015_funcoes_notificacoes.sql` (ordem 018, 017, 015) |
+| `019_historico_sync_seq.sql` | `sync_seq` em `historico_atendimento` | `backend/db/testes/testar_migration_019_historico_sync_seq.sql` (exige um atendimento no banco) | `backend/db/testes/rollback_019_historico_sync_seq.sql` |
+| `020_sync_operacao.sql` | tabela `sync_operacao` (só estrutura, seção 9.7) | `backend/db/testes/testar_migration_020_sync_operacao.sql` | comentário no fim do arquivo |
 
 Ordem: 014 antes da 015; a 017 e a 018 (#44) depois da 015. Os testes terminam em `rollback`, mas avançam
-sequências: rode só em ambiente isolado. Nenhuma das duas está aplicada no Supabase. A 019 e a 020 (sincronização)
-ficam no #62, à espera da validação do Rafael.
+sequências: rode só em ambiente isolado. Nenhuma das quatro está aplicada no Supabase. A 014 e a 015 estão no #65; a 019 e a 020 (sincronização)
+esperam a validação do Rafael neste PR.
+
+## 017 e 018 (pendentes de aplicação)
+
+| Script | O que faz | Depende de | Teste |
+|---|---|---|---|
+| `017_notificacao_cadastro_aprovado.sql` | o gatilho de aprovação de cadastro cria a notificação | 015 | `backend/db/testes/testar_migrations_017_018.sql` |
+| `018_revoga_insert_notificacao.sql` | tira o `INSERT` do `app_django` em `notificacao` | 015 e 017 | o mesmo da 017 |
+
+Ordem: 015, 017, 018; para desfazer: 018, 017, 015. A 014 e a 015 são do Douglas e entram pelo #65. Nenhuma das quatro está aplicada no Supabase. **Este PR entra
+depois do #65**: o `conftest` monta o banco de teste com todas as migrações desta pasta, e a 017 exige a 015. A 021
+saiu deste PR e está no #60. Os testes terminam em `rollback`, mas avançam
+sequências: rode só em ambiente isolado.
+
+Teste executado em 02/12/2026 com a 014 e a 015 finais do #62, na ordem 014, 015, 017 e 018: RESUMO = OK,
+7 de 7 (`backend/db/testes/resultado_testar_migrations_017_018_2026-12-02.txt`).
 
 ## Registro das migrações aplicadas
 
