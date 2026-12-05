@@ -69,7 +69,7 @@ fun DominiosRota(viewModel: DominiosViewModel) {
 }
 
 /**
- * Domínios de e-mail corporativos (RNF18). Não existe no Figma; usa a base do protótipo (barra azul com o título,
+ * Domínios de e-mail corporativos (RF02). Não existe no Figma; usa a base do protótipo (barra azul com o título,
  * cartões e botões de 48 dp). Só o Netafim Admin chega aqui.
  */
 @Composable

@@ -6,14 +6,14 @@
 
 ## O que este módulo faz
 
-Numeração dos RF conforme o Documento de Requisitos atual (RF01 a RF25), conferida na rastreabilidade do MER final (seção 4): RF04 é a gestão de usuários e RF05 a hierarquia de perfis e as permissões. Os RNF desta tabela ainda seguem a numeração antiga e serão revistos.
+Numeração dos RF conforme o Documento de Requisitos atual (RF01 a RF25), versão de 16/11: RF04 é a gestão de usuários e RF05 a hierarquia de perfis e as permissões. Os RNF seguem a mesma versão (RNF01 a RNF12): RNF07 é segurança, RNF08 proteção de dados e RNF11 acessibilidade visual. O e-mail corporativo não tem RNF próprio e fica ligado ao RF02 (validação do cadastro).
 
 | Requisito | Onde está |
 |---|---|
-| RF01 / RNF17 – login | `POST /api/v1/auth/login`, tela de login |
-| RF05 / RNF20 – hierarquia dos seis perfis e níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
-| RNF18 – e-mail corporativo | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
-| RNF19 – validação do cliente final | autocadastro nasce `pendente`; só o Netafim Admin aprova |
+| RF01 / RNF07 – login | `POST /api/v1/auth/login`, tela de login |
+| RF05 / RNF07 – hierarquia dos seis perfis e níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
+| RF02 – e-mail corporativo na validação do cadastro | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
+| RF02 / RF03 – validação do cadastro, organização e perfil | autocadastro nasce `pendente`; só o Netafim Admin aprova |
 | RF04 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
 | RF05 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
 | LGPD – consentimento | aceite do aviso com versão e data no cadastro e no convite |

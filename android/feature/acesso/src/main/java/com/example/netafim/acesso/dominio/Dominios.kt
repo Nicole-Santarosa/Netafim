@@ -1,7 +1,7 @@
 package com.example.netafim.acesso.dominio
 
 /**
- * Domínio de e-mail corporativo aceito no cadastro (RNF18). Quem se cadastra com e-mail de um domínio da
+ * Domínio de e-mail corporativo aceito no cadastro (RF02). Quem se cadastra com e-mail de um domínio da
  * Netafim ou de um distribuidor pode ser aprovado nessa organização; sem domínio cadastrado a aprovação
  * volta `dominio_nao_autorizado`.
  */

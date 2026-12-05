@@ -192,7 +192,7 @@ fun NavGraphBuilder.telasPermissoes(navController: NavHostController) {
     }
 }
 
-/** Domínios de e-mail corporativos (RNF18), só para o Netafim Admin. */
+/** Domínios de e-mail corporativos (RF02), só para o Netafim Admin. */
 fun NavGraphBuilder.telaDominios(navController: NavHostController) {
     composable(RotasAcesso.DOMINIOS) {
         DominiosRota(viewModel = viewModel(factory = fabrica))
