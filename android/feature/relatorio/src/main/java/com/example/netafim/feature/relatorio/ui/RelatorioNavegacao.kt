@@ -9,6 +9,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorioImpl
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 
 // Padrão da rota do relatório. Os quatro dados do atendimento viajam como argumentos
 // de query, todos texto e com valor padrão vazio, então nenhum deles chega nulo.
@@ -43,11 +44,16 @@ private val fabricaRelatorio = viewModelFactory {
  * Registra a tela do relatório no grafo de navegação. Lê os quatro argumentos da rota
  * e os repassa para a [RelatorioRota], que inicia o relatório com eles.
  *
+ * Recebe também a lista de tipos de treinamento, que virá da fonte oficial ainda a definir
+ * (#57). Enquanto ela não for entregue o padrão é vazio, e o relatório de treinamento não
+ * avança sem a lista.
+ *
  * Observação: o repositório usado aqui é provisório e retorna erro explícito até a
- * Pessoa 4 integrar o Room. Quando o tipo de treinamento for ligado, esta função
- * receberá parâmetros novos para ele.
+ * Pessoa 4 integrar o Room.
  */
-fun NavGraphBuilder.telaRelatorio() {
+fun NavGraphBuilder.telaRelatorio(
+    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
+) {
     composable(
         route = PADRAO_ROTA_RELATORIO,
         arguments = listOf(
@@ -64,6 +70,7 @@ fun NavGraphBuilder.telaRelatorio() {
             numeroOs = argumentos?.getString("numeroOs").orEmpty(),
             dataConclusao = argumentos?.getString("dataConclusao").orEmpty(),
             motivoCodigo = argumentos?.getString("motivoCodigo").orEmpty(),
+            opcoesTipoTreinamento = opcoesTipoTreinamento,
         )
     }
 }

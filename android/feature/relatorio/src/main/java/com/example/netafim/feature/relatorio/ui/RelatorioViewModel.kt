@@ -9,6 +9,7 @@ import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.FormaAssinatura
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.RelatorioUiState
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import kotlinx.coroutines.CoroutineScope
@@ -119,8 +120,34 @@ class RelatorioViewModel(
         _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoAtendimento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
-    fun atualizarTipoTreinamento(valor: String) {
-        _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoTreinamento = valor), mensagemErro = null, salvoComSucesso = false) }
+    // Recebe a lista de tipos de treinamento de fora do módulo e a grava no estado. Qualquer id
+    // que já estava marcado no rascunho e não existe mais na nova lista é descartado, para o
+    // relatório não guardar um tipo que a pessoa nem consegue ver.
+    fun definirOpcoesTipoTreinamento(opcoes: List<OpcaoTipoTreinamento>) {
+        val idsValidos = opcoes.map { it.id }.toSet()
+        _uiState.update { atual ->
+            atual.copy(
+                opcoesTipoTreinamento = opcoes,
+                rascunho = atual.rascunho.copy(
+                    tiposTreinamentoIds = atual.rascunho.tiposTreinamentoIds.filter { it in idsValidos }.toSet()
+                )
+            )
+        }
+    }
+
+    // Marca o tipo se ainda não estava marcado e desmarca se já estava. Um id que não está na
+    // lista de opções é recusado e nada muda no estado.
+    fun alternarTipoTreinamento(id: Int) {
+        _uiState.update { atual ->
+            if (atual.opcoesTipoTreinamento.none { it.id == id }) return@update atual
+            val marcados = atual.rascunho.tiposTreinamentoIds
+            val novosMarcados = if (id in marcados) marcados - id else marcados + id
+            atual.copy(
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = novosMarcados),
+                mensagemErro = null,
+                salvoComSucesso = false
+            )
+        }
     }
 
     fun atualizarLocalTreinamento(valor: String) {
@@ -319,8 +346,25 @@ class RelatorioViewModel(
         return true
     }
 
+    // Treinamento exige ao menos um tipo marcado, e os tipos só existem se a lista chegou. Sem
+    // a lista a pessoa não tem o que marcar, então o relatório não anda e nada é enviado.
+    // Devolve true quando o chamador deve parar.
+    private fun recusarTreinamentoSemLista(): Boolean {
+        val atual = _uiState.value
+        if (atual.rascunho.motivo != MotivoAtendimento.TREINAMENTO) return false
+        if (atual.opcoesTipoTreinamento.isNotEmpty()) return false
+        _uiState.update {
+            it.copy(
+                mensagemErro = MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL,
+                salvoComSucesso = false
+            )
+        }
+        return true
+    }
+
     fun avancarEtapa(): Boolean {
         if (recusarSemMotivo()) return false
+        if (recusarTreinamentoSemLista()) return false
         val atual = _uiState.value
         val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho, verificadorArquivo)
         if (erro != null) {
@@ -338,6 +382,8 @@ class RelatorioViewModel(
         if (_uiState.value.salvando) return
         // Sem motivo válido o repositório nem é chamado e nada é marcado como salvo.
         if (recusarSemMotivo()) return
+        // Treinamento sem a lista de tipos também não chega ao repositório.
+        if (recusarTreinamentoSemLista()) return
         val snapshot = _uiState.value
 
         val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho, verificadorArquivo)
@@ -409,5 +455,7 @@ class RelatorioViewModel(
         const val MENSAGEM_NOME_ASSINANTE = "Informe o nome de quem assina."
         const val MENSAGEM_MOTIVO_NAO_INFORMADO =
             "Motivo do atendimento não informado. O relatório não pode ser salvo."
+        const val MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL =
+            "A lista de tipos de treinamento não está disponível. O relatório de treinamento não pode avançar."
     }
 }

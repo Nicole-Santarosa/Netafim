@@ -8,6 +8,7 @@ import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.FormaAssinatura
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.OrigemCapturaEvidencia
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
@@ -180,15 +181,106 @@ class RelatorioViewModelTest {
         assertTrue(vm.uiState.value.salvoComSucesso)
     }
 
+    // Lista de exemplo que existe só nos testes; o módulo em si nunca fixa tipos nem ids.
+    private val opcoesDeExemplo = listOf(
+        OpcaoTipoTreinamento(10, "Tipo de exemplo A"),
+        OpcaoTipoTreinamento(20, "Tipo de exemplo B"),
+        OpcaoTipoTreinamento(30, "Tipo de exemplo C")
+    )
+
+    // Deixa o ViewModel em Treinamento com local e quantidade válidos, para os testes de tipo
+    // olharem só a regra dos tipos.
+    private fun vmTreinamentoPreenchido(
+        repo: RelatorioRepositorio,
+        opcoes: List<OpcaoTipoTreinamento> = opcoesDeExemplo
+    ): RelatorioViewModel {
+        val vm = criarVm(repo)
+        vm.definirOpcoesTipoTreinamento(opcoes)
+        vm.atualizarMotivo(MotivoAtendimento.TREINAMENTO)
+        vm.atualizarLocalTreinamento("Fazenda Bela Vista")
+        vm.atualizarQtdPessoasTreinadas("8")
+        return vm
+    }
+
+    @Test
+    fun treinamentoExigeAoMenosUmTipoSelecionado() {
+        val vm = vmTreinamentoPreenchido(FakeRelatorioRepositorio())
+
+        // Sem nenhum tipo marcado a etapa não avança e a mensagem pede ao menos um.
+        assertFalse(vm.avancarEtapa())
+        assertEquals("Selecione ao menos um tipo de treinamento.", vm.uiState.value.mensagemErro)
+        assertEquals(EtapaRelatorio.CONSTATACOES, vm.uiState.value.etapaAtual)
+
+        // Marcar e desmarcar volta ao estado vazio e continua bloqueando.
+        vm.alternarTipoTreinamento(10)
+        vm.alternarTipoTreinamento(10)
+        assertTrue(vm.uiState.value.rascunho.tiposTreinamentoIds.isEmpty())
+        assertFalse(vm.avancarEtapa())
+
+        vm.alternarTipoTreinamento(20)
+        assertTrue(vm.avancarEtapa())
+    }
+
+    @Test
+    fun treinamentoAceitaVariosTipos() {
+        val vm = vmTreinamentoPreenchido(FakeRelatorioRepositorio())
+
+        vm.alternarTipoTreinamento(10)
+        vm.alternarTipoTreinamento(30)
+        assertEquals(setOf(10, 30), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertTrue(vm.avancarEtapa())
+
+        // Descartar da lista um id marcado também o tira do rascunho.
+        vm.definirOpcoesTipoTreinamento(listOf(OpcaoTipoTreinamento(10, "Tipo de exemplo A")))
+        assertEquals(setOf(10), vm.uiState.value.rascunho.tiposTreinamentoIds)
+    }
+
+    @Test
+    fun tipoTreinamentoForaDaListaRecebidaEhRecusado() {
+        val vm = vmTreinamentoPreenchido(FakeRelatorioRepositorio())
+        vm.alternarTipoTreinamento(10)
+        val antes = vm.uiState.value
+
+        vm.alternarTipoTreinamento(999)
+
+        assertEquals(setOf(10), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertEquals(antes, vm.uiState.value)
+    }
+
+    @Test
+    fun listaDeTiposVaziaImpedeAvancoEmTreinamento() {
+        val repo = FakeRelatorioRepositorio()
+        val vm = vmTreinamentoPreenchido(repo, opcoes = emptyList())
+        val mensagem = RelatorioViewModel.MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL
+        assertEquals(
+            "A lista de tipos de treinamento não está disponível. O relatório de treinamento não pode avançar.",
+            mensagem
+        )
+
+        assertFalse(vm.avancarEtapa())
+        assertEquals(mensagem, vm.uiState.value.mensagemErro)
+        assertEquals(EtapaRelatorio.CONSTATACOES, vm.uiState.value.etapaAtual)
+
+        val chamadasAntes = repo.chamadasSalvar
+        vm.salvarRelatorio()
+        assertEquals(mensagem, vm.uiState.value.mensagemErro)
+        assertFalse(vm.uiState.value.salvoComSucesso)
+        assertFalse(vm.uiState.value.salvando)
+        // O repositório não pode ter sido chamado.
+        assertEquals(chamadasAntes, repo.chamadasSalvar)
+        assertEquals(0, repo.chamadasSalvar)
+    }
+
     @Test
     fun treinamentoValidaCamposEQuantidadeMaiorQueZero() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val evGeral = criarArquivoValido("trein.jpg")
 
+        vm.definirOpcoesTipoTreinamento(opcoesDeExemplo)
         vm.atualizarMotivo(MotivoAtendimento.TREINAMENTO)
         assertFalse(vm.avancarEtapa())
 
-        vm.atualizarTipoTreinamento("Operação/Manutenção")
+        vm.alternarTipoTreinamento(10)
         vm.atualizarLocalTreinamento("Fazenda Bela Vista")
         vm.atualizarQtdPessoasTreinadas("0")
         assertFalse(vm.avancarEtapa())
@@ -436,7 +528,7 @@ class RelatorioViewModelTest {
         return RelatorioRascunho(
             motivo = motivo,
             tipoAtendimento = TipoAtendimento.PRESENCIAL,
-            tipoTreinamento = "Operação/Manutenção",
+            tiposTreinamentoIds = setOf(10),
             localTreinamento = "Fazenda Bela Vista",
             qtdPessoasTreinadas = "10",
             descricaoConstatacoes = "Constatação registrada",

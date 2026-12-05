@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
@@ -38,8 +39,15 @@ fun RelatorioRota(
     idAtendimento: String = "",
     numeroOs: String = "",
     dataConclusao: String = "",
-    motivoCodigo: String = ""
+    motivoCodigo: String = "",
+    // Tipos de treinamento entregues por quem usa o módulo; o módulo não define nenhum.
+    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList()
 ) {
+    // Repassa a lista ao ViewModel sempre que ela mudar.
+    LaunchedEffect(opcoesTipoTreinamento) {
+        viewModel.definirOpcoesTipoTreinamento(opcoesTipoTreinamento)
+    }
+
     LaunchedEffect(idRelatorio, idAtendimento, numeroOs, dataConclusao, motivoCodigo) {
         if (
             idRelatorio.isNotBlank() ||
@@ -176,7 +184,8 @@ fun RelatorioRota(
                         rascunho = rascunho,
                         onTipoAtendimentoChange = viewModel::atualizarTipoAtendimento,
                         onDescricaoConstatacoesChange = viewModel::atualizarDescricaoConstatacoes,
-                        onTipoTreinamentoChange = viewModel::atualizarTipoTreinamento,
+                        opcoesTipoTreinamento = state.opcoesTipoTreinamento,
+                        onTipoTreinamentoChange = viewModel::alternarTipoTreinamento,
                         onLocalTreinamentoChange = viewModel::atualizarLocalTreinamento,
                         onQtdPessoasTreinadasChange = viewModel::atualizarQtdPessoasTreinadas,
                         onCapturarFotoConstatacao = onCapturarFotoConstatacao,

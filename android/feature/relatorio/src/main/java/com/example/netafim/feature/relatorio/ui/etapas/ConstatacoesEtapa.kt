@@ -4,10 +4,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -19,15 +22,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConstatacoesEtapa(
     rascunho: RelatorioRascunho,
     onTipoAtendimentoChange: (TipoAtendimento) -> Unit,
     onDescricaoConstatacoesChange: (String) -> Unit,
-    onTipoTreinamentoChange: (String) -> Unit,
+    opcoesTipoTreinamento: List<OpcaoTipoTreinamento>,
+    onTipoTreinamentoChange: (Int) -> Unit,
     onLocalTreinamentoChange: (String) -> Unit,
     onQtdPessoasTreinadasChange: (String) -> Unit,
     onCapturarFotoConstatacao: () -> Unit,
@@ -75,12 +81,25 @@ fun ConstatacoesEtapa(
         }
 
         if (motivo == MotivoAtendimento.TREINAMENTO) {
-            OutlinedTextField(
-                value = rascunho.tipoTreinamento,
-                onValueChange = onTipoTreinamentoChange,
-                label = { Text("Tipo de Treinamento") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Seleção múltipla: cada tipo recebido de fora vira um chip que liga e desliga.
+            // Se a lista não chegou, avisa em vez de mostrar chips vazios.
+            Text(text = "Tipos de treinamento")
+            if (opcoesTipoTreinamento.isEmpty()) {
+                Text(text = "Lista de tipos de treinamento indisponível no momento.")
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    opcoesTipoTreinamento.forEach { opcao ->
+                        FilterChip(
+                            selected = opcao.id in rascunho.tiposTreinamentoIds,
+                            onClick = { onTipoTreinamentoChange(opcao.id) },
+                            label = { Text(opcao.nome) }
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = rascunho.localTreinamento,
                 onValueChange = onLocalTreinamentoChange,

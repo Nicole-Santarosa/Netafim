@@ -213,6 +213,16 @@ enum class TipoAtendimento(val codigoBanco: String, val titulo: String) {
     PRESENCIAL("presencial", "Presencial")
 }
 
+/**
+ * Um tipo de treinamento que a pessoa pode marcar no relatório. O id é o do cadastro oficial
+ * (tipo_treinamento) e o nome é o rótulo que aparece na tela. A lista de opções é entregue de
+ * fora para o módulo; ela nunca é fixada aqui, nem os ids.
+ */
+data class OpcaoTipoTreinamento(
+    val id: Int,
+    val nome: String
+)
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
@@ -223,7 +233,9 @@ data class RelatorioRascunho(
     val motivo: MotivoAtendimento? = null,
     // Fica nulo até a pessoa escolher Online ou Presencial.
     val tipoAtendimento: TipoAtendimento? = null,
-    val tipoTreinamento: String = "",
+    // Ids dos tipos de treinamento marcados. Um atendimento aceita vários tipos (tabela
+    // atendimento_tipo_treinamento), por isso é um conjunto e não um texto livre.
+    val tiposTreinamentoIds: Set<Int> = emptySet(),
     val localTreinamento: String = "",
     val qtdPessoasTreinadas: String = "",
     val descricaoConstatacoes: String = "",
@@ -244,6 +256,8 @@ data class RelatorioRascunho(
 data class RelatorioUiState(
     val etapaAtual: EtapaRelatorio = EtapaRelatorio.CONSTATACOES,
     val rascunho: RelatorioRascunho = RelatorioRascunho(),
+    // Tipos de treinamento que podem ser marcados. Chegam de fora do módulo e começam vazios.
+    val opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
     val salvando: Boolean = false,
     val salvoComSucesso: Boolean = false,
     val mensagemErro: String? = null,

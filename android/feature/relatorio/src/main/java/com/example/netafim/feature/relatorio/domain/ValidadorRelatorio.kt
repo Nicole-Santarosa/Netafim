@@ -101,8 +101,10 @@ object ValidadorRelatorio {
                 ) {
                     return "Adicione ao menos uma evidência válida de constatação."
                 }
-                if (config.tipoTreinamentoObrigatorio && rascunho.tipoTreinamento.isBlank()) {
-                    return "Selecione o tipo de treinamento."
+                // O banco exige ao menos um tipo quando o motivo é treinamento
+                // (fn_valida_finalizacao); um atendimento aceita vários.
+                if (config.tipoTreinamentoObrigatorio && rascunho.tiposTreinamentoIds.isEmpty()) {
+                    return "Selecione ao menos um tipo de treinamento."
                 }
                 if (config.localTreinamentoObrigatorio && rascunho.localTreinamento.isBlank()) {
                     return "Informe o local do treinamento."
