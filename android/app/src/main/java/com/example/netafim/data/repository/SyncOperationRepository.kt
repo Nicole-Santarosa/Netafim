@@ -4,94 +4,135 @@ import com.example.netafim.data.sync.SyncOperationDao
 import com.example.netafim.data.sync.SyncOperationEntity
 
 class SyncOperationRepository(
-    private val dao: SyncOperationDao
+    private val syncOperationDao: SyncOperationDao
 ) {
 
-    suspend fun registrarOperacao(
-        operacao: SyncOperationEntity
-    ) {
+    /**
+     * Registra uma nova operação na fila de sincronização.
+     */
+    suspend fun registrarOperacao(operacao: SyncOperationEntity) {
         require(operacao.usuarioDonoId > 0) {
-            "O ID do usuário proprietário deve ser válido."
+            "O ID do usuário deve ser maior que zero."
         }
 
         require(operacao.idOperacao.isNotBlank()) {
             "O ID da operação não pode ser vazio."
         }
 
-        require(operacao.id.isNotBlank()) {
-            "O ID do registro relacionado não pode ser vazio."
-        }
-
-        dao.inserir(operacao)
+        syncOperationDao.inserir(operacao)
     }
 
+    /**
+     * Busca uma operação pelo usuário proprietário e pelo ID da operação.
+     */
+    suspend fun buscarOperacao(
+        usuarioDonoId: Int,
+        idOperacao: String
+    ): SyncOperationEntity? {
+        validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao)
+
+        return syncOperationDao.buscarPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = idOperacao
+        )
+    }
+
+    /**
+     * Lista as operações de determinado estado pertencentes ao usuário.
+     * A ordenação FIFO é realizada pelo DAO.
+     */
     suspend fun listarOperacoesPorEstado(
         usuarioDonoId: Int,
         estado: String
     ): List<SyncOperationEntity> {
         validarUsuario(usuarioDonoId)
 
-        return dao.listarPorEstado(usuarioDonoId, estado)
+        require(estado.isNotBlank()) {
+            "O estado da operação não pode ser vazio."
+        }
+
+        return syncOperationDao.listarPorEstado(
+            usuarioDonoId = usuarioDonoId,
+            estado = estado
+        )
     }
 
-    suspend fun buscarOperacao(
+    /**
+     * Incrementa a quantidade de tentativas de uma operação.
+     * Retorna true quando uma operação foi encontrada e atualizada.
+     */
+    suspend fun incrementarTentativas(
         usuarioDonoId: Int,
         idOperacao: String
-    ): SyncOperationEntity? {
+    ): Boolean {
         validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao)
 
-        return dao.buscarPorId(usuarioDonoId, idOperacao)
+        return syncOperationDao.incrementarTentativas(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = idOperacao
+        ) > 0
     }
 
+    /**
+     * Atualiza o estado de uma operação.
+     * Retorna true quando uma operação foi encontrada e atualizada.
+     */
     suspend fun atualizarEstado(
         usuarioDonoId: Int,
         idOperacao: String,
         novoEstado: String
     ): Boolean {
         validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao)
 
-        return dao.atualizarEstado(
-            usuarioDonoId,
-            idOperacao,
-            novoEstado
+        require(novoEstado.isNotBlank()) {
+            "O novo estado não pode ser vazio."
+        }
+
+        return syncOperationDao.atualizarEstado(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = idOperacao,
+            novoEstado = novoEstado
         ) > 0
     }
 
-    suspend fun incrementarTentativas(
-        usuarioDonoId: Int,
-        idOperacao: String
-    ): Boolean {
-        validarUsuario(usuarioDonoId)
-
-        return dao.incrementarTentativas(
-            usuarioDonoId,
-            idOperacao
-        ) > 0
-    }
-
+    /**
+     * Remove uma operação após a confirmação de que o resultado
+     * da sincronização foi persistido localmente.
+     */
     suspend fun removerAposConfirmacaoPersistida(
         usuarioDonoId: Int,
         idOperacao: String
     ): Boolean {
         validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao)
 
-        return dao.removerPorId(
-            usuarioDonoId,
-            idOperacao
+        return syncOperationDao.removerPorId(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = idOperacao
         ) > 0
     }
 
-    suspend fun contarOperacoes(
-        usuarioDonoId: Int
-    ): Int {
+    /**
+     * Conta todas as operações pertencentes ao usuário.
+     */
+    suspend fun contarOperacoes(usuarioDonoId: Int): Int {
         validarUsuario(usuarioDonoId)
 
-        return dao.contarOperacoes(usuarioDonoId)
+        return syncOperationDao.contarOperacoes(usuarioDonoId)
     }
 
     private fun validarUsuario(usuarioDonoId: Int) {
         require(usuarioDonoId > 0) {
-            "O ID do usuário proprietário deve ser válido."
+            "O ID do usuário deve ser maior que zero."
+        }
+    }
+
+    private fun validarIdOperacao(idOperacao: String) {
+        require(idOperacao.isNotBlank()) {
+            "O ID da operação não pode ser vazio."
         }
     }
 }

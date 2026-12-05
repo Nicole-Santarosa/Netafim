@@ -27,4 +27,6 @@ rootProject.name = "NetafimPosVenda"
 include(":app")
 include(":feature:acesso")
 include(":feature:atendimento")
+
+// Modelos compartilhados usados pela persistência local.
 include(":core:modelo")

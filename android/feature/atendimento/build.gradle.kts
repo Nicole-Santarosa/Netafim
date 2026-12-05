@@ -21,11 +21,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Java 17 no código Java, igual aos demais módulos. O alvo do Kotlin fica no bloco kotlin { },
-    // no fim do arquivo, que é onde o AGP 9 passa a ler essa configuração.
+    // Java e Kotlin geram bytecode para JVM 21, conforme a documentação técnica do projeto.
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     // Liga o Compose neste módulo.
     buildFeatures {
@@ -64,10 +63,9 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-// Fixa o bytecode gerado pelo Kotlin em Java 17, igual ao :app e ao :feature:acesso. Precisa bater
-// com o compileOptions acima, senão o Gradle recusa a mistura de alvos entre Java e Kotlin.
+// Mantém o alvo do compilador Kotlin em JVM 21, alinhado ao compileOptions acima.
 kotlin {
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }

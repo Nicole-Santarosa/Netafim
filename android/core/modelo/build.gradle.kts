@@ -6,14 +6,14 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
 }
 
-// Java 17 no código Java e no Kotlin, igual aos demais módulos.
+// Código Java e Kotlin gera bytecode JVM 21 conforme a versão técnica do projeto.
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_21)
     }
 }
 
