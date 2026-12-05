@@ -9,9 +9,24 @@ enum class MotivoAtendimento(val codigoBanco: String, val titulo: String) {
     TREINAMENTO("treinamento", "Treinamento");
 
     companion object {
-        fun fromCodigo(codigo: String): MotivoAtendimento =
-            entries.firstOrNull { it.codigoBanco.equals(codigo, ignoreCase = true) }
-                ?: POS_VENDA
+        // Converte o código vindo do atendimento (o mesmo texto gravado no banco) no motivo
+        // correspondente. A comparação é exata, igual à do banco: "POS_VENDA" não vale como
+        // "pos_venda". Quando o código falta ou não existe, devolve uma falha com a mensagem
+        // pronta para a tela, em vez de escolher um motivo por conta própria. Assim um
+        // relatório nunca é salvo com a classificação errada sem ninguém perceber.
+        fun fromCodigo(codigo: String?): Result<MotivoAtendimento> {
+            if (codigo.isNullOrBlank()) {
+                return Result.failure(IllegalArgumentException("Motivo do atendimento não informado."))
+            }
+            val motivo = entries.firstOrNull { it.codigoBanco == codigo }
+            return if (motivo != null) {
+                Result.success(motivo)
+            } else {
+                Result.failure(
+                    IllegalArgumentException("Motivo do atendimento não reconhecido: \"$codigo\".")
+                )
+            }
+        }
     }
 }
 
@@ -177,7 +192,9 @@ data class RelatorioRascunho(
     val idAtendimento: String = "",
     val numeroOs: String = "",
     val dataConclusao: String = "",
-    val motivo: MotivoAtendimento = MotivoAtendimento.POS_VENDA,
+    // Fica nulo até haver um motivo válido. Não existe motivo padrão: sem ele o relatório
+    // não avança nem é salvo, para não gravar uma classificação que ninguém escolheu.
+    val motivo: MotivoAtendimento? = null,
     val tipoAtendimento: String = "",
     val tipoTreinamento: String = "",
     val localTreinamento: String = "",
@@ -203,5 +220,10 @@ data class RelatorioUiState(
     val salvando: Boolean = false,
     val salvoComSucesso: Boolean = false,
     val mensagemErro: String? = null,
-    val mensagemAviso: String? = null
+    val mensagemAviso: String? = null,
+    // Erro do motivo do atendimento (código ausente ou desconhecido). É persistente de
+    // propósito: os atualizarX, selecionarEtapa e voltarEtapa não mexem nele, então o aviso
+    // continua na tela mesmo que o usuário edite outros campos. Só some quando um motivo
+    // válido é definido (iniciarRelatorio com código válido ou atualizarMotivo).
+    val erroMotivo: String? = null
 )

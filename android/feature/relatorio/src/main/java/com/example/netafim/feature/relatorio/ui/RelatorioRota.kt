@@ -142,7 +142,20 @@ fun RelatorioRota(
                     style = MaterialTheme.typography.titleMedium
                 )
 
-                state.mensagemErro?.let { erro ->
+                // O erro do motivo vem primeiro. Se não há motivo e nenhum erro foi registrado
+                // (a rota abriu com argumentos vazios), mostra o aviso padrão.
+                val erroMotivoExibido = state.erroMotivo
+                    ?: RelatorioViewModel.MENSAGEM_MOTIVO_NAO_INFORMADO.takeIf { rascunho.motivo == null }
+                erroMotivoExibido?.let { erro ->
+                    Text(
+                        text = erro,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                // Evita repetir a mesma frase quando a mensagem geral é a do próprio motivo.
+                state.mensagemErro?.takeIf { it != erroMotivoExibido }?.let { erro ->
                     Text(
                         text = erro,
                         color = MaterialTheme.colorScheme.error,

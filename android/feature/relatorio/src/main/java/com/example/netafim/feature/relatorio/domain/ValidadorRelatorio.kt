@@ -21,6 +21,8 @@ object ValidadorRelatorio {
     private val MIMES_VIDEO = setOf("video/mp4", "video/quicktime", "video/3gpp")
     private const val MIME_PDF = "application/pdf"
 
+    const val MENSAGEM_MOTIVO_NAO_INFORMADO = "Motivo do atendimento não informado."
+
     // qtd_pessoas_treinadas é smallint no banco (linha 491): acima disso o INSERT estoura.
     const val MAX_PESSOAS_TREINADAS: Int = Short.MAX_VALUE.toInt()
 
@@ -82,14 +84,16 @@ object ValidadorRelatorio {
         rascunho: RelatorioRascunho,
         arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
     ): String? {
-        val config = CatalogoMotivoCampoRelatorio.configuracaoPara(rascunho.motivo)
+        // Sem motivo não há como saber o que é obrigatório; a validação para aqui.
+        val motivo = rascunho.motivo ?: return MENSAGEM_MOTIVO_NAO_INFORMADO
+        val config = CatalogoMotivoCampoRelatorio.configuracaoPara(motivo)
         return when (etapa) {
             EtapaRelatorio.CONSTATACOES -> {
                 if (config.tipoAtendimentoObrigatorio && rascunho.tipoAtendimento.isBlank()) {
-                    return "Informe o tipo de atendimento para ${rascunho.motivo.titulo}."
+                    return "Informe o tipo de atendimento para ${motivo.titulo}."
                 }
                 if (config.descricaoConstatacoesObrigatoria && rascunho.descricaoConstatacoes.isBlank()) {
-                    return "Descreva as principais constatações para ${rascunho.motivo.titulo}."
+                    return "Descreva as principais constatações para ${motivo.titulo}."
                 }
                 // evidencia_constatacao: banco exige etapa = 'constatacao' (linhas 1807 a 1810).
                 if (config.evidenciaConstatacaoObrigatoria &&
@@ -116,7 +120,7 @@ object ValidadorRelatorio {
 
             EtapaRelatorio.ATIVIDADES -> {
                 if (config.atividadesExecutadasObrigatoria && rascunho.atividadesExecutadas.isBlank()) {
-                    return "Descreva as atividades executadas para ${rascunho.motivo.titulo}."
+                    return "Descreva as atividades executadas para ${motivo.titulo}."
                 }
                 // evidencia_atividade: banco exige etapa = 'atividade' (linhas 1811 a 1814).
                 if (config.evidenciaAtividadeObrigatoria &&
@@ -129,7 +133,7 @@ object ValidadorRelatorio {
 
             EtapaRelatorio.PLANO_ACAO -> {
                 if (config.planoAcaoObrigatorio && rascunho.planoAcao.isBlank()) {
-                    return "Preencha o plano de ação para ${rascunho.motivo.titulo}."
+                    return "Preencha o plano de ação para ${motivo.titulo}."
                 }
                 if (config.conclusaoVisitaObrigatoria && rascunho.conclusaoVisita.isBlank()) {
                     return "Preencha a conclusão sobre a visita."
@@ -140,7 +144,7 @@ object ValidadorRelatorio {
                 if (config.evidenciaGeralObrigatoria &&
                     !temEvidenciaValida(rascunho, EtapaEvidencia.GERAL, arquivoValido)
                 ) {
-                    return "Adicione ao menos uma foto ou vídeo do atendimento para ${rascunho.motivo.titulo}."
+                    return "Adicione ao menos uma foto ou vídeo do atendimento para ${motivo.titulo}."
                 }
                 null
             }
@@ -153,6 +157,7 @@ object ValidadorRelatorio {
         rascunho: RelatorioRascunho,
         arquivoValido: (String?) -> Boolean = ::arquivoValidoPadrao
     ): String? {
+        val motivo = rascunho.motivo ?: return MENSAGEM_MOTIVO_NAO_INFORMADO
         for (etapa in listOf(
             EtapaRelatorio.CONSTATACOES,
             EtapaRelatorio.ATIVIDADES,
@@ -162,7 +167,7 @@ object ValidadorRelatorio {
             if (erroEtapa != null) return erroEtapa
         }
 
-        val config = CatalogoMotivoCampoRelatorio.configuracaoPara(rascunho.motivo)
+        val config = CatalogoMotivoCampoRelatorio.configuracaoPara(motivo)
         // assinatura_especialista: obrigatória em todos os motivos no seed.
         if (config.assinaturaEspecialistaObrigatoria) {
             if (!assinaturaValida(rascunho.assinaturaEspecialista, arquivoValido)) {

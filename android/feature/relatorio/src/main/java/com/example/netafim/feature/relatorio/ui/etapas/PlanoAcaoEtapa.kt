@@ -35,9 +35,10 @@ fun PlanoAcaoEtapa(
     // (fn_valida_finalizacao, linha 1817), e PDF só existe como anexo extra (ck_evid_documento).
     val evidenciasGerais = rascunho.evidencias.filter { it.etapa == EtapaEvidencia.GERAL }
     val anexosPdf = rascunho.evidencias.filter { it.etapa == EtapaEvidencia.ANEXO_EXTRA }
-    val exigeEvidenciaGeral = CatalogoMotivoCampoRelatorio
-        .configuracaoPara(rascunho.motivo)
-        .evidenciaGeralObrigatoria
+    // Sem motivo definido não há evidência geral a exigir; a seção simplesmente não aparece.
+    val exigeEvidenciaGeral = rascunho.motivo
+        ?.let { CatalogoMotivoCampoRelatorio.configuracaoPara(it).evidenciaGeralObrigatoria }
+        ?: false
 
     Column(
         modifier = modifier.fillMaxWidth().padding(16.dp),

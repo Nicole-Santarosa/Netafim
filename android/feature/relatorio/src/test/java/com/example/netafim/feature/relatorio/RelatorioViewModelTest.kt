@@ -604,4 +604,102 @@ class RelatorioViewModelTest {
         assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
         assertNull(vm.uiState.value.mensagemErro)
     }
+
+    // ---------------------------------------------------------------------------------
+    // Motivo do atendimento: código ausente ou desconhecido vira erro explícito, nunca um
+    // motivo escolhido por padrão.
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun fromCodigoDesconhecidoFalhaComOCodigoRecebido() {
+        val resultado = MotivoAtendimento.fromCodigo("xyz")
+        assertTrue(resultado.isFailure)
+        val erro = resultado.exceptionOrNull()
+        assertTrue(erro is IllegalArgumentException)
+        assertEquals("Motivo do atendimento não reconhecido: \"xyz\".", erro?.message)
+        // Um código válido continua funcionando.
+        assertEquals(MotivoAtendimento.TREINAMENTO, MotivoAtendimento.fromCodigo("treinamento").getOrNull())
+    }
+
+    @Test
+    fun fromCodigoVazioOuNuloFalha() {
+        for (codigo in listOf(null, "", "   ")) {
+            val resultado = MotivoAtendimento.fromCodigo(codigo)
+            assertTrue("código: $codigo", resultado.isFailure)
+            assertEquals(
+                "código: $codigo",
+                "Motivo do atendimento não informado.",
+                resultado.exceptionOrNull()?.message
+            )
+        }
+    }
+
+    @Test
+    fun fromCodigoNaoAceitaMaiusculas() {
+        assertTrue(MotivoAtendimento.fromCodigo("POS_VENDA").isFailure)
+        assertTrue(MotivoAtendimento.fromCodigo("Pos_Venda").isFailure)
+        assertEquals(MotivoAtendimento.POS_VENDA, MotivoAtendimento.fromCodigo("pos_venda").getOrNull())
+    }
+
+    @Test
+    fun iniciarComMotivoDesconhecidoMostraErroEBloqueiaSalvamento() {
+        val repo = FakeRelatorioRepositorio()
+        val vm = criarVm(repo)
+
+        vm.iniciarRelatorio("rel-1", "at-1", "OS-100", "28/11/2026", "xyz")
+
+        val estado = vm.uiState.value
+        assertNull(estado.rascunho.motivo)
+        assertEquals(
+            "Motivo do atendimento não reconhecido: \"xyz\". O relatório não pode ser salvo.",
+            estado.erroMotivo
+        )
+        // Os demais dados do início continuam sendo gravados.
+        assertEquals("OS-100", estado.rascunho.numeroOs)
+
+        assertFalse(vm.avancarEtapa())
+        vm.selecionarEtapa(EtapaRelatorio.ASSINATURA)
+        vm.salvarRelatorio()
+
+        assertEquals(0, repo.chamadasSalvar)
+        assertFalse(vm.uiState.value.salvoComSucesso)
+        assertFalse(vm.uiState.value.salvando)
+        assertNotNull(vm.uiState.value.mensagemErro)
+    }
+
+    @Test
+    fun erroDeMotivoNaoSomeAoEditarOutroCampo() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        vm.iniciarRelatorio("rel-1", "at-1", "OS-100", "28/11/2026", "")
+        val erroInicial = vm.uiState.value.erroMotivo
+        assertEquals("Motivo do atendimento não informado. O relatório não pode ser salvo.", erroInicial)
+
+        vm.atualizarDescricaoConstatacoes("texto")
+        vm.atualizarTipoAtendimento("online")
+        vm.atualizarConclusaoVisita("ok")
+        vm.selecionarEtapa(EtapaRelatorio.PLANO_ACAO)
+        vm.voltarEtapa()
+        assertEquals(erroInicial, vm.uiState.value.erroMotivo)
+
+        // Só um motivo válido limpa o erro.
+        vm.atualizarMotivo(MotivoAtendimento.POS_VENDA)
+        assertNull(vm.uiState.value.erroMotivo)
+        assertEquals(MotivoAtendimento.POS_VENDA, vm.uiState.value.rascunho.motivo)
+    }
+
+    @Test
+    fun rascunhoSemMotivoNaoFinaliza() {
+        val semMotivo = rascunhoCompleto(MotivoAtendimento.POS_VENDA).copy(motivo = null)
+        assertEquals(
+            "Motivo do atendimento não informado.",
+            ValidadorRelatorio.validarFinalizacao(semMotivo)
+        )
+        for (etapa in EtapaRelatorio.entries) {
+            assertEquals(
+                etapa.name,
+                "Motivo do atendimento não informado.",
+                ValidadorRelatorio.validarEtapa(etapa, semMotivo)
+            )
+        }
+    }
 }

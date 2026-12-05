@@ -30,14 +30,19 @@ fun ConstatacoesEtapa(
     modifier: Modifier = Modifier
 ) {
     val evidenciasEtapa = rascunho.evidencias.filter { it.etapa == EtapaEvidencia.CONSTATACAO }
+    val motivo = rascunho.motivo
 
     Column(
         modifier = modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "Motivo: ${rascunho.motivo.titulo}")
+        // Sem motivo definido a tela não mostra nenhum campo que dependa dele; o erro
+        // correspondente aparece no topo da rota.
+        if (motivo == null) return@Column
 
-        if (rascunho.motivo == MotivoAtendimento.DIGITAL_FARMING || rascunho.motivo == MotivoAtendimento.DUVIDAS) {
+        Text(text = "Motivo: ${motivo.titulo}")
+
+        if (motivo == MotivoAtendimento.DIGITAL_FARMING || motivo == MotivoAtendimento.DUVIDAS) {
             OutlinedTextField(
                 value = rascunho.tipoAtendimento,
                 onValueChange = onTipoAtendimentoChange,
@@ -46,7 +51,7 @@ fun ConstatacoesEtapa(
             )
         }
 
-        if (rascunho.motivo == MotivoAtendimento.TREINAMENTO) {
+        if (motivo == MotivoAtendimento.TREINAMENTO) {
             OutlinedTextField(
                 value = rascunho.tipoTreinamento,
                 onValueChange = onTipoTreinamentoChange,
@@ -67,7 +72,7 @@ fun ConstatacoesEtapa(
             )
         }
 
-        if (rascunho.motivo != MotivoAtendimento.ENTREGA_TECNICA && rascunho.motivo != MotivoAtendimento.PROGRAMACAO_FEIRAS) {
+        if (motivo != MotivoAtendimento.ENTREGA_TECNICA && motivo != MotivoAtendimento.PROGRAMACAO_FEIRAS) {
             OutlinedTextField(
                 value = rascunho.descricaoConstatacoes,
                 onValueChange = onDescricaoConstatacoesChange,

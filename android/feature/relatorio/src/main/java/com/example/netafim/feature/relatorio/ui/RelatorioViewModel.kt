@@ -34,7 +34,13 @@ class RelatorioViewModel(
         dataConclusao: String,
         motivoCodigo: String
     ) {
-        val motivo = MotivoAtendimento.fromCodigo(motivoCodigo)
+        // Converte o código recebido. Se ele faltar ou for desconhecido, o motivo do rascunho
+        // fica nulo e o erro vai para erroMotivo, que bloqueia o avanço e o salvamento.
+        val resultadoMotivo = MotivoAtendimento.fromCodigo(motivoCodigo)
+        val motivo = resultadoMotivo.getOrNull()
+        val erroDoMotivo = resultadoMotivo.exceptionOrNull()?.let { erro ->
+            "${erro.message ?: "Motivo do atendimento inválido."} O relatório não pode ser salvo."
+        }
         _uiState.update { atual ->
             atual.copy(
                 etapaAtual = EtapaRelatorio.CONSTATACOES,
@@ -45,6 +51,7 @@ class RelatorioViewModel(
                     dataConclusao = dataConclusao.ifBlank { atual.rascunho.dataConclusao },
                     motivo = motivo
                 ),
+                erroMotivo = erroDoMotivo,
                 salvoComSucesso = false,
                 mensagemErro = null,
                 mensagemAviso = null
@@ -91,10 +98,12 @@ class RelatorioViewModel(
         }
     }
 
+    // Definir um motivo válido é o único jeito, junto com iniciarRelatorio, de limpar erroMotivo.
     fun atualizarMotivo(motivo: MotivoAtendimento) {
         _uiState.update {
             it.copy(
                 rascunho = it.rascunho.copy(motivo = motivo),
+                erroMotivo = null,
                 mensagemErro = null,
                 salvoComSucesso = false
             )
@@ -276,7 +285,23 @@ class RelatorioViewModel(
         }
     }
 
+    // Sem motivo definido o relatório não anda: não dá para saber quais campos são obrigatórios
+    // nem com que classificação o relatório seria gravado. Mostra o erro do motivo (ou o aviso
+    // padrão) e devolve true quando o chamador deve parar.
+    private fun recusarSemMotivo(): Boolean {
+        val atual = _uiState.value
+        if (atual.rascunho.motivo != null) return false
+        _uiState.update {
+            it.copy(
+                mensagemErro = it.erroMotivo ?: MENSAGEM_MOTIVO_NAO_INFORMADO,
+                salvoComSucesso = false
+            )
+        }
+        return true
+    }
+
     fun avancarEtapa(): Boolean {
+        if (recusarSemMotivo()) return false
         val atual = _uiState.value
         val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho, verificadorArquivo)
         if (erro != null) {
@@ -291,8 +316,10 @@ class RelatorioViewModel(
     }
 
     fun salvarRelatorio() {
+        if (_uiState.value.salvando) return
+        // Sem motivo válido o repositório nem é chamado e nada é marcado como salvo.
+        if (recusarSemMotivo()) return
         val snapshot = _uiState.value
-        if (snapshot.salvando) return
 
         val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho, verificadorArquivo)
         if (erroValidacao != null) {
@@ -361,5 +388,7 @@ class RelatorioViewModel(
         const val MENSAGEM_EVIDENCIA_INCOMPATIVEL =
             "Evidência em formato não aceito: foto e vídeo só pela câmera do app e PDF só como anexo extra."
         const val MENSAGEM_NOME_ASSINANTE = "Informe o nome de quem assina."
+        const val MENSAGEM_MOTIVO_NAO_INFORMADO =
+            "Motivo do atendimento não informado. O relatório não pode ser salvo."
     }
 }
