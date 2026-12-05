@@ -67,29 +67,58 @@ object RotasAtendimento {
     fun edicao(id: String) = "atendimento/edicao/$id"
 }
 
-// Primeira tela de atendimento de quem está logado. A regra é provisória e fica isolada aqui de propósito, para
-// mudar num lugar só quando o grupo fechar a definição:
+// Primeira tela de atendimento de quem está logado. A regra vale para os seis perfis e fica isolada aqui, para
+// mudar num lugar só se a definição mudar de novo:
 // - Netafim Admin vê a lista geral, com filtro por origem;
-// - técnico (ver ehTecnico, hoje todo Netafim sem admin) vai para a fila do técnico;
-// - distribuidor (admin ou não) acompanha os atendimentos da região;
+// - técnico (ver ehTecnico: Netafim Usuário ou Distribuidor Usuário) vai para a fila do técnico;
+// - Distribuidor Admin acompanha os atendimentos da região;
 // - cliente (admin ou não) vê os atendimentos que abriu.
 fun rotaInicialDoAtendimento(usuario: UsuarioDaSessao): String = when (usuario.tipoDeOrganizacao) {
     // Dentro da Netafim só há duas saídas: quem é técnico vai para a fila, e quem não é só pode ser o admin.
     TipoDeOrganizacao.NETAFIM ->
         if (usuario.ehTecnico()) RotasAtendimento.FILA_DO_TECNICO else RotasAtendimento.LISTA_DO_ADMIN
-    TipoDeOrganizacao.DISTRIBUIDOR -> RotasAtendimento.REGIAO
+    // No distribuidor é a mesma divisão: o usuário comum trabalha como técnico na fila dele, e o admin
+    // acompanha a região inteira.
+    TipoDeOrganizacao.DISTRIBUIDOR ->
+        if (usuario.ehTecnico()) RotasAtendimento.FILA_DO_TECNICO else RotasAtendimento.REGIAO
     TipoDeOrganizacao.CLIENTE -> RotasAtendimento.MEUS_ATENDIMENTOS
+}
+
+// Qual das três telas de detalhe cada perfil enxerga. A rota do detalhe é uma só e o ViewModel também; o que
+// muda é a tela desenhada por cima do mesmo estado.
+internal enum class TipoDeDetalhe {
+    // Detalhe com o botão Iniciar atendimento (Netafim Usuário e Distribuidor Usuário).
+    TECNICO,
+
+    // Detalhe só de leitura, com a pílula "Somente leitura" (Distribuidor Admin).
+    DISTRIBUIDOR,
+
+    // Detalhe de acompanhamento, também só de leitura (cliente e Netafim Admin).
+    CLIENTE,
+}
+
+// Escolhe a tela de detalhe pelo perfil. Ficou como função pura, fora do composable, para dar para testar a
+// regra sem montar a navegação. A ordem dos testes importa: primeiro o técnico, porque um Distribuidor
+// Usuário também é distribuidor e precisa cair na tela com o botão de iniciar, não na de leitura.
+internal fun tipoDeDetalhePara(usuario: UsuarioDaSessao): TipoDeDetalhe = when {
+    usuario.ehTecnico() -> TipoDeDetalhe.TECNICO
+    // Aqui só chega o Distribuidor Admin, já que o usuário comum do distribuidor saiu no ramo de cima.
+    usuario.tipoDeOrganizacao == TipoDeOrganizacao.DISTRIBUIDOR -> TipoDeDetalhe.DISTRIBUIDOR
+    // Cliente, e também o Netafim Admin se chegar aqui por algum caminho: o admin trabalha na edição (a lista
+    // dele leva direto para lá), então o detalhe de acompanhamento, só de leitura, basta.
+    else -> TipoDeDetalhe.CLIENTE
 }
 
 // Netafim Admin: o único perfil que edita um atendimento. Usado pela rota de edição.
 private fun UsuarioDaSessao.ehNetafimAdmin(): Boolean =
     tipoDeOrganizacao == TipoDeOrganizacao.NETAFIM && ehAdmin
 
-// Técnico: hoje é todo usuário Netafim que não é admin. A regra é provisória e inferida, porque a sessão não traz
-// um campo próprio que diga "este usuário é técnico". Fica num lugar só para que a tela inicial e o detalhe
-// mudem juntos quando o grupo definir como o técnico é identificado.
+// Técnico: quem não é admin e não pertence a uma organização do tipo Cliente, ou seja, o Netafim Usuário e o
+// Distribuidor Usuário. A sessão não traz um campo próprio que diga "este usuário é técnico", então a regra sai
+// do perfil (definição confirmada com o responsável pelo banco). Fica num lugar só para que a tela inicial e o
+// detalhe mudem juntos se essa definição mudar.
 private fun UsuarioDaSessao.ehTecnico(): Boolean =
-    tipoDeOrganizacao == TipoDeOrganizacao.NETAFIM && !ehAdmin
+    tipoDeOrganizacao != TipoDeOrganizacao.CLIENTE && !ehAdmin
 
 // Registra todas as telas de atendimento no NavHost do app. O app entrega o navController e as duas
 // dependências que as telas precisam: o repositório de atendimentos e a sessão de quem está logado. As duas
@@ -276,10 +305,11 @@ private fun RotaDoDetalhe(viewModel: DetalheAtendimentoViewModel, sessao: Sessao
             MensagemDeEstadoVazio(stringResource(R.string.atendimento_erro_nao_encontrado))
         estadoAtual is EstadoDoDetalhe.Pronto -> {
             val atendimento = estadoAtual.atendimento
-            when {
-                // Técnico (mesma regra de rotaInicialDoAtendimento): é o único detalhe com o botão Iniciar
-                // atendimento.
-                usuarioAtual.ehTecnico() ->
+            // A escolha da tela fica em tipoDeDetalhePara, que é testada à parte; aqui só se liga cada tipo à
+            // sua tela, com os mesmos parâmetros de antes.
+            when (tipoDeDetalhePara(usuarioAtual)) {
+                // Técnico, da Netafim ou do distribuidor: é o único detalhe com o botão Iniciar atendimento.
+                TipoDeDetalhe.TECNICO ->
                     DetalheDoTecnicoTela(
                         atendimento = atendimento,
                         iniciando = iniciando,
@@ -288,12 +318,11 @@ private fun RotaDoDetalhe(viewModel: DetalheAtendimentoViewModel, sessao: Sessao
                         aoDispensarErro = viewModel::dispensarErro,
                         aoVoltar = aoVoltar,
                     )
-                // O distribuidor só acompanha: tela de leitura, sem ações.
-                usuarioAtual.tipoDeOrganizacao == TipoDeOrganizacao.DISTRIBUIDOR ->
+                // O Distribuidor Admin só acompanha a região: tela de leitura, sem ações.
+                TipoDeDetalhe.DISTRIBUIDOR ->
                     DetalheDoDistribuidorTela(atendimento = atendimento, aoVoltar = aoVoltar)
-                // Cliente, e também o Netafim Admin se chegar aqui por algum caminho: o admin trabalha na edição
-                // (a lista dele leva direto para lá), então o detalhe de acompanhamento, só de leitura, basta.
-                else -> DetalheAtendimentoTela(atendimento = atendimento, aoVoltar = aoVoltar)
+                // Cliente e Netafim Admin: detalhe de acompanhamento, só de leitura.
+                TipoDeDetalhe.CLIENTE -> DetalheAtendimentoTela(atendimento = atendimento, aoVoltar = aoVoltar)
             }
         }
     }

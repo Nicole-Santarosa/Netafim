@@ -6,9 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-// Testes das rotas do módulo e da escolha da tela inicial por perfil. O grafo em si (o NavHost montado com
-// telasAtendimento) não é testado aqui: isso pediria navigation-testing ou um teste instrumentado, que o módulo
-// não tem. Fica coberto o que é função pura.
+// Testes das rotas do módulo, da escolha da tela inicial e da escolha da tela de detalhe por perfil. As duas
+// escolhas são funções puras (rotaInicialDoAtendimento e tipoDeDetalhePara), então dá para testar a regra dos
+// seis perfis sem montar nada. O grafo em si (o NavHost montado com telasAtendimento) continua sem teste: isso
+// pediria navigation-testing ou um teste instrumentado, que o módulo não tem.
 class RotasAtendimentoTest {
 
     private fun usuario(tipo: TipoDeOrganizacao, ehAdmin: Boolean) = UsuarioDaSessao(
@@ -49,13 +50,15 @@ class RotasAtendimentoTest {
     }
 
     @Test
-    fun distribuidorComecaNaRegiaoSejaAdminOuNao() {
+    fun distribuidorAdminComecaNaRegiaoEDistribuidorUsuarioNaFilaDoTecnico() {
+        // O admin do distribuidor acompanha a região inteira.
         assertEquals(
             RotasAtendimento.REGIAO,
             rotaInicialDoAtendimento(usuario(TipoDeOrganizacao.DISTRIBUIDOR, ehAdmin = true)),
         )
+        // O usuário comum do distribuidor é técnico e trabalha na própria fila.
         assertEquals(
-            RotasAtendimento.REGIAO,
+            RotasAtendimento.FILA_DO_TECNICO,
             rotaInicialDoAtendimento(usuario(TipoDeOrganizacao.DISTRIBUIDOR, ehAdmin = false)),
         )
     }
@@ -70,6 +73,48 @@ class RotasAtendimentoTest {
             RotasAtendimento.MEUS_ATENDIMENTOS,
             rotaInicialDoAtendimento(usuario(TipoDeOrganizacao.CLIENTE, ehAdmin = false)),
         )
+    }
+
+    // Um teste por perfil para a tela de detalhe. Técnico é quem não é admin e não é de cliente; o Distribuidor
+    // Admin tem a tela própria de leitura; o resto (Netafim Admin e cliente) fica no detalhe de acompanhamento.
+
+    @Test
+    fun netafimAdminVeODetalheDeAcompanhamento() {
+        assertEquals(TipoDeDetalhe.CLIENTE, tipoDeDetalhePara(usuario(TipoDeOrganizacao.NETAFIM, ehAdmin = true)))
+    }
+
+    @Test
+    fun netafimUsuarioVeODetalheDoTecnico() {
+        assertEquals(TipoDeDetalhe.TECNICO, tipoDeDetalhePara(usuario(TipoDeOrganizacao.NETAFIM, ehAdmin = false)))
+    }
+
+    @Test
+    fun distribuidorAdminVeODetalheDoDistribuidor() {
+        assertEquals(
+            TipoDeDetalhe.DISTRIBUIDOR,
+            tipoDeDetalhePara(usuario(TipoDeOrganizacao.DISTRIBUIDOR, ehAdmin = true)),
+        )
+    }
+
+    @Test
+    fun distribuidorUsuarioVeODetalheDoTecnico() {
+        // É o caso que mudou: antes todo distribuidor caía na tela de leitura, agora o usuário comum tem o
+        // botão de iniciar, porque também é técnico.
+        assertEquals(
+            TipoDeDetalhe.TECNICO,
+            tipoDeDetalhePara(usuario(TipoDeOrganizacao.DISTRIBUIDOR, ehAdmin = false)),
+        )
+    }
+
+    @Test
+    fun clienteAdminVeODetalheDeAcompanhamento() {
+        assertEquals(TipoDeDetalhe.CLIENTE, tipoDeDetalhePara(usuario(TipoDeOrganizacao.CLIENTE, ehAdmin = true)))
+    }
+
+    @Test
+    fun clienteUsuarioVeODetalheDeAcompanhamento() {
+        // Cliente sem admin não é técnico: a definição exclui organizações do tipo Cliente.
+        assertEquals(TipoDeDetalhe.CLIENTE, tipoDeDetalhePara(usuario(TipoDeOrganizacao.CLIENTE, ehAdmin = false)))
     }
 
     @Test
