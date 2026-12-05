@@ -89,7 +89,7 @@ object ValidadorRelatorio {
         val config = CatalogoMotivoCampoRelatorio.configuracaoPara(motivo)
         return when (etapa) {
             EtapaRelatorio.CONSTATACOES -> {
-                if (config.tipoAtendimentoObrigatorio && rascunho.tipoAtendimento.isBlank()) {
+                if (config.tipoAtendimentoObrigatorio && rascunho.tipoAtendimento == null) {
                     return "Informe o tipo de atendimento para ${motivo.titulo}."
                 }
                 if (config.descricaoConstatacoesObrigatoria && rascunho.descricaoConstatacoes.isBlank()) {

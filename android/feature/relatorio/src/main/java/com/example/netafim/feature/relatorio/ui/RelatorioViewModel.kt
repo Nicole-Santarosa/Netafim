@@ -9,6 +9,7 @@ import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.RelatorioUiState
+import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,7 +111,7 @@ class RelatorioViewModel(
         }
     }
 
-    fun atualizarTipoAtendimento(valor: String) {
+    fun atualizarTipoAtendimento(valor: TipoAtendimento) {
         _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoAtendimento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 

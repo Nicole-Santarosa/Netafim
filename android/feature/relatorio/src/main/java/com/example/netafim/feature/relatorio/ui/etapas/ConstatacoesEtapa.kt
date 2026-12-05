@@ -1,5 +1,7 @@
 package com.example.netafim.feature.relatorio.ui.etapas
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,18 +10,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
+import com.example.netafim.feature.relatorio.model.TipoAtendimento
 
 @Composable
 fun ConstatacoesEtapa(
     rascunho: RelatorioRascunho,
-    onTipoAtendimentoChange: (String) -> Unit,
+    onTipoAtendimentoChange: (TipoAtendimento) -> Unit,
     onDescricaoConstatacoesChange: (String) -> Unit,
     onTipoTreinamentoChange: (String) -> Unit,
     onLocalTreinamentoChange: (String) -> Unit,
@@ -43,12 +49,29 @@ fun ConstatacoesEtapa(
         Text(text = "Motivo: ${motivo.titulo}")
 
         if (motivo == MotivoAtendimento.DIGITAL_FARMING || motivo == MotivoAtendimento.DUVIDAS) {
-            OutlinedTextField(
-                value = rascunho.tipoAtendimento,
-                onValueChange = onTipoAtendimentoChange,
-                label = { Text("Tipo do Atendimento (Online / Presencial)") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Seleção controlada: só existem as duas opções aceitas pelo banco, então não
+            // há como digitar um valor inválido.
+            Text(text = "Tipo do atendimento")
+            Column(modifier = Modifier.selectableGroup()) {
+                TipoAtendimento.entries.forEach { opcao ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = rascunho.tipoAtendimento == opcao,
+                                onClick = { onTipoAtendimentoChange(opcao) },
+                                role = Role.RadioButton
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // O clique é tratado pela linha inteira, por isso o botão em si não
+                        // recebe onClick.
+                        RadioButton(selected = rascunho.tipoAtendimento == opcao, onClick = null)
+                        Text(text = opcao.titulo, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
         }
 
         if (motivo == MotivoAtendimento.TREINAMENTO) {

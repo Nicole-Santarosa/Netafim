@@ -187,6 +187,16 @@ object CatalogoMotivoCampoRelatorio {
         }
 }
 
+/**
+ * Forma como o atendimento foi realizado. Os códigos são os mesmos aceitos pelo CHECK
+ * ck_atend_tipo_atendimento do banco e pelo contrato de atendimentos. O valor pertence ao
+ * atendimento, não ao relatório; aqui ele só é escolhido dentro da tela do relatório.
+ */
+enum class TipoAtendimento(val codigoBanco: String, val titulo: String) {
+    ONLINE("online", "Online"),
+    PRESENCIAL("presencial", "Presencial")
+}
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
@@ -195,7 +205,8 @@ data class RelatorioRascunho(
     // Fica nulo até haver um motivo válido. Não existe motivo padrão: sem ele o relatório
     // não avança nem é salvo, para não gravar uma classificação que ninguém escolheu.
     val motivo: MotivoAtendimento? = null,
-    val tipoAtendimento: String = "",
+    // Fica nulo até a pessoa escolher Online ou Presencial.
+    val tipoAtendimento: TipoAtendimento? = null,
     val tipoTreinamento: String = "",
     val localTreinamento: String = "",
     val qtdPessoasTreinadas: String = "",

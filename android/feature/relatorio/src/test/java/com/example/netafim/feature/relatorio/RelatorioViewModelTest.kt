@@ -9,6 +9,7 @@ import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.OrigemCapturaEvidencia
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
+import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import com.example.netafim.feature.relatorio.model.TipoEvidencia
 import com.example.netafim.feature.relatorio.ui.RelatorioViewModel
 import java.io.File
@@ -205,7 +206,7 @@ class RelatorioViewModelTest {
         vm.atualizarMotivo(MotivoAtendimento.DIGITAL_FARMING)
         assertFalse(vm.avancarEtapa())
 
-        vm.atualizarTipoAtendimento("Presencial")
+        vm.atualizarTipoAtendimento(TipoAtendimento.PRESENCIAL)
         vm.atualizarDescricaoConstatacoes("Falha de comunicação no nó")
         assertFalse(vm.avancarEtapa())
 
@@ -226,6 +227,30 @@ class RelatorioViewModelTest {
     }
 
     @Test
+    fun tipoAtendimentoUsaCodigosDoContrato() {
+        assertEquals("online", TipoAtendimento.ONLINE.codigoBanco)
+        assertEquals("presencial", TipoAtendimento.PRESENCIAL.codigoBanco)
+    }
+
+    @Test
+    fun digitalFarmingSemTipoAtendimentoSelecionadoNaoAvanca() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val evConst = criarArquivoValido("df_sem_tipo.jpg")
+
+        vm.atualizarMotivo(MotivoAtendimento.DIGITAL_FARMING)
+        // Tudo da etapa preenchido, menos o tipo de atendimento.
+        vm.atualizarDescricaoConstatacoes("Falha de comunicação no nó")
+        vm.adicionarEvidencia(evidenciaReal("ev-df-sem-tipo", EtapaEvidencia.CONSTATACAO, evConst))
+
+        assertFalse(vm.avancarEtapa())
+        assertEquals(EtapaRelatorio.CONSTATACOES, vm.uiState.value.etapaAtual)
+        assertEquals(
+            "Informe o tipo de atendimento para ${MotivoAtendimento.DIGITAL_FARMING.titulo}.",
+            vm.uiState.value.mensagemErro
+        )
+    }
+
+    @Test
     fun duvidasValidaTipoAtendimentoConstatacaoEvidenciaEConclusao() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val evConst = criarArquivoValido("duv_const.jpg")
@@ -233,7 +258,7 @@ class RelatorioViewModelTest {
         vm.atualizarMotivo(MotivoAtendimento.DUVIDAS)
         assertFalse(vm.avancarEtapa())
 
-        vm.atualizarTipoAtendimento("Online")
+        vm.atualizarTipoAtendimento(TipoAtendimento.ONLINE)
         vm.atualizarDescricaoConstatacoes("Dúvida sobre programação de pulso")
         vm.adicionarEvidencia(evidenciaReal("ev-duv", EtapaEvidencia.CONSTATACAO, evConst))
         assertTrue(vm.avancarEtapa())
@@ -398,7 +423,7 @@ class RelatorioViewModelTest {
         val assCli = criarArquivoValido("cli_${motivo.codigoBanco}.png")
         return RelatorioRascunho(
             motivo = motivo,
-            tipoAtendimento = "Presencial",
+            tipoAtendimento = TipoAtendimento.PRESENCIAL,
             tipoTreinamento = "Operação/Manutenção",
             localTreinamento = "Fazenda Bela Vista",
             qtdPessoasTreinadas = "10",
@@ -675,7 +700,7 @@ class RelatorioViewModelTest {
         assertEquals("Motivo do atendimento não informado. O relatório não pode ser salvo.", erroInicial)
 
         vm.atualizarDescricaoConstatacoes("texto")
-        vm.atualizarTipoAtendimento("online")
+        vm.atualizarTipoAtendimento(TipoAtendimento.ONLINE)
         vm.atualizarConclusaoVisita("ok")
         vm.selecionarEtapa(EtapaRelatorio.PLANO_ACAO)
         vm.voltarEtapa()
