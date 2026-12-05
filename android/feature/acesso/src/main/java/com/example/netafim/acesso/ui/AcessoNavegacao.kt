@@ -169,7 +169,7 @@ fun NavGraphBuilder.telaPerfil(navController: NavHostController) {
     }
 }
 
-/** Permissões por perfil (RF20): a lista dos perfis e a edição de um deles, só para o Netafim Admin. */
+/** Permissões por perfil (RF05): a lista dos perfis e a edição de um deles, só para o Netafim Admin. */
 fun NavGraphBuilder.telasPermissoes(navController: NavHostController) {
     composable(RotasAcesso.PERMISSOES) {
         PerfisRota(

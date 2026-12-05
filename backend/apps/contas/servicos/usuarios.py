@@ -385,7 +385,7 @@ TRANSICOES_SITUACAO = {
 
 @transaction.atomic
 def alterar_situacao(ator: Usuario, alvo: Usuario, nova: str, *, request=None) -> Usuario:
-    """Ativar e desativar (RF16). Bloquear e desbloquear é exclusivo do Netafim Admin."""
+    """Ativar e desativar (RF04). Bloquear e desbloquear é exclusivo do Netafim Admin."""
     _exigir(ator, Permissao.EDITAR_USUARIO)
     _exigir_gestao(ator, alvo)
     alvo = Usuario.objects.select_for_update(of=("self",)).select_related("perfil").get(pk=alvo.pk)

@@ -8,12 +8,14 @@
 
 ## 1. O que o módulo faz
 
+Numeração dos RF conforme o Documento de Requisitos atual (RF01 a RF25), conferida na rastreabilidade do MER final (seção 4): RF04 é a gestão de usuários e RF05 a hierarquia de perfis e as permissões. Os RNF desta tabela ainda seguem a numeração antiga e serão revistos.
+
 | Requisito | O que o aplicativo entrega |
 |---|---|
 | RF01 Realizar login | Login com e-mail e senha; segundo fator (código do aplicativo autenticador) quando a conta tem MFA; "Esqueci minha senha"; entrada pelo link do e-mail (convite e redefinição) |
-| RF02 Controlar níveis de acesso | A sessão guarda o perfil e as permissões; as telas só mostram o que a pessoa pode fazer; a API continua sendo quem decide |
-| RF16 Gerenciar usuários | Lista, detalhe, novo usuário (convite), editar nome e telefone, ativar, desativar, definir perfil, reenviar convite e excluir; aprovação de cadastros pendentes (Netafim Admin) |
-| RF20 Gerenciar permissões | Permissões por perfil: lista dos perfis e edição das permissões de cada um (só Netafim Admin) |
+| RF05 Hierarquia de perfis e níveis de acesso | A sessão guarda o perfil e as permissões; as telas só mostram o que a pessoa pode fazer; a API continua sendo quem decide |
+| RF04 Gerenciar usuários | Lista, detalhe, novo usuário (convite), editar nome e telefone, ativar, desativar, definir perfil, reenviar convite e excluir; aprovação de cadastros pendentes (Netafim Admin) |
+| RF05 Gerenciar permissões | Permissões por perfil: lista dos perfis e edição das permissões de cada um (só Netafim Admin) |
 | RNF17 a RNF23 e LGPD | Cadastro com aviso de privacidade e aceite; trocar senha; MFA; Privacidade e meus dados (pedidos do titular e cópia dos próprios dados) |
 
 ---
@@ -81,7 +83,7 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 
 Lista, cadastro, ativar e desativar dos domínios aceitos para a Netafim e para cada distribuidor (RNF18). O domínio é validado no aparelho (formato, sem `@`, em minúsculas) e de novo no servidor; domínio de distribuidor exige escolher o distribuidor. Atalho na tela inicial, só para o Netafim Admin. **Não há exclusão**: o servidor não oferece `DELETE` (o `app_django` só tem `select`, `insert` e `update` na tabela); o domínio se desativa, o que já impede novas aprovações com ele. Uma versão anterior deste PR tinha o botão "Excluir"; ele foi retirado depois que o teste no aparelho, contra o banco real, devolveu 500 (`permission denied`).
 
-### 2.4 Permissões por perfil (RF20)
+### 2.4 Permissões por perfil (RF05)
 
 `aprovar_cadastro` e `definir_perfil` ficam **travadas** no Netafim Admin (a API também recusa com `permissao_essencial`). A mudança vale já na próxima requisição de cada pessoa com o perfil; o app atualiza o perfil de quem está logado.
 

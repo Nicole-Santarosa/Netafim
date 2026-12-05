@@ -17,7 +17,7 @@ data class PerfisEstado(
     val erro: String? = null,
 )
 
-/** Lista dos perfis de acesso com quantas permissões cada um concede (RF20, só para o Netafim Admin). */
+/** Lista dos perfis de acesso com quantas permissões cada um concede (RF05, só para o Netafim Admin). */
 class PerfisViewModel(private val repositorio: RepositorioPerfis) : ViewModel() {
 
     private val _estado = MutableStateFlow(PerfisEstado())

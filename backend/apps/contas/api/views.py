@@ -276,7 +276,7 @@ class PerfilViewSet(viewsets.ReadOnlyModelViewSet):
     @extend_schema(request=s.PermissoesDoPerfilSerializer, responses=s.PerfilSerializer)
     @action(detail=True, methods=["put"], permission_classes=[SomenteNetafimAdmin])
     def permissoes(self, request, id_perfil=None):
-        """Substitui as permissões do perfil (RF20 – gerenciar permissões)."""
+        """Substitui as permissões do perfil (RF05 – gerenciar permissões)."""
         perfil = self.get_object()
         entrada = s.PermissoesDoPerfilSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)

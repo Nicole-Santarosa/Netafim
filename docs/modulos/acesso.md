@@ -6,14 +6,16 @@
 
 ## O que este módulo faz
 
+Numeração dos RF conforme o Documento de Requisitos atual (RF01 a RF25), conferida na rastreabilidade do MER final (seção 4): RF04 é a gestão de usuários e RF05 a hierarquia de perfis e as permissões. Os RNF desta tabela ainda seguem a numeração antiga e serão revistos.
+
 | Requisito | Onde está |
 |---|---|
 | RF01 / RNF17 – login | `POST /api/v1/auth/login`, tela de login |
-| RF02 / RNF20 – níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
+| RF05 / RNF20 – hierarquia dos seis perfis e níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
 | RNF18 – e-mail corporativo | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
 | RNF19 – validação do cliente final | autocadastro nasce `pendente`; só o Netafim Admin aprova |
-| RF16 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
-| RF20 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
+| RF04 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
+| RF05 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
 | LGPD – consentimento | aceite do aviso com versão e data no cadastro e no convite |
 
 ## O banco é a fonte da verdade
@@ -207,7 +209,7 @@ As telas de acesso seguem o protótipo do Figma (arquivo "Netafim", seção Aces
 | `feat/acesso-trocar-senha` | Trocar a própria senha (`POST me/senha`), em Meu perfil |
 | `feat/acesso-detalhe-usuario` | Detalhe do usuário: ativar, desativar, definir perfil, reenviar convite e excluir |
 | `feat/acesso-editar-usuario` | Editar nome e telefone (`PATCH usuarios/{id}`) |
-| `feat/acesso-permissoes-perfil` | Permissões por perfil (RF20), só para o Netafim Admin |
+| `feat/acesso-permissoes-perfil` | Permissões por perfil (RF05), só para o Netafim Admin |
 
 Os botões do detalhe seguem `acoesPermitidas(ator, alvo)`: ninguém gerencia a si mesmo, o Netafim Admin gerencia todos, e admin de distribuidor ou de cliente só gerencia usuários de nível Usuário da própria organização. A API continua decidindo e qualquer recusa vira mensagem. As telas novas têm testes automatizados (161 no módulo `:feature:acesso`), mas ainda **não foram conferidas no aparelho**.
 ## Pontos para alinhar com o grupo
