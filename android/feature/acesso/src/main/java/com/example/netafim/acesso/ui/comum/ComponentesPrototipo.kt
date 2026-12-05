@@ -224,7 +224,7 @@ fun CampoDoPrototipo(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(esc(4)),
             ) {
-                // Ícone + texto: a informação nunca depende só da cor (RNF27).
+                // Ícone + texto: a informação nunca depende só da cor (RNF11).
                 Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = cores.error, modifier = Modifier.size(esc(14)))
                 Text(erro, color = cores.error, style = estilo(12))
             }

@@ -65,7 +65,7 @@ private val SombraDoBotaoHd = Color(0x663B98FF)
 /**
  * Campo do "HD 01 — Login": rótulo de 11,5 sp acima e caixa branca de 52 dp com raio 12, borda de
  * 1,5 dp, ícone de 20 dp à esquerda e a dica (placeholder) em cinza. Com [erro], a borda e a mensagem
- * usam a cor de erro do tema (a informação nunca depende só da cor: há ícone e texto, RNF27).
+ * usam a cor de erro do tema (a informação nunca depende só da cor: há ícone e texto, RNF11).
  */
 @Composable
 fun CampoHd(

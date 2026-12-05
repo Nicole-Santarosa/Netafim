@@ -42,7 +42,7 @@ data class DominiosEstado(
 )
 
 /**
- * Domínios de e-mail corporativos (RNF18), só para o Netafim Admin: listar, cadastrar, ativar e desativar.
+ * Domínios de e-mail corporativos (RF02, RF03 e RN02), só para o Netafim Admin: listar, cadastrar, ativar e desativar.
  * Não há exclusão: o `app_django` só tem select, insert e update na tabela. A API continua sendo quem decide; as recusas aparecem como mensagem.
  */
 class DominiosViewModel(

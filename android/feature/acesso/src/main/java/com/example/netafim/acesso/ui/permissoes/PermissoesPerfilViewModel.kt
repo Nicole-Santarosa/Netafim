@@ -35,7 +35,7 @@ data class PermissoesPerfilEstado(
 }
 
 /**
- * Edita as permissões de um perfil (RF20): marca e desmarca, e só salva quando algo mudou. As permissões
+ * Edita as permissões de um perfil (RF05): marca e desmarca, e só salva quando algo mudou. As permissões
  * essenciais do Netafim Admin ficam travadas (a API também recusa). Depois de salvar, atualiza o perfil da
  * própria pessoa, porque a mudança pode valer para ela mesma.
  */
