@@ -20,6 +20,8 @@
     <string name="inicio_perfil_e_organizacao">%1$s · %2$s</string>
     <string name="inicio_atendimentos_titulo">Atendimentos</string>
     <string name="inicio_atendimentos_descricao">Os módulos de atendimento vão ocupar este espaço.</string>
-    <string name="inicio_relatorio_exemplo_titulo">Relatório (exemplo, temporário)</string>
+    <string name="inicio_relatorio_exemplo_pos_venda_titulo">Relatório de exemplo: Pós-venda (temporário)</string>
+    <string name="inicio_relatorio_exemplo_digital_farming_titulo">Relatório de exemplo: Digital Farming (temporário)</string>
+    <string name="inicio_relatorio_exemplo_treinamento_titulo">Relatório de exemplo: Treinamento (temporário)</string>
     <string name="inicio_relatorio_exemplo_descricao">Só em debug: abre o relatório com um atendimento fictício.</string>
 </resources>
