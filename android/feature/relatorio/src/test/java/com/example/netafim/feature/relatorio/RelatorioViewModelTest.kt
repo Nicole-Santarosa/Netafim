@@ -6,6 +6,7 @@ import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
+import com.example.netafim.feature.relatorio.model.FormaAssinatura
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.OrigemCapturaEvidencia
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
@@ -14,6 +15,7 @@ import com.example.netafim.feature.relatorio.model.TipoEvidencia
 import com.example.netafim.feature.relatorio.ui.RelatorioViewModel
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +45,16 @@ class RelatorioViewModelTest {
         RelatorioViewModel(
             repositorio = repo,
             escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        )
+
+    // Instante fixo usado como relógio nos testes da data e hora da assinatura.
+    private val instanteFixo: Instant = Instant.parse("2026-12-04T13:05:00Z")
+
+    private fun criarVmComRelogioFixo(repo: RelatorioRepositorio): RelatorioViewModel =
+        RelatorioViewModel(
+            repositorio = repo,
+            escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            relogio = { instanteFixo }
         )
 
     private class FakeRelatorioRepositorio : RelatorioRepositorio {
@@ -628,6 +640,69 @@ class RelatorioViewModelTest {
         assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
         assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
         assertNull(vm.uiState.value.mensagemErro)
+    }
+
+    // A confirmação válida grava o instante do relógio, para o especialista e para o cliente.
+    @Test
+    fun confirmarAssinaturaRegistraDataHoraDoRelogio() {
+        val vm = criarVmComRelogioFixo(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_hora.png")
+        val assCli = criarArquivoValido("cli_hora.png")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Ana Souza")
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "Carlos Lima")
+
+        assertEquals(instanteFixo, vm.uiState.value.rascunho.assinaturaEspecialista.dataHoraCaptura)
+        assertEquals(instanteFixo, vm.uiState.value.rascunho.assinaturaCliente.dataHoraCaptura)
+    }
+
+    // Confirmação recusada (sem nome) não ganha data e hora.
+    @Test
+    fun assinaturaNaoConfirmadaNaoTemDataHora() {
+        val vm = criarVmComRelogioFixo(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_recusada.png")
+        val assCli = criarArquivoValido("cli_recusada.png")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "")
+
+        assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertNull(vm.uiState.value.rascunho.assinaturaEspecialista.dataHoraCaptura)
+        assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
+        assertNull(vm.uiState.value.rascunho.assinaturaCliente.dataHoraCaptura)
+    }
+
+    // Limpar a assinatura confirmada apaga também a data e hora da captura.
+    @Test
+    fun limparAssinaturaApagaDataHora() {
+        val vm = criarVmComRelogioFixo(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_limpar.png")
+        val assCli = criarArquivoValido("cli_limpar.png")
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Ana Souza")
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "Carlos Lima")
+        assertNotNull(vm.uiState.value.rascunho.assinaturaEspecialista.dataHoraCaptura)
+        assertNotNull(vm.uiState.value.rascunho.assinaturaCliente.dataHoraCaptura)
+
+        vm.limparAssinaturaEspecialista()
+        vm.limparAssinaturaCliente()
+
+        assertNull(vm.uiState.value.rascunho.assinaturaEspecialista.dataHoraCaptura)
+        assertNull(vm.uiState.value.rascunho.assinaturaCliente.dataHoraCaptura)
+    }
+
+    // O módulo só captura por desenho, então a forma registrada é sempre DESENHO.
+    @Test
+    fun assinaturaRegistraFormaDesenho() {
+        val vm = criarVmComRelogioFixo(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_forma.png")
+        val assCli = criarArquivoValido("cli_forma.png")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Ana Souza")
+        vm.confirmarAssinaturaCliente(assCli.absolutePath, "Carlos Lima")
+
+        assertEquals(FormaAssinatura.DESENHO, vm.uiState.value.rascunho.assinaturaEspecialista.forma)
+        assertEquals(FormaAssinatura.DESENHO, vm.uiState.value.rascunho.assinaturaCliente.forma)
+        assertEquals("desenho", vm.uiState.value.rascunho.assinaturaEspecialista.forma.codigoBanco)
     }
 
     // ---------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import com.example.netafim.feature.relatorio.domain.ValidadorRelatorio
 import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
+import com.example.netafim.feature.relatorio.model.FormaAssinatura
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.RelatorioUiState
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
@@ -16,11 +17,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 class RelatorioViewModel(
     private val repositorio: RelatorioRepositorio,
     private val escopoAssincrono: CoroutineScope? = null,
-    private val verificadorArquivo: (String?) -> Boolean = ValidadorRelatorio::arquivoValidoPadrao
+    private val verificadorArquivo: (String?) -> Boolean = ValidadorRelatorio::arquivoValidoPadrao,
+    // Relógio injetável para que os testes controlem a hora da captura da assinatura.
+    private val relogio: () -> Instant = { Instant.now() }
 ) : ViewModel() {
 
     private fun scope(): CoroutineScope = escopoAssincrono ?: viewModelScope
@@ -197,6 +201,10 @@ class RelatorioViewModel(
     fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String?, nomeAssinante: String) {
         val arquivoOk = verificadorArquivo(caminhoImagemLocal)
         val nome = nomeAssinante.trim()
+        val confirmada = arquivoOk && nome.isNotEmpty()
+        // O relógio é lido uma única vez, fora do update, que pode rodar mais de uma vez.
+        // Assinatura recusada não ganha data e hora.
+        val instanteCaptura = if (confirmada) relogio() else null
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
@@ -204,7 +212,9 @@ class RelatorioViewModel(
                         tipoAssinante = "especialista",
                         caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
                         nomeAssinante = nome,
-                        confirmada = arquivoOk && nome.isNotEmpty()
+                        confirmada = confirmada,
+                        dataHoraCaptura = instanteCaptura,
+                        forma = FormaAssinatura.DESENHO
                     )
                 ),
                 mensagemErro = when {
@@ -225,7 +235,8 @@ class RelatorioViewModel(
                         tipoAssinante = "especialista",
                         caminhoImagemLocal = null,
                         nomeAssinante = "",
-                        confirmada = false
+                        confirmada = false,
+                        dataHoraCaptura = null
                     )
                 ),
                 mensagemErro = null,
@@ -238,6 +249,10 @@ class RelatorioViewModel(
     fun confirmarAssinaturaCliente(caminhoImagemLocal: String?, nomeAssinante: String) {
         val arquivoOk = verificadorArquivo(caminhoImagemLocal)
         val nome = nomeAssinante.trim()
+        val confirmada = arquivoOk && nome.isNotEmpty()
+        // O relógio é lido uma única vez, fora do update, que pode rodar mais de uma vez.
+        // Assinatura recusada não ganha data e hora.
+        val instanteCaptura = if (confirmada) relogio() else null
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
@@ -245,7 +260,9 @@ class RelatorioViewModel(
                         tipoAssinante = "cliente",
                         caminhoImagemLocal = caminhoImagemLocal?.takeIf { it.isNotBlank() },
                         nomeAssinante = nome,
-                        confirmada = arquivoOk && nome.isNotEmpty()
+                        confirmada = confirmada,
+                        dataHoraCaptura = instanteCaptura,
+                        forma = FormaAssinatura.DESENHO
                     )
                 ),
                 mensagemErro = when {
@@ -266,7 +283,8 @@ class RelatorioViewModel(
                         tipoAssinante = "cliente",
                         caminhoImagemLocal = null,
                         nomeAssinante = "",
-                        confirmada = false
+                        confirmada = false,
+                        dataHoraCaptura = null
                     )
                 ),
                 mensagemErro = null,

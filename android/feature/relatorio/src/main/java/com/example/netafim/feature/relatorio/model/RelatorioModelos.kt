@@ -1,5 +1,7 @@
 package com.example.netafim.feature.relatorio.model
 
+import java.time.Instant
+
 enum class MotivoAtendimento(val codigoBanco: String, val titulo: String) {
     DIGITAL_FARMING("digital_farming", "Digital Farming"),
     DUVIDAS("duvidas", "Dúvidas"),
@@ -70,11 +72,25 @@ data class EvidenciaItem(
     val disponivel: Boolean = true
 )
 
+// Forma como a assinatura foi colhida. São os dois valores aceitos pelo CHECK da coluna
+// forma_assinatura da tabela assinatura. Por enquanto o módulo só captura por desenho.
+enum class FormaAssinatura(val codigoBanco: String) {
+    DESENHO("desenho"),
+    NOME_DIGITADO("nome_digitado")
+}
+
+// dataHoraCaptura é o instante em que o aparelho confirmou a assinatura (captura local) e é
+// o valor que vira data_hora no contrato de envio. Não é o registro definitivo do servidor:
+// data_criacao, a versão do relatório assinada e o hash são calculados pelo banco, e este
+// módulo nunca os preenche. A hora vem do relógio do aparelho e pode divergir da do servidor,
+// o que a sincronização resolve depois. Fica nula enquanto a assinatura não é confirmada.
 data class AssinaturaRegistro(
     val tipoAssinante: String, // "especialista" | "cliente"
     val caminhoImagemLocal: String?,
     val nomeAssinante: String = "",
-    val confirmada: Boolean = false
+    val confirmada: Boolean = false,
+    val dataHoraCaptura: Instant? = null,
+    val forma: FormaAssinatura = FormaAssinatura.DESENHO
 )
 
 data class ConfiguracaoMotivoRelatorio(
