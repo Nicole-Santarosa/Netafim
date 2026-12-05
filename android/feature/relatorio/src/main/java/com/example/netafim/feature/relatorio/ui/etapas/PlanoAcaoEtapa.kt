@@ -16,6 +16,7 @@ import com.example.netafim.feature.relatorio.model.CatalogoMotivoCampoRelatorio
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
+import com.example.netafim.feature.relatorio.model.TipoEvidencia
 
 @Composable
 fun PlanoAcaoEtapa(
@@ -85,13 +86,18 @@ internal fun ListaEvidenciasEtapa(
     onRemover: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Contagem por tipo dentro da lista exibida, para numerar "Foto 1", "Foto 2", "Vídeo 1"...
+        val contagemPorTipo = mutableMapOf<TipoEvidencia, Int>()
         itens.forEach { item ->
+            val posicao = (contagemPorTipo[item.tipo] ?: 0) + 1
+            contagemPorTipo[item.tipo] = posicao
+            val rotulo = rotuloEvidencia(item.tipo, posicao)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val estadoArquivo = if (item.disponivel) item.nomeArquivo else "${item.nomeArquivo} (indisponível)"
-                Text(text = "[${item.tipo.codigoBanco}] $estadoArquivo")
+                val textoItem = if (item.disponivel) rotulo else "$rotulo (indisponível)"
+                Text(text = textoItem)
                 OutlinedButton(onClick = { onRemover(item.id) }) {
                     Text("Remover")
                 }
