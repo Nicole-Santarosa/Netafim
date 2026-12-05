@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.netafim.BuildConfig
 import com.example.netafim.acesso.AcessoGrafo
 import com.example.netafim.acesso.ui.RotasAcesso
 import com.example.netafim.acesso.ui.grafoAcesso
@@ -29,6 +30,8 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.feature.relatorio.ui.rotaRelatorio
+import com.example.netafim.feature.relatorio.ui.telaRelatorio
 
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
@@ -67,6 +70,8 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telaDominios(navController)
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
+        // Registra a tela do relatório de resolução no grafo do app.
+        telaRelatorio()
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
             val alteracoesDeFoto by AcessoGrafo.fotos.alteracoes.collectAsStateWithLifecycle()
@@ -90,6 +95,21 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 aoAbrirPermissoes = { navController.navigate(RotasAcesso.PERMISSOES) },
                 aoAbrirPedidosPrivacidade = { navController.navigate(RotasAcesso.FILA_PRIVACIDADE) },
                 aoAbrirDominios = { navController.navigate(RotasAcesso.DOMINIOS) },
+                // TEMPORÁRIO: atalho que só existe em debug e abre o relatório com um
+                // atendimento fictício. Será trocado pela navegação real da tela de
+                // atendimento, que passará os dados verdadeiros do atendimento.
+                aoAbrirRelatorioExemplo = if (BuildConfig.DEBUG) {
+                    {
+                        navController.navigate(
+                            rotaRelatorio(
+                                idAtendimento = "EXEMPLO-TEMP-0001",
+                                numeroOs = "OS-EXEMPLO-0001",
+                                dataConclusao = "2026-12-04",
+                                motivoCodigo = "pos_venda",
+                            )
+                        )
+                    }
+                } else null,
             )
         }
     }

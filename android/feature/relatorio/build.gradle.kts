@@ -57,6 +57,9 @@ dependencies {
     // Coroutines para Android: dá o dispatcher principal (Main) que o
     // viewModelScope usa e as ferramentas de fluxo (StateFlow).
     implementation(libs.kotlinx.coroutines.android)
+    // Navegação do Compose: permite registrar a tela do relatório no NavHost
+    // do :app (composable, navArgument e NavType) por meio do RelatorioNavegacao.
+    implementation(libs.androidx.navigation.compose)
 
     // Testes unitários do ViewModel, do validador e do armazenamento local.
     testImplementation(libs.junit)

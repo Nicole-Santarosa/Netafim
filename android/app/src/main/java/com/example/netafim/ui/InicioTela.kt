@@ -56,6 +56,7 @@ fun InicioTela(
     aoAbrirPermissoes: () -> Unit,
     aoAbrirPedidosPrivacidade: () -> Unit,
     aoAbrirDominios: () -> Unit,
+    aoAbrirRelatorioExemplo: (() -> Unit)? = null,
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
     val primeiroNome = nome.trim().substringBefore(' ')
@@ -132,6 +133,19 @@ fun InicioTela(
                     )
                 }
             }
+            Spacer(Modifier.height(esc(24)))
+        }
+
+        // TEMPORÁRIO: atalho de teste para abrir o relatório com dados fictícios. Só aparece
+        // quando o app entrega o callback (builds de debug) e sai quando a navegação real
+        // da tela de atendimento for ligada.
+        if (aoAbrirRelatorioExemplo != null) {
+            AtalhoEmCartao(
+                icone = Icons.Outlined.Info,
+                titulo = stringResource(R.string.inicio_relatorio_exemplo_titulo),
+                descricao = stringResource(R.string.inicio_relatorio_exemplo_descricao),
+                aoClicar = aoAbrirRelatorioExemplo,
+            )
             Spacer(Modifier.height(esc(24)))
         }
 

@@ -20,4 +20,6 @@
     <string name="inicio_perfil_e_organizacao">%1$s · %2$s</string>
     <string name="inicio_atendimentos_titulo">Atendimentos</string>
     <string name="inicio_atendimentos_descricao">Os módulos de atendimento vão ocupar este espaço.</string>
+    <string name="inicio_relatorio_exemplo_titulo">Relatório (exemplo, temporário)</string>
+    <string name="inicio_relatorio_exemplo_descricao">Só em debug: abre o relatório com um atendimento fictício.</string>
 </resources>
