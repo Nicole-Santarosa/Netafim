@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_marca">Netafim</string>
+    <string name="ui_notificacoes">Notificações</string>
+    <plurals name="ui_notificacoes_nao_lidas">
+        <item quantity="one">Notificações, %d não lida</item>
+        <item quantity="other">Notificações, %d não lidas</item>
+    </plurals>
+</resources>
