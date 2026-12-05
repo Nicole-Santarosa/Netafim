@@ -38,8 +38,9 @@ android {
 }
 
 dependencies {
-    // Modelos e regras puras (status, motivo, protocolo e busca).
-    implementation(project(":core:modelo"))
+    // Modelos e regras puras (status, motivo, protocolo e busca). Vai como api, e não implementation, porque o
+    // app raiz precisa enxergar AtendimentoRepository e SessaoDoUsuario para chamar telasAtendimento.
+    api(project(":core:modelo"))
 
     // Compose: o BOM fixa as versões de todas as bibliotecas Compose, por isso as demais não têm versão.
     implementation(platform(libs.androidx.compose.bom))

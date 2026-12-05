@@ -40,10 +40,11 @@ import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.SituacaoDeSincronizacao
 import com.example.netafim.core.modelo.StatusAtendimento
 
-// Detalhe do atendimento para o técnico. Tela sem estado: mostra os dados que receber e só chama
-// aoIniciar quando o técnico toca no botão. O que acontece depois do clique (chamada ao servidor e
-// os passos seguintes do técnico) não é desta tela. O botão só aparece quando o status permite
-// iniciar; nos outros status a tela é só de leitura. "iniciando" desabilita o botão e mostra o
+// Detalhe do atendimento para o técnico, que pode ser da Netafim (Netafim Usuário) ou do distribuidor
+// (Distribuidor Usuário); a tela é a mesma para os dois. Tela sem estado: mostra os dados que receber e
+// só chama aoIniciar quando o técnico toca no botão. O que acontece depois do clique (chamada ao
+// servidor e os passos seguintes do técnico) não é desta tela. O botão só aparece quando o status
+// permite iniciar; nos outros status a tela é só de leitura. "iniciando" desabilita o botão e mostra o
 // indicador de progresso enquanto o pedido está a caminho. "erro" é o do último pedido de iniciar (nulo
 // quando não há) e aoDispensarErro avisa que o técnico fechou o aviso.
 @Composable
