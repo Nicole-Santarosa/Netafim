@@ -6,10 +6,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +31,6 @@ import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.PlanoAcaoEtapa
-import com.example.netafim.feature.relatorio.ui.theme.NetafimRelatorioTheme
 
 const val ROTA_RELATORIO_TECNICO = "relatorio_tecnico"
 
@@ -139,12 +142,21 @@ fun RelatorioRota(
     val state by viewModel.uiState.collectAsState()
     val rascunho = state.rascunho
 
-    NetafimRelatorioTheme {
+    // Herda o tema do app. O fundo vem do tema, e o conteúdo respeita as barras do sistema e o
+    // teclado para que o cabeçalho e os botões nunca fiquem escondidos embaixo delas.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
         Column(
-            modifier = modifier.fillMaxSize().padding(16.dp),
+            modifier = modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // As etapas ocupam o espaço que sobra e rolam; os botões abaixo ficam fixos no rodapé.
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Etapa ${state.etapaAtual.ordem}/4: ${state.etapaAtual.titulo}",
                     style = MaterialTheme.typography.titleMedium
