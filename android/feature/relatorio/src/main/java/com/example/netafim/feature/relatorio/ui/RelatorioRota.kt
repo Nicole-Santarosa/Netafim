@@ -1,0 +1,270 @@
+package com.example.netafim.feature.relatorio.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
+import com.example.netafim.feature.relatorio.model.EtapaEvidencia
+import com.example.netafim.feature.relatorio.model.EtapaRelatorio
+import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
+import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
+import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
+import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
+import com.example.netafim.feature.relatorio.ui.etapas.PlanoAcaoEtapa
+
+const val ROTA_RELATORIO_TECNICO = "relatorio_tecnico"
+
+@Composable
+fun RelatorioRota(
+    viewModel: RelatorioViewModel,
+    modifier: Modifier = Modifier,
+    idRelatorio: String = "",
+    idAtendimento: String = "",
+    numeroOs: String = "",
+    dataConclusao: String = "",
+    motivoCodigo: String = "",
+    // Tipos de treinamento entregues por quem usa o módulo; o módulo não define nenhum.
+    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList()
+) {
+    // Repassa a lista ao ViewModel sempre que ela mudar.
+    LaunchedEffect(opcoesTipoTreinamento) {
+        viewModel.definirOpcoesTipoTreinamento(opcoesTipoTreinamento)
+    }
+
+    LaunchedEffect(idRelatorio, idAtendimento, numeroOs, dataConclusao, motivoCodigo) {
+        if (
+            idRelatorio.isNotBlank() ||
+            idAtendimento.isNotBlank() ||
+            numeroOs.isNotBlank() ||
+            dataConclusao.isNotBlank() ||
+            motivoCodigo.isNotBlank()
+        ) {
+            viewModel.iniciarRelatorio(
+                idRelatorio = idRelatorio,
+                idAtendimento = idAtendimento,
+                numeroOs = numeroOs,
+                dataConclusao = dataConclusao,
+                motivoCodigo = motivoCodigo
+            )
+        }
+    }
+
+    val context = LocalContext.current
+    val armazenamento = remember(context) { EvidenciaArmazenamentoLocal(context) }
+    val evidenciasControlador = rememberRelatorioEvidenciasControlador(viewModel = viewModel)
+    val abrirSeletorPdf = rememberPdfAnexoLauncher(viewModel = viewModel)
+
+    RelatorioRota(
+        viewModel = viewModel,
+        onCapturarFotoConstatacao = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.CONSTATACAO)
+        },
+        onCapturarVideoConstatacao = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.CONSTATACAO)
+        },
+        onCapturarFotoAtividade = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.ATIVIDADE)
+        },
+        onCapturarVideoAtividade = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.ATIVIDADE)
+        },
+        // Foto e vídeo do atendimento (etapa 'geral' no banco). Usa o mesmo controlador das
+        // outras etapas, só mudando a etapa; é o que cumpre evidencia_geral em Programação de
+        // Feiras e Treinamento (fn_valida_finalizacao, linhas 1815 a 1818).
+        onCapturarFotoGeral = {
+            evidenciasControlador.iniciarCapturaFoto(EtapaEvidencia.GERAL)
+        },
+        onCapturarVideoGeral = {
+            evidenciasControlador.iniciarCapturaVideo(EtapaEvidencia.GERAL)
+        },
+        onSelecionarPdfAnexo = abrirSeletorPdf,
+        // O nome digitado na tela de assinatura chega junto com os traços e segue para o
+        // ViewModel, que grava em nome_assinante (NOT NULL no banco, linha 662).
+        onExportarAssinaturaEspecialista = { tracos, largura, altura, nome ->
+            armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "especialista")
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaEspecialista(caminho, nome) }
+                .onFailure { erro ->
+                    viewModel.registrarFalhaEvidenciaOuAssinatura(
+                        erro.message ?: "Falha ao exportar assinatura do especialista."
+                    )
+                }
+        },
+        onExportarAssinaturaCliente = { tracos, largura, altura, nome ->
+            armazenamento.exportarAssinaturaPngProporcional(tracos, largura, altura, "cliente")
+                .onSuccess { caminho -> viewModel.confirmarAssinaturaCliente(caminho, nome) }
+                .onFailure { erro ->
+                    viewModel.registrarFalhaEvidenciaOuAssinatura(
+                        erro.message ?: "Falha ao exportar assinatura do cliente."
+                    )
+                }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun RelatorioRota(
+    viewModel: RelatorioViewModel,
+    onCapturarFotoConstatacao: () -> Unit,
+    onCapturarVideoConstatacao: () -> Unit,
+    onCapturarFotoAtividade: () -> Unit,
+    onCapturarVideoAtividade: () -> Unit,
+    // Captura de foto e vídeo na etapa geral; a tela de Plano de Ação só usa nos motivos
+    // em que o catálogo exige evidência geral.
+    onCapturarFotoGeral: () -> Unit,
+    onCapturarVideoGeral: () -> Unit,
+    onSelecionarPdfAnexo: () -> Unit,
+    // Traços da assinatura, largura e altura do quadro e o nome de quem assinou.
+    onExportarAssinaturaEspecialista: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
+    onExportarAssinaturaCliente: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsState()
+    val rascunho = state.rascunho
+
+    // Herda o tema do app. O fundo vem do tema, e o conteúdo respeita as barras do sistema e o
+    // teclado para que o cabeçalho e os botões nunca fiquem escondidos embaixo delas.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // As etapas ocupam o espaço que sobra e rolam; os botões abaixo ficam fixos no rodapé.
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Etapa ${state.etapaAtual.ordem}/4: ${state.etapaAtual.titulo}",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                // O erro do motivo vem primeiro. Se não há motivo e nenhum erro foi registrado
+                // (a rota abriu com argumentos vazios), mostra o aviso padrão.
+                val erroMotivoExibido = state.erroMotivo
+                    ?: RelatorioViewModel.MENSAGEM_MOTIVO_NAO_INFORMADO.takeIf { rascunho.motivo == null }
+                erroMotivoExibido?.let { erro ->
+                    Text(
+                        text = erro,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                // Evita repetir a mesma frase quando a mensagem geral é a do próprio motivo.
+                state.mensagemErro?.takeIf { it != erroMotivoExibido }?.let { erro ->
+                    Text(
+                        text = erro,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                if (state.salvoComSucesso) {
+                    Text(
+                        text = "Fluxo validado e enviado ao repositório.",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                when (state.etapaAtual) {
+                    EtapaRelatorio.CONSTATACOES -> ConstatacoesEtapa(
+                        rascunho = rascunho,
+                        onTipoAtendimentoChange = viewModel::atualizarTipoAtendimento,
+                        onDescricaoConstatacoesChange = viewModel::atualizarDescricaoConstatacoes,
+                        opcoesTipoTreinamento = state.opcoesTipoTreinamento,
+                        onTipoTreinamentoChange = viewModel::alternarTipoTreinamento,
+                        onLocalTreinamentoChange = viewModel::atualizarLocalTreinamento,
+                        onQtdPessoasTreinadasChange = viewModel::atualizarQtdPessoasTreinadas,
+                        onCapturarFotoConstatacao = onCapturarFotoConstatacao,
+                        onCapturarVideoConstatacao = onCapturarVideoConstatacao,
+                        onRemoverEvidencia = viewModel::removerEvidencia
+                    )
+
+                    EtapaRelatorio.ATIVIDADES -> AtividadesEtapa(
+                        rascunho = rascunho,
+                        onAtividadesExecutadasChange = viewModel::atualizarAtividadesExecutadas,
+                        onCapturarFotoAtividade = onCapturarFotoAtividade,
+                        onCapturarVideoAtividade = onCapturarVideoAtividade,
+                        onRemoverEvidencia = viewModel::removerEvidencia
+                    )
+
+                    EtapaRelatorio.PLANO_ACAO -> PlanoAcaoEtapa(
+                        rascunho = rascunho,
+                        onPlanoAcaoChange = viewModel::atualizarPlanoAcao,
+                        onConclusaoVisitaChange = viewModel::atualizarConclusaoVisita,
+                        onCapturarFotoGeral = onCapturarFotoGeral,
+                        onCapturarVideoGeral = onCapturarVideoGeral,
+                        onSelecionarPdfAnexo = onSelecionarPdfAnexo,
+                        onRemoverEvidencia = viewModel::removerEvidencia
+                    )
+
+                    EtapaRelatorio.ASSINATURA -> AssinaturaEtapa(
+                        assinaturaEspecialista = rascunho.assinaturaEspecialista,
+                        assinaturaCliente = rascunho.assinaturaCliente,
+                        onExportarAssinaturaEspecialista = onExportarAssinaturaEspecialista,
+                        onLimparAssinaturaEspecialista = viewModel::limparAssinaturaEspecialista,
+                        onExportarAssinaturaCliente = onExportarAssinaturaCliente,
+                        onLimparAssinaturaCliente = viewModel::limparAssinaturaCliente
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (state.etapaAtual.anterior() != null) {
+                    OutlinedButton(
+                        onClick = viewModel::voltarEtapa,
+                        enabled = !state.salvando
+                    ) {
+                        Text("Voltar")
+                    }
+                }
+
+                if (state.etapaAtual != EtapaRelatorio.ASSINATURA) {
+                    Button(
+                        onClick = { viewModel.avancarEtapa() },
+                        enabled = !state.salvando
+                    ) {
+                        Text("Avançar")
+                    }
+                } else if (state.salvando) {
+                    CircularProgressIndicator()
+                } else {
+                    Button(
+                        onClick = viewModel::salvarRelatorio,
+                        enabled = !state.salvando
+                    ) {
+                        Text("Salvar relatório")
+                    }
+                }
+            }
+        }
+    }
+}
