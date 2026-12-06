@@ -846,7 +846,7 @@ paths:
   /api/v1/perfis/{id_perfil}/permissoes:
     put:
       operationId: v1_perfis_permissoes_update
-      description: Substitui as permissões do perfil (RF20 – gerenciar permissões).
+      description: Substitui as permissões do perfil (RF05 – gerenciar permissões).
       parameters:
       - in: path
         name: id_perfil

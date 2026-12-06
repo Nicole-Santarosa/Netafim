@@ -375,7 +375,7 @@ class Dispositivo(models.Model):
 
 
 class DominioEmailCorporativo(models.Model):
-    """Domínios aceitos para usuários da Netafim e de cada distribuidor (RNF18)."""
+    """Domínios aceitos para usuários da Netafim e de cada distribuidor (RF02, RF03 e RN02)."""
 
     id_dominio = models.AutoField(primary_key=True)
     dominio = models.CharField(max_length=120, unique=True)
