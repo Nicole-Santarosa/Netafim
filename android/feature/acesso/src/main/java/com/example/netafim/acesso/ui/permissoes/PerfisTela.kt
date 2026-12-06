@@ -51,7 +51,7 @@ fun PerfisRota(viewModel: PerfisViewModel, aoAbrirPerfil: (Int) -> Unit) {
 }
 
 /**
- * Permissões por perfil (RF20). Não existe no Figma; usa a base do protótipo (barra azul com o título e
+ * Permissões por perfil (RF05). Não existe no Figma; usa a base do protótipo (barra azul com o título e
  * cartões de 56 dp com borda C9C9C2 e raio 8, como a Gestão de usuários). Só o Netafim Admin chega aqui.
  */
 @Composable

@@ -132,7 +132,7 @@ fun CampoSenha(
     )
 }
 
-/** Erro de campo com ícone + texto: a informação nunca depende só da cor (RNF27). */
+/** Erro de campo com ícone + texto: a informação nunca depende só da cor (RNF11). */
 private fun textoDeApoio(erro: String?, dica: String?): (@Composable () -> Unit)? {
     // A lambda vai numa variável tipada: "return @Composable { }" seria lido
     // pelo Kotlin como o rótulo "return@Composable" e não compila.
