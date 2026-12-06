@@ -207,7 +207,8 @@ class HistoricoMigrationTest {
                 NetafimDatabase.MIGRATION_1_2,
                 NetafimDatabase.MIGRATION_2_3,
                 NetafimDatabase.MIGRATION_3_4,
-                NetafimDatabase.MIGRATION_4_5
+                NetafimDatabase.MIGRATION_4_5,
+                NetafimDatabase.MIGRATION_5_6,
             )
             .build()
 
@@ -229,8 +230,8 @@ class HistoricoMigrationTest {
     }
 
     @Test
-    // Testa se o banco de dados migra da versão 2 até a versão atual preservando dados.
-    fun deveMigrarVersao2Para5PreservandoDados() {
+    // Testa se o banco migra da versão 2 até a versão 6 preservando dados e criando o registro idempotente do PUSH.
+    fun deveMigrarVersao2Para6PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -239,7 +240,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            5,
+            6,
             database.openHelper.readableDatabase.version
         )
 
@@ -251,6 +252,7 @@ class HistoricoMigrationTest {
         // Verifica se a nova tabela foi criada.
         assertEquals(0, contarRegistros("HISTORICO_LOCAL"))
         assertEquals(0, contarRegistros("EVIDENCIA_SYNC"))
+        assertEquals(0, contarRegistros("RESULTADO_PUSH_APLICADO"))
 
         // Verifica se os índices da nova tabela foram criados.
         val cursor = database.openHelper.readableDatabase.query(
@@ -259,7 +261,8 @@ class HistoricoMigrationTest {
             WHERE type = 'index'
             AND name IN (
                 'index_HISTORICO_LOCAL_usuarioDonoId_idAtendimento',
-                'index_HISTORICO_LOCAL_usuarioDonoId_dataEvento'
+                'index_HISTORICO_LOCAL_usuarioDonoId_dataEvento',
+                'index_RESULTADO_PUSH_APLICADO_usuarioDonoId_idAtendimento'
             )
             """.trimIndent()
         )
@@ -273,7 +276,7 @@ class HistoricoMigrationTest {
             quantidade
         }
 
-        assertEquals(2, quantidadeIndices) // Verifica se dois índices foram criados.
+        assertEquals(3, quantidadeIndices) // Verifica os índices novos sem perder os índices do histórico.
 
         // Verifica que os registros específicos continuam presentes.
         val atendimento = database.openHelper.readableDatabase.query(

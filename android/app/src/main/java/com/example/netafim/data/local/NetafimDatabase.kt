@@ -11,6 +11,8 @@ import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncOperationStatus
 import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
+import com.example.netafim.data.sync.ResultadoPushAplicadoDao
+import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
 
 // Banco local dos atendimentos, das operações de sincronização, do histórico e dos metadados de evidência.
 @Database(
@@ -19,9 +21,10 @@ import com.example.netafim.data.sync.SyncConflictEntity
         SyncOperationEntity::class,
         SyncConflictEntity::class,
         HistoricoEntity::class,
-        EvidenciaSyncEntity::class
+        EvidenciaSyncEntity::class,
+        ResultadoPushAplicadoEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -41,6 +44,9 @@ abstract class NetafimDatabase : RoomDatabase() {
 
     // DAO responsável pelo registro remoto e pelo upload separado das evidências.
     abstract fun evidenciaSyncDao(): EvidenciaSyncDao
+
+    // DAO que identifica respostas de PUSH já aplicadas de forma durável.
+    abstract fun resultadoPushAplicadoDao(): ResultadoPushAplicadoDao
 
     companion object {
 
@@ -197,6 +203,30 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Registra os resultados de PUSH já aplicados sem depender da permanência da operação na fila.
+         * A tabela é separada porque os sucessos removem a operação de OPERACAO_SYNC.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `RESULTADO_PUSH_APLICADO` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idOperacao` TEXT NOT NULL,
+                        `idAtendimento` TEXT NOT NULL,
+                        `tipoResultado` TEXT NOT NULL,
+                        `fingerprint` TEXT NOT NULL,
+                        `aplicadoEm` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idOperacao`)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE INDEX IF NOT EXISTS `index_RESULTADO_PUSH_APLICADO_usuarioDonoId_idAtendimento`
+                    ON `RESULTADO_PUSH_APLICADO` (`usuarioDonoId`, `idAtendimento`)
+                """)
+            }
+        }
+
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
@@ -234,7 +264,8 @@ abstract class NetafimDatabase : RoomDatabase() {
                         MIGRATION_1_2,
                         MIGRATION_2_3,
                         MIGRATION_3_4,
-                        MIGRATION_4_5
+                          MIGRATION_4_5,
+                          MIGRATION_5_6
                     )
                     .build().also { INSTANCE = it }
             }

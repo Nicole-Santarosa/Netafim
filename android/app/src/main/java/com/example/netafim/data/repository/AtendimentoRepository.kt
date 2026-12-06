@@ -9,13 +9,16 @@ import com.example.netafim.data.local.HistoricoEntity
 import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncOperationStatus
 import com.example.netafim.data.sync.SyncConflictEntity
+import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import com.example.netafim.core.modelo.ResultadoDaOperacao
+import com.example.netafim.core.modelo.ResultadoAplicacaoPush
 import org.json.JSONObject
 
 // Camada intermediária entre o aplicativo e o banco de dados local.
@@ -85,7 +88,7 @@ class AtendimentoRepository(
         idAtendimento: String,
         resultado: ResultadoDaOperacao,
         registroServidorJson: String? = null
-    ) {
+    ): ResultadoAplicacaoPush {
         require(usuarioDonoId > 0) {
             "O ID do usuário proprietário deve ser válido."
         }
@@ -111,100 +114,168 @@ class AtendimentoRepository(
             }
         }
 
+        // Valida a resposta estruturada antes de abrir a transação para não registrar entrada inválida como falha de banco.
+        val idDoRegistro = when (resultado) {
+            is ResultadoDaOperacao.Criado -> resultado.registro.atendimento.item.id
+            is ResultadoDaOperacao.Atualizado -> resultado.registro.atendimento.item.id
+            is ResultadoDaOperacao.DuplicadoIgual -> resultado.registro.atendimento.item.id
+            is ResultadoDaOperacao.DuplicidadeComConteudoDiferente -> resultado.registroDoServidor.atendimento.item.id
+            is ResultadoDaOperacao.ConflitoDeVersao -> resultado.registroDoServidor.atendimento.item.id
+            is ResultadoDaOperacao.Rejeitada,
+            ResultadoDaOperacao.OperacaoReutilizada,
+            is ResultadoDaOperacao.Desconhecido -> null
+        }
+        require(idDoRegistro == null || idDoRegistro == idAtendimento) {
+            "O resultado do servidor não corresponde ao atendimento informado."
+        }
         when (resultado) {
-            is ResultadoDaOperacao.Criado -> {
-                val registro = resultado.registro
-                validarIdDoRegistro(registro.atendimento.item.id)
-                confirmarPushBemSucedido(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    numeroProtocolo = registro.atendimento.item.protocolo,
-                    dadosJsonServidor = obterRegistroServidorJson(),
-                    versaoBase = registro.versao,
-                    syncSeqServidor = registro.syncSeq
-                )
-            }
-
-            is ResultadoDaOperacao.Atualizado -> {
-                val registro = resultado.registro
-                validarIdDoRegistro(registro.atendimento.item.id)
-                confirmarPushBemSucedido(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    numeroProtocolo = registro.atendimento.item.protocolo,
-                    dadosJsonServidor = obterRegistroServidorJson(),
-                    versaoBase = registro.versao,
-                    syncSeqServidor = registro.syncSeq
-                )
-            }
-
-            is ResultadoDaOperacao.DuplicadoIgual -> {
-                val registro = resultado.registro
-                validarIdDoRegistro(registro.atendimento.item.id)
-                confirmarPushBemSucedido(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    numeroProtocolo = registro.atendimento.item.protocolo,
-                    dadosJsonServidor = obterRegistroServidorJson(),
-                    versaoBase = registro.versao,
-                    syncSeqServidor = registro.syncSeq
-                )
-            }
-
-            is ResultadoDaOperacao.DuplicidadeComConteudoDiferente -> {
-                validarIdDoRegistro(resultado.registroDoServidor.atendimento.item.id)
-                registrarConflitoPush(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    registroServidorJson = obterRegistroServidorJson(),
-                    versaoServidor = resultado.registroDoServidor.versao
-                )
-            }
-
-            is ResultadoDaOperacao.ConflitoDeVersao -> {
-                validarIdDoRegistro(resultado.registroDoServidor.atendimento.item.id)
-                registrarConflitoPush(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    registroServidorJson = obterRegistroServidorJson(),
-                    versaoServidor = resultado.versaoAtualDoServidor
-                )
-            }
-
+            is ResultadoDaOperacao.Criado,
+            is ResultadoDaOperacao.Atualizado,
+            is ResultadoDaOperacao.DuplicadoIgual,
+            is ResultadoDaOperacao.DuplicidadeComConteudoDiferente,
+            is ResultadoDaOperacao.ConflitoDeVersao -> obterRegistroServidorJson()
             is ResultadoDaOperacao.Rejeitada -> {
+                check(!(resultado.status == 409 && resultado.codigo == "operacao_reutilizada")) {
+                    "409 operacao_reutilizada deve ser classificada como OperacaoReutilizada."
+                }
+                require(resultado.status in setOf(400, 403, 404, 409, 422)) {
+                    "O status HTTP não corresponde a uma rejeição individual do contrato."
+                }
                 check(
-                    !(resultado.status == 409 && resultado.codigo == "duplicado") ||
-                            registroServidorJson == null
+                    !(resultado.status == 409 && resultado.codigo == "duplicado") || registroServidorJson == null
                 ) {
                     "409 duplicado com registro do servidor deve ser classificado como conflito de conteúdo."
                 }
-
-                registrarErroPush(
-                    usuarioDonoId = usuarioDonoId,
-                    idOperacao = idOperacao,
-                    idAtendimento = idAtendimento,
-                    resultado = resultado
-                )
             }
+            ResultadoDaOperacao.OperacaoReutilizada,
+            is ResultadoDaOperacao.Desconhecido -> Unit
+        }
+        val (tipoResultado, fingerprint) = FingerprintResultadoPush.calcular(
+            idAtendimento = idAtendimento,
+            resultado = resultado,
+            registroServidorJson = registroServidorJson,
+        )
 
-            ResultadoDaOperacao.OperacaoReutilizada -> registrarErroPush(
-                usuarioDonoId = usuarioDonoId,
-                idOperacao = idOperacao,
-                idAtendimento = idAtendimento,
-                resultado = resultado
-            )
+        return try {
+            banco.withTransaction {
+                val resultadoAnterior = banco.resultadoPushAplicadoDao().buscar(usuarioDonoId, idOperacao)
+                if (resultadoAnterior != null) {
+                    if (
+                        resultadoAnterior.idAtendimento == idAtendimento &&
+                        resultadoAnterior.tipoResultado == tipoResultado &&
+                        resultadoAnterior.fingerprint == fingerprint
+                    ) {
+                        ResultadoAplicacaoPush.JaAplicado
+                    } else {
+                        ResultadoAplicacaoPush.ResultadoDivergenteParaOperacao(idOperacao)
+                    }
+                } else {
+                    when (resultado) {
+                        is ResultadoDaOperacao.Criado -> {
+                            val registro = resultado.registro
+                            validarIdDoRegistro(registro.atendimento.item.id)
+                            confirmarPushBemSucedido(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                numeroProtocolo = registro.atendimento.item.protocolo,
+                                dadosJsonServidor = obterRegistroServidorJson(),
+                                versaoBase = registro.versao,
+                                syncSeqServidor = registro.syncSeq
+                            )
+                        }
 
-            is ResultadoDaOperacao.Desconhecido -> registrarErroPush(
-                usuarioDonoId = usuarioDonoId,
-                idOperacao = idOperacao,
-                idAtendimento = idAtendimento,
-                resultado = resultado
-            )
+                        is ResultadoDaOperacao.Atualizado -> {
+                            val registro = resultado.registro
+                            validarIdDoRegistro(registro.atendimento.item.id)
+                            confirmarPushBemSucedido(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                numeroProtocolo = registro.atendimento.item.protocolo,
+                                dadosJsonServidor = obterRegistroServidorJson(),
+                                versaoBase = registro.versao,
+                                syncSeqServidor = registro.syncSeq
+                            )
+                        }
+
+                        is ResultadoDaOperacao.DuplicadoIgual -> {
+                            val registro = resultado.registro
+                            validarIdDoRegistro(registro.atendimento.item.id)
+                            confirmarPushBemSucedido(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                numeroProtocolo = registro.atendimento.item.protocolo,
+                                dadosJsonServidor = obterRegistroServidorJson(),
+                                versaoBase = registro.versao,
+                                syncSeqServidor = registro.syncSeq
+                            )
+                        }
+
+                        is ResultadoDaOperacao.DuplicidadeComConteudoDiferente -> {
+                            validarIdDoRegistro(resultado.registroDoServidor.atendimento.item.id)
+                            registrarConflitoPush(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                registroServidorJson = obterRegistroServidorJson(),
+                                versaoServidor = resultado.registroDoServidor.versao
+                            )
+                        }
+
+                        is ResultadoDaOperacao.ConflitoDeVersao -> {
+                            validarIdDoRegistro(resultado.registroDoServidor.atendimento.item.id)
+                            registrarConflitoPush(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                registroServidorJson = obterRegistroServidorJson(),
+                                versaoServidor = resultado.versaoAtualDoServidor
+                            )
+                        }
+
+                        is ResultadoDaOperacao.Rejeitada -> {
+                            registrarErroPush(
+                                usuarioDonoId = usuarioDonoId,
+                                idOperacao = idOperacao,
+                                idAtendimento = idAtendimento,
+                                resultado = resultado
+                            )
+                        }
+
+                        ResultadoDaOperacao.OperacaoReutilizada -> registrarErroPush(
+                            usuarioDonoId = usuarioDonoId,
+                            idOperacao = idOperacao,
+                            idAtendimento = idAtendimento,
+                            resultado = resultado
+                        )
+
+                        is ResultadoDaOperacao.Desconhecido -> registrarErroPush(
+                            usuarioDonoId = usuarioDonoId,
+                            idOperacao = idOperacao,
+                            idAtendimento = idAtendimento,
+                            resultado = resultado
+                        )
+                    }
+                    val insercoes = banco.resultadoPushAplicadoDao().inserir(
+                        ResultadoPushAplicadoEntity(
+                            usuarioDonoId = usuarioDonoId,
+                            idOperacao = idOperacao,
+                            idAtendimento = idAtendimento,
+                            tipoResultado = tipoResultado,
+                            fingerprint = fingerprint,
+                            aplicadoEm = System.currentTimeMillis(),
+                        ),
+                    )
+                    check(insercoes > 0L) { "Não foi possível confirmar a aplicação do resultado PUSH." }
+                    ResultadoAplicacaoPush.Aplicado
+                }
+            }
+        } catch (cancelamento: CancellationException) {
+            throw cancelamento
+        } catch (falha: Exception) {
+            ResultadoAplicacaoPush.FalhaDePersistenciaLocal(falha)
         }
     }
 

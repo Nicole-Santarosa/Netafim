@@ -10,6 +10,7 @@ import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.RegistroDoServidor
 import com.example.netafim.core.modelo.ResultadoDaOperacao
+import com.example.netafim.core.modelo.ResultadoAplicacaoPush
 import com.example.netafim.core.modelo.SituacaoDeSincronizacao
 import com.example.netafim.core.modelo.StatusAtendimento
 import com.example.netafim.data.local.AtendimentoEntity
@@ -23,6 +24,7 @@ import com.example.netafim.data.sync.SyncConflictEntity
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import androidx.sqlite.db.SimpleSQLiteQuery
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -169,6 +171,24 @@ class AtendimentoRepositoryTest {
         assertEquals(original.versaoBase, recuperado?.versaoBase)
         assertEquals(original.syncSeqServidor, recuperado?.syncSeqServidor)
         assertEquals(statusEsperado, recuperado?.statusLocal)
+    }
+
+    // Conta os marcadores persistidos para conferir que uma repetição não cria outro registro.
+    private fun contarResultadosAplicados(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        banco: NetafimDatabase = database,
+    ): Int {
+        val cursor = banco.openHelper.readableDatabase.query(
+            SimpleSQLiteQuery(
+                "SELECT COUNT(*) FROM RESULTADO_PUSH_APLICADO WHERE usuarioDonoId = ? AND idOperacao = ?",
+                arrayOf<Any>(usuarioDonoId, idOperacao),
+            ),
+        )
+        return cursor.use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
     }
 
     // Verifica se o Repository consegue salvar e recuperar um atendimento.
@@ -1045,13 +1065,15 @@ class AtendimentoRepositoryTest {
             )
             val jsonServidor = """{"id":"${atendimento.idAtendimento}","origem":"servidor-$indice"}"""
 
-            repository.aplicarResultadoPush(
+            val resultadoAplicacao = repository.aplicarResultadoPush(
                 usuarioDonoId = usuarioDonoId,
                 idOperacao = operacao.idOperacao,
                 idAtendimento = atendimento.idAtendimento,
                 resultado = criar(registro),
                 registroServidorJson = jsonServidor
             )
+
+            assertEquals(ResultadoAplicacaoPush.Aplicado, resultadoAplicacao)
 
             val atendimentoAtualizado = repository.buscarAtendimento(
                 usuarioDonoId = usuarioDonoId,
@@ -1064,6 +1086,183 @@ class AtendimentoRepositoryTest {
             assertEquals(100L + indice, atendimentoAtualizado?.syncSeqServidor)
             assertNull(database.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao))
         }
+    }
+
+    @Test
+    // A resposta já aplicada deve sobreviver à reabertura do banco após a operação sair da fila.
+    fun deveReconhecerMesmoResultadoPushAposRemocaoDaFilaEReinicio() = runBlocking {
+        val usuarioDonoId = 41
+        val nomeBanco = "resultado-push-${UUID.randomUUID()}.db"
+        var bancoPersistente = Room.databaseBuilder(
+            context,
+            NetafimDatabase::class.java,
+            nomeBanco,
+        ).allowMainThreadQueries().build()
+
+        try {
+            val atendimento = AtendimentoEntity(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = UUID.randomUUID().toString(),
+                numeroProtocolo = null,
+                dadosJson = """{"descricao":"Conteúdo local"}""",
+                origemRegistro = OrigemRegistro.LOCAL,
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                syncSeqServidor = null,
+                dataCriacaoLocal = System.currentTimeMillis(),
+            )
+            val repositoryAntesDoReinicio = AtendimentoRepository(bancoPersistente)
+            repositoryAntesDoReinicio.salvarAtendimento(usuarioDonoId, atendimento)
+            val operacao = bancoPersistente.syncOperationDao()
+                .listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE)
+                .single()
+            val resposta = ResultadoDaOperacao.Criado(
+                criarRegistroDoServidor(
+                    idAtendimento = atendimento.idAtendimento,
+                    protocolo = "NET-41",
+                ),
+            )
+            val jsonOriginal = """{"id":"${atendimento.idAtendimento}","nome":null,"versao":1}"""
+            val jsonComOrdemDiferente = """{ "versao": 1, "id": "${atendimento.idAtendimento}", "nome": null }"""
+
+            val primeiro = repositoryAntesDoReinicio.aplicarResultadoPush(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                resultado = resposta,
+                registroServidorJson = jsonOriginal,
+            )
+
+            // Fecha o primeiro banco e o reabre pelo mesmo arquivo para simular uma nova instância do app.
+            bancoPersistente.close()
+            bancoPersistente = Room.databaseBuilder(
+                context,
+                NetafimDatabase::class.java,
+                nomeBanco,
+            ).allowMainThreadQueries().build()
+            val repositoryAposReinicio = AtendimentoRepository(bancoPersistente)
+            val segundo = repositoryAposReinicio.aplicarResultadoPush(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                resultado = resposta,
+                registroServidorJson = jsonComOrdemDiferente,
+            )
+
+            assertEquals(ResultadoAplicacaoPush.Aplicado, primeiro)
+            assertEquals(ResultadoAplicacaoPush.JaAplicado, segundo)
+            assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao, bancoPersistente))
+            assertEquals(
+                jsonOriginal,
+                repositoryAposReinicio.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)?.dadosJson,
+            )
+            assertNull(bancoPersistente.syncOperationDao().buscarPorId(usuarioDonoId, operacao.idOperacao))
+        } finally {
+            bancoPersistente.close()
+            context.deleteDatabase(nomeBanco)
+        }
+    }
+
+    @Test
+    // Uma resposta diferente para o mesmo UUID é diagnosticada sem sobrescrever a primeira aplicação.
+    fun devePreservarResultadoAnteriorQuandoMesmaOperacaoRecebeRespostaDivergente() = runBlocking {
+        val usuarioDonoId = 42
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Conteúdo local"}""",
+        )
+        val registro = criarRegistroDoServidor(idAtendimento = atendimento.idAtendimento, protocolo = "NET-42")
+        val jsonOriginal = """{"id":"${atendimento.idAtendimento}","descricao":"primeiro"}"""
+
+        assertEquals(
+            ResultadoAplicacaoPush.Aplicado,
+            repository.aplicarResultadoPush(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                resultado = ResultadoDaOperacao.Criado(registro),
+                registroServidorJson = jsonOriginal,
+            ),
+        )
+        val divergente = repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Criado(registro),
+            registroServidorJson = """{"id":"${atendimento.idAtendimento}","descricao":"alterado"}""",
+        )
+
+        assertEquals(ResultadoAplicacaoPush.ResultadoDivergenteParaOperacao(operacao.idOperacao), divergente)
+        assertEquals(jsonOriginal, repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)?.dadosJson)
+        assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
+    }
+
+    @Test
+    // A falha local não cria confirmação; o mesmo UUID pode ser reprocessado quando a fila estiver disponível.
+    fun falhaDePersistenciaNaoMarcaResultadoEPermiteReprocessarMesmoUuid() = runBlocking {
+        val usuarioDonoId = 43
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Recuperável"}""",
+        )
+        val registro = criarRegistroDoServidor(idAtendimento = atendimento.idAtendimento)
+        database.syncOperationDao().removerPorId(usuarioDonoId, operacao.idOperacao)
+
+        val falha = repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Criado(registro),
+            registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+        )
+
+        assertTrue(falha is ResultadoAplicacaoPush.FalhaDePersistenciaLocal)
+        assertEquals(0, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
+        assertEquals(SyncStatus.PENDENTE_ENVIO, repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)?.statusLocal)
+
+        database.syncOperationDao().inserir(operacao)
+        val reprocessado = repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Criado(registro),
+            registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+        )
+        assertEquals(ResultadoAplicacaoPush.Aplicado, reprocessado)
+        assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
+    }
+
+    @Test
+    // O registro de aplicação pertence ao proprietário, mesmo quando o UUID aparece em outra conta.
+    fun resultadoAplicadoEhIsoladoPorProprietario() = runBlocking {
+        val usuarioDonoId = 44
+        val outroUsuarioId = 45
+        val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+            usuarioDonoId = usuarioDonoId,
+            dadosJson = """{"descricao":"Proprietário certo"}""",
+        )
+        database.resultadoPushAplicadoDao().inserir(
+            com.example.netafim.data.sync.ResultadoPushAplicadoEntity(
+                usuarioDonoId = outroUsuarioId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                tipoResultado = "Criado",
+                fingerprint = "outro-proprietario",
+                aplicadoEm = 1L,
+            ),
+        )
+
+        val aplicado = repository.aplicarResultadoPush(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = operacao.idOperacao,
+            idAtendimento = atendimento.idAtendimento,
+            resultado = ResultadoDaOperacao.Criado(criarRegistroDoServidor(atendimento.idAtendimento)),
+            registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+        )
+
+        assertEquals(ResultadoAplicacaoPush.Aplicado, aplicado)
+        assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
+        assertEquals(1, contarResultadosAplicados(outroUsuarioId, operacao.idOperacao))
     }
 
     @Test
