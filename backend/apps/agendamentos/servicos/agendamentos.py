@@ -152,8 +152,29 @@ def reagendar(id_agendamento, data_hora_agendada, id_usuario):
 
 def cancelar(id_agendamento):
     with transaction.atomic():
+        id_atendimento = (
+            Agendamento.objects.filter(
+                pk=id_agendamento,
+                status=StatusAgendamento.ATIVO,
+                deletado_em__isnull=True,
+            )
+            .values_list("id_atendimento", flat=True)
+            .first()
+        )
+        # Mesma verificação de escopo de criar() e reagendar(): quem não vê ou
+        # não pode operar o atendimento recebe 404, como se o agendamento não
+        # existisse. O RLS do banco continua como segunda barreira.
+        if id_atendimento is None or not _pode_operar_atendimento(id_atendimento):
+            return None
+
+        # Mesma ordem de bloqueios de criar() e reagendar(): atendimento e
+        # depois agendamento.
+        if _bloquear_atendimento(id_atendimento) is None:
+            return None
+
         atualizado = Agendamento.objects.filter(
             pk=id_agendamento,
+            id_atendimento=id_atendimento,
             status=StatusAgendamento.ATIVO,
             deletado_em__isnull=True,
         ).update(status=StatusAgendamento.CANCELADO)

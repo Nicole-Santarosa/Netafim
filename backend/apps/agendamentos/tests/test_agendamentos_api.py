@@ -168,3 +168,64 @@ def test_usuario_nao_acessa_atendimento_fora_do_escopo(
     resposta = como(outro_usuario).get(f"{URL_AGENDAMENTOS}/{criado.data['id_agendamento']}")
 
     assert resposta.status_code == 404
+
+
+def test_usuario_fora_do_escopo_nao_cancela_agendamento(
+    banco_sql, como, netafim_usuario, criar_usuario
+):
+    id_atendimento = criar_atendimento_de_teste(banco_sql, netafim_usuario)
+    outro_usuario = criar_usuario()
+    criado = como(netafim_usuario).post(
+        URL_AGENDAMENTOS,
+        {"id_atendimento": str(id_atendimento), "data_hora_agendada": horario_teste()},
+        format="json",
+    )
+
+    resposta = como(outro_usuario).post(
+        f"{URL_AGENDAMENTOS}/{criado.data['id_agendamento']}/cancelar"
+    )
+
+    assert resposta.status_code == 404
+    assert (
+        banco_sql.um(
+            "select status from agendamento where id_agendamento = %s",
+            criado.data["id_agendamento"],
+        )
+        == "ativo"
+    )
+
+
+def test_cancelar_confere_o_escopo_mesmo_sem_depender_do_rls(
+    banco_sql, como, netafim_usuario, monkeypatch
+):
+    # Simula um usuário que enxerga o agendamento mas não pode operar o
+    # atendimento: a recusa tem de vir da verificação explícita do serviço.
+    from apps.agendamentos.servicos import agendamentos as servico
+
+    id_atendimento = criar_atendimento_de_teste(banco_sql, netafim_usuario)
+    criado = como(netafim_usuario).post(
+        URL_AGENDAMENTOS,
+        {"id_atendimento": str(id_atendimento), "data_hora_agendada": horario_teste()},
+        format="json",
+    )
+    consultados = []
+
+    def sem_permissao(id_consultado):
+        consultados.append(id_consultado)
+        return False
+
+    monkeypatch.setattr(servico, "_pode_operar_atendimento", sem_permissao)
+
+    resposta = como(netafim_usuario).post(
+        f"{URL_AGENDAMENTOS}/{criado.data['id_agendamento']}/cancelar"
+    )
+
+    assert resposta.status_code == 404
+    assert [str(i) for i in consultados] == [str(id_atendimento)]
+    assert (
+        banco_sql.um(
+            "select status from agendamento where id_agendamento = %s",
+            criado.data["id_agendamento"],
+        )
+        == "ativo"
+    )
