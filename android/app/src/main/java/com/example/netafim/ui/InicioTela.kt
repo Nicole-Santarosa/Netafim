@@ -56,6 +56,7 @@ fun InicioTela(
     aoAbrirPermissoes: () -> Unit,
     aoAbrirPedidosPrivacidade: () -> Unit,
     aoAbrirDominios: () -> Unit,
+    aoAbrirRelatorioExemplo: ((String) -> Unit)? = null,
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
     val primeiroNome = nome.trim().substringBefore(' ')
@@ -132,6 +133,33 @@ fun InicioTela(
                     )
                 }
             }
+            Spacer(Modifier.height(esc(24)))
+        }
+
+        // TEMPORÁRIO: atalhos de teste para abrir o relatório com dados fictícios, um para
+        // cada motivo de atendimento. Só aparecem quando o app entrega o callback (builds de
+        // debug) e saem quando a navegação real da tela de atendimento for ligada.
+        if (aoAbrirRelatorioExemplo != null) {
+            AtalhoEmCartao(
+                icone = Icons.Outlined.Info,
+                titulo = stringResource(R.string.inicio_relatorio_exemplo_pos_venda_titulo),
+                descricao = stringResource(R.string.inicio_relatorio_exemplo_descricao),
+                aoClicar = { aoAbrirRelatorioExemplo("pos_venda") },
+            )
+            Spacer(Modifier.height(esc(12)))
+            AtalhoEmCartao(
+                icone = Icons.Outlined.Info,
+                titulo = stringResource(R.string.inicio_relatorio_exemplo_digital_farming_titulo),
+                descricao = stringResource(R.string.inicio_relatorio_exemplo_descricao),
+                aoClicar = { aoAbrirRelatorioExemplo("digital_farming") },
+            )
+            Spacer(Modifier.height(esc(12)))
+            AtalhoEmCartao(
+                icone = Icons.Outlined.Info,
+                titulo = stringResource(R.string.inicio_relatorio_exemplo_treinamento_titulo),
+                descricao = stringResource(R.string.inicio_relatorio_exemplo_descricao),
+                aoClicar = { aoAbrirRelatorioExemplo("treinamento") },
+            )
             Spacer(Modifier.height(esc(24)))
         }
 

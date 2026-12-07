@@ -79,6 +79,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "apps.atendimentos",
+    "apps.notificacoes",
+    "apps.agendamentos",
+    "apps.satisfacao",
     "drf_spectacular",
     "apps.contas",
 ]
@@ -310,6 +313,8 @@ SPECTACULAR_SETTINGS = {
         "SituacaoUsuarioEnum": "apps.contas.constantes.SituacaoUsuario",
         "NivelPerfilEnum": "apps.contas.constantes.NivelPerfil",
         "StatusOrganizacaoEnum": "apps.contas.constantes.StatusOrganizacao",
+        "TipoNotificacaoEnum": "apps.notificacoes.models.TipoNotificacao",
+        "StatusAgendamentoEnum": "apps.agendamentos.models.StatusAgendamento",
     },
 }
 
