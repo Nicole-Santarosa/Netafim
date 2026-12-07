@@ -17,8 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-// Estado da tela de detalhe de um atendimento (cliente, técnico e distribuidor usam o mesmo). A única escrita
-// que o detalhe dispara é o botão Iniciar atendimento do técnico.
+// Estado da tela de detalhe de um atendimento. Todos os perfis usam o mesmo: cliente, técnico (Netafim Usuário ou
+// Distribuidor Usuário), Distribuidor Admin e Netafim Admin. A única escrita que o detalhe dispara é o botão
+// Iniciar atendimento, que só aparece na tela do técnico.
 class DetalheAtendimentoViewModel(
     private val id: String,
     private val repositorio: AtendimentoRepository,

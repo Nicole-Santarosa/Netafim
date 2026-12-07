@@ -208,7 +208,7 @@
     <string name="dominios_aviso_criado">Domínio cadastrado.</string>
     <string name="dominios_aviso_ativado">Domínio ativado.</string>
     <string name="dominios_aviso_desativado">Domínio desativado.</string>
-    <!-- Permissões por perfil (RF20) -->
+    <!-- Permissões por perfil (RF05) -->
     <string name="permissoes_titulo">Permissões por perfil</string>
     <string name="permissoes_explicacao_lista">Escolha um perfil para ver e alterar o que ele pode fazer. A mudança vale para todas as pessoas com esse perfil.</string>
     <string name="permissoes_explicacao_edicao">Marque o que este perfil pode fazer. A mudança vale já na próxima ação de cada pessoa com esse perfil.</string>

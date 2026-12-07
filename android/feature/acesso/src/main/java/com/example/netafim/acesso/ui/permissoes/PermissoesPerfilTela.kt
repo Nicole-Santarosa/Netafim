@@ -51,7 +51,7 @@ fun PermissoesPerfilRota(viewModel: PermissoesPerfilViewModel, aoConcluir: () ->
 }
 
 /**
- * Edição das permissões de um perfil (RF20): uma linha por permissão com caixa de seleção, as essenciais do
+ * Edição das permissões de um perfil (RF05): uma linha por permissão com caixa de seleção, as essenciais do
  * Netafim Admin travadas (marcadas e desabilitadas, com aviso) e o botão Salvar só liga quando algo mudou.
  * Base do protótipo (barra azul com o nome do perfil). O voltar do sistema descarta as mudanças.
  */
