@@ -113,6 +113,49 @@ class PullCursorIntegrationTest {
     }
 
     @Test
+    // Sem valor armazenado, a sincronização incremental deve começar pelo cursor zero.
+    fun deveUsarZeroQuandoAindaNaoExisteCursor() = runBlocking {
+        assertEquals(0L, cursorDataStore.obterCursorGlobal(usuarioId))
+    }
+
+    @Test
+    // Cada usuário mantém seu próprio cursor no mesmo DataStore.
+    fun deveIsolarCursorEntreUsuarios() = runBlocking {
+        val outroUsuarioId = if (usuarioId == Int.MAX_VALUE) 1 else usuarioId + 1
+
+        cursorDataStore.atualizarCursorGlobal(usuarioId, 90L)
+        cursorDataStore.atualizarCursorGlobal(outroUsuarioId, 25L)
+
+        assertEquals(90L, cursorDataStore.obterCursorGlobal(usuarioId))
+        assertEquals(25L, cursorDataStore.obterCursorGlobal(outroUsuarioId))
+    }
+
+    @Test
+    // Uma página atrasada não pode fazer o cursor persistido retroceder.
+    fun naoDeveRetrocederCursorPersistido() = runBlocking {
+        cursorDataStore.atualizarCursorGlobal(usuarioId, 90L)
+        cursorDataStore.atualizarCursorGlobal(usuarioId, 25L)
+
+        assertEquals(90L, cursorDataStore.obterCursorGlobal(usuarioId))
+    }
+
+    @Test
+    // Uma resincronização completa zera somente o cursor do usuário solicitado e permite novo avanço.
+    fun deveReiniciarCursorDoUsuarioParaZero() = runBlocking {
+        val outroUsuarioId = if (usuarioId == Int.MAX_VALUE) 1 else usuarioId + 1
+        cursorDataStore.atualizarCursorGlobal(usuarioId, 90L)
+        cursorDataStore.atualizarCursorGlobal(outroUsuarioId, 25L)
+
+        cursorDataStore.reiniciarCursorGlobal(usuarioId)
+
+        assertEquals(0L, cursorDataStore.obterCursorGlobal(usuarioId))
+        assertEquals(25L, cursorDataStore.obterCursorGlobal(outroUsuarioId))
+
+        cursorDataStore.atualizarCursorGlobal(usuarioId, 5L)
+        assertEquals(5L, cursorDataStore.obterCursorGlobal(usuarioId))
+    }
+
+    @Test
     // Teste para verificar se o cursor é atualizado corretamente após a aplicação de uma página do PULL.
     fun deveAtualizarCursorSomenteDepoisDaAplicacaoNoRoom() =
         runBlocking {
