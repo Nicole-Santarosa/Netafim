@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Os textos deste módulo usam o prefixo atendimento_ e ficam agrupados por tela,
+        cada grupo com um comentário de seção, como no módulo de acesso.
+    -->
+
+    <!-- Meus atendimentos -->
+    <string name="atendimento_meus_titulo">Meus atendimentos</string>
+    <string name="atendimento_meus_novo">Abrir novo atendimento</string>
+    <string name="atendimento_meus_vazio_titulo">Nenhum atendimento por aqui</string>
+    <string name="atendimento_meus_vazio_texto">Toque no botão + para abrir sua primeira solicitação.</string>
+
+    <!-- Cartão de atendimento -->
+    <string name="atendimento_aberto_hoje">Aberto hoje</string>
+    <plurals name="atendimento_aberto_ha_dias">
+        <item quantity="one">Aberto há %d dia</item>
+        <item quantity="other">Aberto há %d dias</item>
+    </plurals>
+    <string name="atendimento_aberto_em">Aberto em %s</string>
+
+    <!-- Selo de status -->
+    <string name="atendimento_selo_aberto">Aberto</string>
+    <string name="atendimento_selo_em_atendimento">Em atendimento</string>
+    <string name="atendimento_selo_concluido">Concluído</string>
+    <string name="atendimento_selo_cancelado">Cancelado</string>
+
+    <!-- Lugar do protocolo enquanto o servidor não o gerou (atendimento criado sem conexão) -->
+    <string name="atendimento_protocolo_pendente">Pendente de sincronização</string>
+
+    <!-- Valor que o app não reconhece, vindo de um servidor mais novo -->
+    <string name="atendimento_desconhecido">Desconhecido</string>
+    <string name="atendimento_lista_carregando">Carregando atendimentos</string>
+    <!-- Listas de uma conta de distribuidor ou de cliente ainda não vinculada a uma empresa -->
+    <string name="atendimento_conta_sem_empresa_titulo">Conta sem empresa vinculada</string>
+    <string name="atendimento_conta_sem_empresa_texto">Sua conta ainda não está vinculada a uma empresa, então não há atendimentos para mostrar. Entre em contato com a Netafim para concluir o seu cadastro.</string>
+    <string name="atendimento_sincronizacao_pendente">Aguardando envio</string>
+    <string name="atendimento_sincronizacao_conflito">Atenção: conflito com a versão do servidor</string>
+    <string name="atendimento_sincronizacao_erro">Atenção: erro no envio</string>
+    <!--
+        Aviso de sincronização nas telas de detalhe. Dizem só o que aconteceu: como resolver um conflito
+        ou um erro de envio ainda é decisão da camada de dados, então nenhum texto promete ação.
+    -->
+    <string name="atendimento_sincronizacao_aviso_pendente">Salvo neste aparelho, aguardando envio ao servidor.</string>
+    <string name="atendimento_sincronizacao_aviso_conflito">Houve conflito com a versão do servidor. Sua alteração ainda não foi enviada.</string>
+    <string name="atendimento_sincronizacao_aviso_erro">Não foi possível enviar a alteração ao servidor.</string>
+
+    <!-- Motivo do atendimento -->
+    <string name="atendimento_motivo_digital_farming">Digital Farming</string>
+    <string name="atendimento_motivo_duvidas">Dúvidas</string>
+    <string name="atendimento_motivo_entrega_tecnica">Entrega técnica</string>
+    <string name="atendimento_motivo_pos_venda">Pós-venda</string>
+    <string name="atendimento_motivo_programacao_feiras">Programação de feiras</string>
+    <string name="atendimento_motivo_treinamento">Treinamento</string>
+
+    <!-- Barra do atendimento -->
+    <string name="atendimento_voltar">Voltar</string>
+
+    <!-- Abrir novo atendimento -->
+    <string name="atendimento_abrir_titulo">Abrir novo atendimento</string>
+    <string name="atendimento_abrir_motivo">Motivo do atendimento</string>
+    <string name="atendimento_abrir_cultura">Cultura (selecione uma ou mais)</string>
+    <string name="atendimento_abrir_cidade">Cidade</string>
+    <string name="atendimento_abrir_nome_fazenda">Nome da fazenda</string>
+    <string name="atendimento_abrir_contato">Seu contato (telefone / WhatsApp)</string>
+    <string name="atendimento_abrir_distribuidor">Distribuidor / revenda que te atende</string>
+    <string name="atendimento_abrir_distribuidor_selecione">Selecione o distribuidor</string>
+    <string name="atendimento_abrir_distribuidor_nenhum">Sem distribuidor</string>
+    <string name="atendimento_abrir_distribuidor_apoio">Sem distribuidor, o atendimento vai para a fila da Netafim.</string>
+    <string name="atendimento_abrir_obrigatorio_descricao">%1$s, obrigatório</string>
+    <string name="atendimento_abrir_erro_tipo_venda">Escolha o tipo de venda</string>
+    <string name="atendimento_abrir_tipo_venda">Tipo de venda</string>
+    <string name="atendimento_abrir_tipo_venda_projeto">Projeto</string>
+    <string name="atendimento_abrir_tipo_venda_regular">Venda regular</string>
+    <string name="atendimento_abrir_enviar">Enviar solicitação</string>
+    <string name="atendimento_abrir_erro_motivo">Escolha o motivo do atendimento</string>
+    <string name="atendimento_abrir_erro_cidade">Informe a cidade</string>
+    <string name="atendimento_abrir_erro_nome_fazenda">Informe o nome da fazenda</string>
+    <string name="atendimento_abrir_erro_cultura">Selecione ao menos uma cultura</string>
+    <string name="atendimento_abrir_erro_contato">Informe um telefone para contato</string>
+    <string name="atendimento_abrir_erro_muito_longo">Use no máximo %d caracteres</string>
+    <string name="atendimento_abrir_nome_produtor">Nome do produtor</string>
+    <string name="atendimento_abrir_erro_nome_produtor">Informe o nome do produtor</string>
+    <string name="atendimento_abrir_area_setor">Área / setor</string>
+    <string name="atendimento_abrir_erro_area_setor">Escolha a área ou setor</string>
+    <string name="atendimento_area_comercial">Comercial</string>
+    <string name="atendimento_area_engenharia">Engenharia</string>
+    <string name="atendimento_area_instalacao">Instalação</string>
+    <string name="atendimento_area_marketing">Marketing</string>
+    <string name="atendimento_area_pos_venda">Pós Venda</string>
+
+    <!-- Detalhe do atendimento -->
+    <string name="atendimento_detalhe_titulo">Atendimento %s</string>
+    <!-- Título do detalhe enquanto o servidor ainda não gerou o protocolo -->
+    <string name="atendimento_detalhe_titulo_sem_protocolo">Atendimento (pendente de sincronização)</string>
+    <string name="atendimento_detalhe_subtitulo">%1$s · %2$s</string>
+    <string name="atendimento_detalhe_motivo">Motivo: %s</string>
+    <string name="atendimento_etapa_aberto_titulo">Aberto</string>
+    <string name="atendimento_etapa_aberto_descricao">Solicitação enviada por você</string>
+    <string name="atendimento_etapa_em_atendimento_titulo">Em atendimento</string>
+    <string name="atendimento_etapa_em_atendimento_descricao">Técnico Netafim a caminho</string>
+    <string name="atendimento_etapa_concluido_titulo">Concluído</string>
+    <string name="atendimento_etapa_concluido_descricao">Relatório disponível para consulta</string>
+    <string name="atendimento_etapa_cancelado_titulo">Atendimento cancelado</string>
+    <string name="atendimento_etapa_cancelado_descricao">Este atendimento foi cancelado</string>
+    <string name="atendimento_etapa_estado_feita">Etapa concluída</string>
+    <string name="atendimento_etapa_estado_atual">Etapa atual</string>
+    <string name="atendimento_etapa_estado_pendente">Etapa pendente</string>
+
+    <!-- Fila do técnico -->
+    <string name="atendimento_fila_titulo">Fila de atendimentos</string>
+    <string name="atendimento_fila_busca">Buscar OS, cliente ou fazenda</string>
+    <string name="atendimento_fila_filtro_todos">Todos</string>
+    <string name="atendimento_fila_filtro_novo">Novo</string>
+    <string name="atendimento_fila_filtro_em_atendimento">Em atendimento</string>
+    <string name="atendimento_fila_selo_novo">Novo</string>
+    <string name="atendimento_fila_selo_em_atendimento">Em atendimento</string>
+    <string name="atendimento_fila_vazio">Nenhum atendimento na fila</string>
+    <string name="atendimento_fila_vazio_busca">Nenhum atendimento encontrado</string>
+
+    <!-- Detalhe do técnico -->
+    <string name="atendimento_tecnico_titulo">Detalhe do atendimento</string>
+    <string name="atendimento_tecnico_numero">Número</string>
+    <string name="atendimento_tecnico_produtor">Produtor</string>
+    <string name="atendimento_tecnico_local">Fazenda / localidade</string>
+    <string name="atendimento_tecnico_cultura">Cultura</string>
+    <string name="atendimento_tecnico_motivo">Motivo relatado</string>
+    <string name="atendimento_tecnico_iniciar">Iniciar atendimento</string>
+    <string name="atendimento_tecnico_nao_informado">Não informado</string>
+
+    <!-- Detalhe do distribuidor -->
+    <string name="atendimento_distribuidor_titulo">Detalhe do atendimento</string>
+    <string name="atendimento_distribuidor_somente_leitura">Somente leitura</string>
+    <string name="atendimento_distribuidor_produtor">Produtor</string>
+    <string name="atendimento_distribuidor_local">Fazenda / localidade</string>
+    <string name="atendimento_distribuidor_motivo">Motivo</string>
+    <string name="atendimento_distribuidor_status">Status</string>
+    <string name="atendimento_distribuidor_nao_informado">Não informado</string>
+
+    <!-- Atendimentos da região -->
+    <string name="atendimento_regiao_titulo">Atendimentos da região</string>
+    <string name="atendimento_regiao_busca">Buscar OS, cliente ou fazenda</string>
+    <string name="atendimento_regiao_filtro_todos">Todos</string>
+    <string name="atendimento_regiao_filtro_em_andamento">Em andamento</string>
+    <string name="atendimento_regiao_filtro_concluidos">Concluídos</string>
+    <string name="atendimento_regiao_vazio">Nenhum atendimento na região</string>
+    <string name="atendimento_regiao_vazio_busca">Nenhum atendimento encontrado</string>
+
+    <!-- Lista do admin -->
+    <string name="atendimento_admin_titulo">Lista de atendimentos</string>
+    <string name="atendimento_admin_filtro_todos">Todos</string>
+    <string name="atendimento_admin_filtro_netafim">Netafim</string>
+    <string name="atendimento_admin_filtro_distribuidor">Distribuidor</string>
+    <string name="atendimento_admin_filtro_cliente_final">Cliente final</string>
+    <string name="atendimento_admin_vazio">Nenhum atendimento</string>
+    <string name="atendimento_admin_vazio_filtro">Nenhum atendimento encontrado</string>
+
+    <!-- Edição do atendimento -->
+    <string name="atendimento_edicao_titulo">Edição de atendimento</string>
+    <string name="atendimento_edicao_atendimento">Atendimento</string>
+    <string name="atendimento_edicao_situacao">Situação do projeto</string>
+    <string name="atendimento_edicao_situacao_garantia">Garantia</string>
+    <string name="atendimento_edicao_situacao_fora_garantia">Fora da garantia</string>
+    <string name="atendimento_edicao_situacao_instalacao">Instalação</string>
+    <string name="atendimento_edicao_salvar">Salvar alterações</string>
+    <string name="atendimento_edicao_atualizar">Atualizar</string>
+
+    <!--
+        Aviso de erro das telas de ação (iniciar, salvar a edição e abrir), um texto por valor de
+        ErroAoSalvar. Valem para as três telas, por isso não citam a ação: cada um diz o que aconteceu
+        e o que a pessoa pode fazer.
+    -->
+    <string name="atendimento_erro_conflito">Este atendimento foi alterado por outra pessoa. Atualize os dados e tente de novo.</string>
+    <string name="atendimento_erro_sem_permissao">Seu usuário não tem permissão para esta ação. Se precisar dela, fale com o administrador da sua empresa.</string>
+    <string name="atendimento_erro_nao_encontrado">Este atendimento não foi encontrado. Ele pode ter sido excluído ou não estar mais disponível para você. Volte para a lista.</string>
+    <string name="atendimento_erro_sem_conexao">Não foi possível falar com o servidor. Verifique a internet e tente de novo.</string>
+    <string name="atendimento_erro_regra">O pedido não foi aceito. Confira os dados e tente de novo.</string>
+    <!-- Descrição que o leitor de tela anuncia, com o texto do aviso no lugar de %s -->
+    <string name="atendimento_erro_descricao">Erro: %s</string>
+    <string name="atendimento_erro_dispensar">Fechar aviso de erro</string>
+</resources>

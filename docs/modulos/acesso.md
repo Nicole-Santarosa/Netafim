@@ -6,14 +6,16 @@
 
 ## O que este módulo faz
 
+Numeração dos RF conforme o Documento de Requisitos atual (RF01 a RF25), versão de 16/11: RF04 é a gestão de usuários e RF05 a hierarquia de perfis e as permissões. Os RNF seguem a mesma versão (RNF01 a RNF12): RNF07 é segurança, RNF08 proteção de dados e RNF11 acessibilidade visual. O e-mail corporativo não tem RNF próprio: pelo MER (seção 4), `dominio_email_corporativo` atende RF02, RF03 e RN02.
+
 | Requisito | Onde está |
 |---|---|
-| RF01 / RNF17 – login | `POST /api/v1/auth/login`, tela de login |
-| RF02 / RNF20 – níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
-| RNF18 – e-mail corporativo | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
-| RNF19 – validação do cliente final | autocadastro nasce `pendente`; só o Netafim Admin aprova |
-| RF16 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
-| RF20 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
+| RF01 / RNF07 – login | `POST /api/v1/auth/login`, tela de login |
+| RF03 / RF05 / RN01 / RNF07 – hierarquia dos seis perfis e níveis de acesso | 6 perfis e a matriz do Anexo B, que **moram no banco** (tabelas `perfil`, `permissao`, `perfil_permissao`) |
+| RF02 / RF03 / RN02 – e-mail corporativo na validação do cadastro | `dominio_email_corporativo`, conferido pela API e por gatilho do banco |
+| RF02 / RN02 – validação do cliente final (autocadastro) | autocadastro nasce `pendente`; só o Netafim Admin aprova |
+| RF04 – gerenciar usuários | `/api/v1/usuarios` (criar, editar, ativar/desativar, excluir) |
+| RF05 – gerenciar permissões | `PUT /api/v1/perfis/{id}/permissoes` |
 | LGPD – consentimento | aceite do aviso com versão e data no cadastro e no convite |
 
 ## O banco é a fonte da verdade
@@ -62,6 +64,7 @@ Opcional por usuário (`usuario.mfa_ativo`), compatível com Google Authenticato
 - **Onde fica o estado:** desafios e corte de access tokens ficam no cache `seguranca` (em arquivo, pasta própria dentro de `CACHE_DIR`), compartilhado entre os workers de **um** contêiner. Com mais de um contêiner, use um cache de rede. Sem pasta gravável o cache cai na memória de cada processo e o segundo passo do login pode falhar com vários workers. Nesse caso `manage.py check --deploy` acusa o erro `contas.E001`; a imagem (`Dockerfile`) não roda esse comando ao subir, então ele precisa ser um passo da implantação, executado com as mesmas variáveis e permissões da API. Limite conhecido: apagar essa pasta invalida os desafios pendentes e esquece os cortes de access token (que duram no máximo o tempo de vida do access, 15 minutos).
 - **Isolamento (mesmo desenho da DT-002):** segredo e hashes ficam em tabelas sem privilégio para `app_django`; só a conexão `auth` (`app_auth`) executa as funções `fn_mfa_*` (migração `007_mfa_totp.sql`). Sem a conexão `auth` ou sem a 007, as rotas de MFA respondem `503 mfa_indisponivel` e o login segue só com senha (nenhum usuário tem MFA antes da 007).
 - **Limite conhecido:** o segredo TOTP precisa ser reversível (o servidor calcula o código), então fica legível por quem administra o banco ou tem a senha do `app_auth`. A proteção em repouso é a do provedor do banco; criptografia em nível de aplicação é evolução futura. Obrigar MFA para administradores é decisão do grupo (hoje é opcional).
+- **Troca de senha:** a troca e a redefinição pelo link também recusam o access token já emitido (mesmo corte do cache `seguranca`, com os limites descritos em **Onde fica o estado**). Como o access antigo é recusado antes de chegar ao `auth/logout`, um logout feito depois da troca **não gera evento de logout** na auditoria; o app encerra a sessão local mesmo que essa chamada falhe.
 
 ### Direitos do titular (LGPD, art. 18)
 
@@ -70,11 +73,12 @@ A pessoa pode pedir, pelo app, acesso, correção, anonimização, eliminação,
 - **Titular:** `POST me/solicitacoes-lgpd` `{tipo, observacao?}` registra o pedido **sempre em nome de quem está logado**; `GET me/solicitacoes-lgpd` acompanha (inclusive a justificativa de uma negativa); `GET me/dados` devolve uma cópia dos dados pessoais que este módulo guarda (conta, consentimento, aparelhos e pedidos). Não inclui hash de senha, segredo de MFA nem tokens. Os dados de **atendimentos** são do módulo de atendimentos: quando o app `apps.atendimentos` está instalado, a chave `atendimentos` traz o resultado de `exportar_atendimentos` (`{id_usuario, atendimentos, historico}`), chamado antes do registro da auditoria e na mesma transação; sem o app instalado a chave não existe. A leitura passa pelo RLS da sessão: quem exporta pelo próprio login recebe só os atendimentos que o banco deixa ele ver (por exemplo, um Netafim Usuário que apenas alterou um atendimento, sem ser solicitante nem técnico, não o recebe). O **Netafim Admin** exporta os dados de outro titular por `GET solicitacoes-lgpd/{id}/dados`, só para pedidos de `acesso` e `portabilidade` que não foram negados (`400 tipo_sem_exportacao` / `pedido_negado`; `404` se o pedido não existe). A rota só lê: depois de entregar a cópia, o administrador usa `atender`. A seção de atendimentos é a do titular do pedido, não a do administrador, e a auditoria `exportacao_dados` registra o administrador como autor e o titular como alvo. Quem já está anonimizado ou inativo não consegue exportar pelo próprio login (não tem login), mas o administrador ainda exporta o que restou. Só um pedido em aberto por tipo (`409 solicitacao_em_aberto`).
 - **Netafim Admin:** `GET solicitacoes-lgpd?status=` (ordenada pelo prazo), `POST solicitacoes-lgpd/{id}/analisar`, `/atender` e `/negar` `{justificativa}`. Atender um pedido de **anonimização ou eliminação** executa `fn_anonimizar_usuario`: nome, e-mail e telefone são descaracterizados, a conta fica inativa e excluída, aparelhos e sessões são revogados, e segredo e códigos de MFA são apagados. O `id` e o histórico legal dos atendimentos ficam. O registro do pedido permanece, sem nome nem e-mail.
 - **Trava de função:** um administrador **não atende o próprio** pedido de anonimização (`403 proprio_pedido`); outro administrador precisa fazê-lo. O último Netafim Admin ativo não é anonimizado.
-- **Autorização no banco (migração `023`, pendente de aplicação):** a `fn_anonimizar_usuario` é `SECURITY DEFINER` e liga `app.acao_sistema`; a `023` faz a própria função recusar (`42501`) quem não é Netafim Admin e a anonimização da própria conta. Até ela ser aplicada no banco, essas duas regras valem só na API. A proteção do último Netafim Admin continua só na API. Dono `postgres`, `search_path` fixo, `EXECUTE` só para `app_django` (conferido no banco em 26/11/2026).
-- **O que o endereço `anonimizado-<id>@anonimizado.invalid` preserva:** o `id_usuario` é mantido de propósito, para o histórico legal dos atendimentos continuar íntegro, e o endereço o repete só para respeitar o e-mail único. Portanto o registro continua **correlacionável** pelo id: trate-o como pseudonimizado, não como anônimo no sentido estrito (LGPD, arts. 12 e 13). Nome e telefone da conta e o contato informado nos atendimentos são limpos; nome do produtor, cidade e textos livres ficam (`011`). **A confirmar pelo grupo (com o jurídico, se houver):** se isso atende à estratégia de anonimização e retenção do projeto.
+- **Autorização no banco (migração `023`, aplicada no Supabase em 29/11/2026; registro no [README de `infra/db`](../../infra/db/README.md)):** a `fn_anonimizar_usuario` é `SECURITY DEFINER` e liga `app.acao_sistema`; a `023` faz a própria função recusar (`42501`) quem não é Netafim Admin e a anonimização da própria conta. A proteção do último Netafim Admin está na migração `024` (**ainda não aplicada no banco**: até lá vale só na API). Dono `postgres`, `search_path` fixo, `EXECUTE` só para `app_django` (conferido no banco em 26/11/2026).
+- **O que o endereço `anonimizado-<id>@anonimizado.invalid` preserva:** o `id_usuario` é mantido de propósito, para o histórico legal dos atendimentos continuar íntegro, e o endereço o repete só para respeitar o e-mail único. Portanto o registro continua **correlacionável** pelo id: trate-o como pseudonimizado, não como anônimo no sentido estrito (LGPD, arts. 12 e 13). Nome e telefone da conta e o contato informado nos atendimentos são limpos; nome do produtor, cidade e textos livres ficam (`011`). **Retenção: pendente, não aprovada.** O tratamento como pseudonimização não pode ser descrito como anonimização estrita em documento nem tela. Falta avaliar a necessidade e a finalidade de nome do produtor, cidade e textos livres (podem identificar o titular ou terceiros); remover ou descaracterizar o que não for necessário; documentar a justificativa e os critérios de retenção do que permanecer; e validar a estratégia com a Netafim, com orientação do Jurídico ou do encarregado de proteção de dados. Os 15 dias da LGPD são prazo de resposta, não de retenção.
 - **Cópia pelo administrador:** pode ser gerada de novo para um pedido já atendido, e vale para titular inativo ou anonimizado (sai o que restou). Cada leitura gera **um** registro `exportacao_dados` na trilha; se a gravação falhar, a cópia não é entregue.
 - **Por que há funções no banco (migração `010`):** as policies de `solicitacao_titular` só deixam o Netafim Admin ler e gravar, então o titular não conseguiria registrar o próprio pedido. As funções `fn_titular_registrar_solicitacao` e `fn_titular_minhas_solicitacoes` fazem isso só para o usuário logado, sem afrouxar nenhuma policy. Sem a `010` aplicada, as rotas do titular falham (a função não existe).
 - **Auditoria:** o banco registra `solicitacao_titular`, `exportacao_dados` e `dados_anonimizados` na trilha encadeada. A trilha não aceita e-mail nem segredo em `detalhes`.
+- **Edição de usuário:** quando um administrador muda o nome ou o telefone de alguém (`PATCH usuarios/{id}`), a API grava `configuracao_alterada` com quem fez, quem foi editado e os **nomes** dos campos alterados, nunca os valores. Sem mudança, não há evento.
 - **Limite:** não há notificação por e-mail ao titular quando o pedido é concluído (depende do SMTP).
 
 ## Fluxo de cadastro (Regras de Negócio)
@@ -177,11 +181,13 @@ if (usuario?.temPermissao(Permissoes.ABRIR_ATENDIMENTO) == true) { ... }
 
 ## Estado das migrações no banco do grupo (Supabase)
 
-Conferido em 14/11/2026 contra o banco real.
+Conferido em 18/11/2026 contra o banco real (consulta só de leitura; as datas de aplicação vêm do registro de aplicação).
 
 | Nº | Script | Situação |
 |---|---|---|
-| 001 | `fn_revogar_tokens_usuario` | **Não aplicada** (a função não existe no banco) |
+| 001 | [`001`](../../infra/db/migracoes/001_fn_revogar_tokens_usuario.sql), `fn_revogar_tokens_usuario`: encerra as sessões do usuário | Aplicada em 18/11/2026. Verificada: a função existe, é `SECURITY DEFINER` e só `postgres` e `app_django` têm EXECUTE. O corpo no banco tem quebras de linha CRLF (sem diferença de conteúdo), então o MD5 não bate com o do arquivo |
+| 002 | `002` (arquivo na branch `db/propostas-002-003`), política `usuario_insert_admin`: admin de empresa só cria usuário pendente e de nível Usuário | Aplicada em 18/11/2026 (verificada no banco) |
+| 003 | `003` (arquivo na branch `db/propostas-002-003`), `search_path` fixo nas 10 funções que não tinham | Aplicada em 18/11/2026. Verificada: nenhuma função de `public` ficou sem `search_path` |
 | 004 | `app_auth` e `fn_credencial_*` | Aplicada em 08/11/2026 |
 | 005 | Revoga a leitura do hash e da auditoria | Aplicada em 08/11/2026 |
 | 006 | Tabela de controle das migrações | **Não aplicada** |
@@ -191,7 +197,7 @@ Conferido em 14/11/2026 contra o banco real.
 | 011 | [`011`](../../infra/db/migracoes/011_anonimizar_contato_solicitante.sql), `fn_anonimizar_usuario` limpa o contato do solicitante | Aplicada em 14/11/2026 |
 | 012 | [`012`](../../infra/db/migracoes/012_prazo_avaliacao_30_dias.sql): prazo da avaliação de 30 dias, sem encerramento automático | **Não aplicada**. Sem job diário (dispensado pelo grupo no PR #13): a elegibilidade da avaliação é verificada no registro da resposta (022). A retirada do `EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` fica para a 025, em PR próprio |
 
-As propostas 002 e 003 (DT-003 e DT-004) também continuam sem aplicar. O corpo de `fn_atendimento_antes` e de `fn_anonimizar_usuario` foi conferido por MD5 antes e depois da aplicação; o rollback e o registro estão em `01_Gestao_do_Projeto/Aplicacao_Supabase/`.
+As propostas 002 e 003 (DT-003 e DT-004) foram aplicadas em 18/11/2026; os arquivos estão na branch `db/propostas-002-003`, ainda sem PR. Como a 006 (tabela de controle) não está aplicada, a aplicação da 001, da 002 e da 003 não está registrada em tabela. O corpo de `fn_atendimento_antes` e de `fn_anonimizar_usuario` foi conferido por MD5 antes e depois da aplicação; o rollback e o registro estão em `01_Gestao_do_Projeto/Aplicacao_Supabase/`.
 
 ## Telas do aplicativo (Android)
 
@@ -203,7 +209,7 @@ As telas de acesso seguem o protótipo do Figma (arquivo "Netafim", seção Aces
 | `feat/acesso-trocar-senha` | Trocar a própria senha (`POST me/senha`), em Meu perfil |
 | `feat/acesso-detalhe-usuario` | Detalhe do usuário: ativar, desativar, definir perfil, reenviar convite e excluir |
 | `feat/acesso-editar-usuario` | Editar nome e telefone (`PATCH usuarios/{id}`) |
-| `feat/acesso-permissoes-perfil` | Permissões por perfil (RF20), só para o Netafim Admin |
+| `feat/acesso-permissoes-perfil` | Permissões por perfil (RF05), só para o Netafim Admin |
 
 Os botões do detalhe seguem `acoesPermitidas(ator, alvo)`: ninguém gerencia a si mesmo, o Netafim Admin gerencia todos, e admin de distribuidor ou de cliente só gerencia usuários de nível Usuário da própria organização. A API continua decidindo e qualquer recusa vira mensagem. As telas novas têm testes automatizados (161 no módulo `:feature:acesso`), mas ainda **não foram conferidas no aparelho**.
 ## Pontos para alinhar com o grupo
@@ -212,11 +218,11 @@ Arquivos **provisórios** criados só para o módulo rodar e ser testado: `backe
 
 ### Sobre o banco (itens que dependem de quem mantém o SQL)
 
-1. **Encerrar sessões na troca de senha.** O banco não tem como revogar todos os tokens de um usuário. Há uma proposta em [`infra/db/migracoes/001_fn_revogar_tokens_usuario.sql`](../../infra/db/migracoes/001_fn_revogar_tokens_usuario.sql). Enquanto não for aplicada, a API troca a senha, registra um aviso no log e as sessões antigas valem até expirar.
+1. **Encerrar sessões na troca de senha: aplicado em 18/11/2026 (migração `001`).** A função `fn_revogar_tokens_usuario` existe no banco, e a API a chama ao trocar a senha, ao definir a senha por convite ou redefinição e quando o Netafim Admin redefine o MFA de alguém (`tokens.revogar_todos`). Antes da aplicação a API registrava um aviso no log e as sessões antigas valiam até expirar. **Ainda não foi testado de ponta a ponta no banco real** (trocar a senha de uma conta e conferir que as outras sessões caem): só se verificou que a função existe, tem as permissões certas e nega a chamada sem ator.
 2. **A API lê o hash da senha e a trilha de auditoria (DT-002).** `app_django` tem `SELECT` na tabela `usuario` inteira e em `log_auditoria`. **Lado Django: feito** (campo só de escrita e conexão `auth`, ver "Contrato com o banco"). **Lado banco: aplicado no Supabase em 08/11/2026** (`004` e `005`), em dois scripts: [`004_login_sem_leitura_de_hash.sql`](../../infra/db/migracoes/004_login_sem_leitura_de_hash.sql), **aditivo** (papel `app_auth` e as funções `fn_credencial_*`; compatível com o código antigo e o novo), e [`005_revoga_leitura_de_hash_e_auditoria.sql`](../../infra/db/migracoes/005_revoga_leitura_de_hash_e_auditoria.sql) (os `REVOKE` e o `GRANT` por coluna, com o comando para desfazer). Como a conexão `auth` é opcional e o código cai no modo legado quando ela ainda não existe, **a ordem não quebra ninguém**: (1) o código novo pode entrar a qualquer momento; (2) aplicar o `004`; (3) definir a senha do `app_auth` fora do repositório; (4) configurar `DB_AUTH_USER` e `DB_AUTH_PASSWORD`, reiniciar a API e conferir o login pela conexão `auth` (o `manage.py check` deixa de avisar); (5) só então aplicar o `005`, quando todos já estiverem no código novo. Se o `005` entrar antes do passo 4, o login falha com uma mensagem pedindo `DB_AUTH_PASSWORD`.
 3. **Gatilho `fn_usuario_protege` não protege senha, e-mail nem consentimento de terceiros.** Um admin de empresa com `editar_usuarios` poderia alterá-los direto no banco (a API não oferece isso).
-4. **Política `usuario_insert_admin`** deixa um admin de empresa inserir usuário já ativo e com perfil admin. A API restringe (pendente, nível Usuário), mas o banco não.
-5. **Funções com `search_path` mutável** (10, apontadas pelo Supabase) e **sem timeouts** por papel.
+4. **Política `usuario_insert_admin`: corrigida em 18/11/2026 (migração `002`).** Antes, o banco deixava um admin de empresa inserir usuário já ativo e com perfil admin (só a API restringia). Agora o banco também exige usuário pendente, sem aprovação gravada, de nível Usuário e da própria organização; o Netafim Admin continua criando qualquer um. Verificado no banco; uma inserção real não foi testada.
+5. **Funções com `search_path` mutável: corrigido em 18/11/2026 (migração `003`).** As 10 funções apontadas pelo Supabase passaram a ter `search_path = public, pg_temp`, e nenhuma função de `public` ficou sem. **Sem timeouts por papel** continua pendente (não conferido em 18/11).
 6. **`fn_rotacionar_token`:** sem tolerância para resposta perdida em rede móvel, não devolve o tipo do token consumido e `fn_emitir_token` não devolve a validade.
 7. **Último Netafim Admin:** a proteção está só na API; sob concorrência dois admins poderiam se inativar ao mesmo tempo.
 8. **Configuração `app.acao_sistema`:** quem executa SQL com a credencial da API consegue ligá-la com `set_config`, e ela desliga as proteções do gatilho `fn_usuario_protege`, assim como o ator (`app.current_user_id`) é informado pela própria conexão. O código da API nunca a usa; a mitigação é a credencial só ter o necessário e consultas sempre parametrizadas.
