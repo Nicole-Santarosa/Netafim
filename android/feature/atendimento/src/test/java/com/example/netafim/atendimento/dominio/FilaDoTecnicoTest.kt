@@ -4,6 +4,7 @@ import com.example.netafim.core.modelo.FiltroDeAtendimentos
 import com.example.netafim.core.modelo.OrdemDaLista
 import com.example.netafim.core.modelo.StatusAtendimento
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,10 +51,11 @@ class FilaDoTecnicoTest {
     }
 
     @Test
-    fun todosOsChipsPedemSoOsDoTecnicoLogadoNaOrdemDaFila() {
+    fun nenhumChipFiltraPeloTecnicoETodosUsamAOrdemDaFila() {
+        // O servidor já entrega só o que é do usuário (solicitante ou técnico), então a fila não repete o filtro.
         FiltroDaFila.entries.forEach { filtro ->
             val pedido = filtro.comoFiltroDeAtendimentos("")
-            assertTrue(filtro.name, pedido.somenteMeusComoTecnico)
+            assertFalse(filtro.name, pedido.somenteMeusComoTecnico)
             assertEquals(filtro.name, OrdemDaLista.FILA_DO_TECNICO, pedido.ordem)
         }
     }
@@ -73,7 +75,6 @@ class FilaDoTecnicoTest {
         assertEquals(
             FiltroDeAtendimentos(
                 status = statusDaFila,
-                somenteMeusComoTecnico = true,
                 ordem = OrdemDaLista.FILA_DO_TECNICO,
             ),
             pedido,
