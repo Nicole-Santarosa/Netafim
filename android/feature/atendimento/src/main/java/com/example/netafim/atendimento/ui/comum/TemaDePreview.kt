@@ -91,6 +91,8 @@ internal fun atendimentoDePreview(
     culturas: List<Cultura> = emptyList(),
     historico: List<EventoDoHistorico> = emptyList(),
     situacaoProjeto: SituacaoDoProjeto? = null,
+    idSolicitante: Int? = null,
+    dataConclusao: Instant? = null,
 ) = Atendimento(
     item = itemDePreview(
         id = "1",
@@ -110,6 +112,8 @@ internal fun atendimentoDePreview(
     historico = historico,
     conflito = null,
     erroDeEnvio = null,
+    idSolicitante = idSolicitante,
+    dataConclusao = dataConclusao,
 )
 
 // Um item de cada situação de sincronização, para os previews das listas mostrarem os três desenhos do
