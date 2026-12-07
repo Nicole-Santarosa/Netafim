@@ -161,7 +161,7 @@ private fun FaixaDoLogo() {
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = painterResource(R.drawable.logo_netafim_branco),
+            painter = painterResource(com.example.netafim.core.ui.R.drawable.logo_netafim_branco),
             // O leitor de tela anuncia a marca.
             contentDescription = stringResource(R.string.acesso_marca),
             modifier = Modifier.size(width = esc(90), height = esc(27)),
