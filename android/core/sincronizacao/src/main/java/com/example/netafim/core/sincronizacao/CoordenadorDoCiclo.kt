@@ -91,31 +91,44 @@ class CoordenadorDoCiclo(
     }
 
     private suspend fun enviarLote(usuario: Int, lote: List<OperacaoNaFila>): Etapa {
-        lote.forEach { fila.marcarEmProcessamento(usuario, it.idOperacao) }
+        // Operações do lote que o coordenador já tirou de pendente e que ainda não têm destino definido pela
+        // camada local. É só esta lista que volta para pendente quando o lote para no meio. Uma operação entra
+        // aqui um instante antes de ser marcada em processamento (se a marcação falhar, o estado dela já pode
+        // ter mudado) e sai quando a camada local grava o resultado ou quando vai para erro. As que nem
+        // chegaram a ser marcadas continuam pendentes e não são tocadas.
+        val semResultado = mutableListOf<OperacaoNaFila>()
+        // A operação que está sendo tratada no momento, para dizer qual ficou sem concluir se algo lançar.
+        // Começa na primeira do lote, que é a resposta certa se a falha vier antes de qualquer uma.
+        var atual = lote.first()
 
-        // Payload que não é um objeto JSON não pode ir para o servidor e reenviar não muda nada: vai para erro
-        // e sai do lote, sem derrubar as outras operações.
-        val enviaveis = mutableListOf<Pair<OperacaoNaFila, OperacaoDoPush>>()
-        for (operacao in lote) {
-            val payload = lerPayload(operacao.payloadJson)
-            if (payload == null) {
-                fila.marcarErro(usuario, operacao.idOperacao)
-            } else {
-                enviaveis += operacao to operacao.paraOperacaoDoPush(payload)
-            }
-        }
-        if (enviaveis.isEmpty()) return Etapa.Seguiu(0)
-
-        // Quantas operações do lote já tiveram o resultado gravado. Em qualquer parada, as que vêm depois
-        // voltam para pendente, inclusive se o ciclo for cancelado no meio (aí com NonCancellable, para a
-        // devolução acontecer mesmo com a corrotina cancelada e nada ficar preso em processamento).
-        var aplicadas = 0
         try {
+            for (operacao in lote) {
+                atual = operacao
+                semResultado += operacao
+                fila.marcarEmProcessamento(usuario, operacao.idOperacao)
+            }
+
+            // Payload que não é um objeto JSON não pode ir para o servidor e reenviar não muda nada: vai para
+            // erro e sai do lote, sem derrubar as outras operações.
+            val enviaveis = mutableListOf<Pair<OperacaoNaFila, OperacaoDoPush>>()
+            for (operacao in lote) {
+                atual = operacao
+                val payload = lerPayload(operacao.payloadJson)
+                if (payload == null) {
+                    fila.marcarErro(usuario, operacao.idOperacao)
+                    semResultado -= operacao
+                } else {
+                    enviaveis += operacao to operacao.paraOperacaoDoPush(payload)
+                }
+            }
+            if (enviaveis.isEmpty()) return Etapa.Seguiu(0)
+
+            atual = enviaveis.first().first
             val respostas = when (val chamada = transporte.enviarLote(enviaveis.map { it.second })) {
                 // Falha de transporte no PUSH: nenhuma operação vale como concluída, todas voltam para a fila
                 // e o ciclo para aqui, sem PULL (KDoc de sincronizar no core).
                 is ResultadoDaChamada.Falha -> {
-                    devolver(usuario, enviaveis)
+                    devolver(usuario, semResultado)
                     return Etapa.Parou(ResultadoDoCiclo.Interrompido(chamada.falha))
                 }
                 is ResultadoDaChamada.Sucesso -> chamada.valor
@@ -123,12 +136,13 @@ class CoordenadorDoCiclo(
             // O ClienteDeSincronizacao já garante uma resposta por operação, na mesma ordem. Um transporte que
             // não garanta isso não dá para correlacionar: vale como falha de comunicação, como no interpretador.
             if (respostas.size != enviaveis.size) {
-                devolver(usuario, enviaveis)
+                devolver(usuario, semResultado)
                 return Etapa.Parou(ResultadoDoCiclo.Interrompido(FalhaDeTransporte.SemComunicacao))
             }
 
             for ((posicao, par) in enviaveis.withIndex()) {
                 val operacao = par.first
+                atual = operacao
                 val convertido = respostas[posicao].paraResultadoDaOperacao()
                 val aplicacaoLocal = aplicacao.aplicarResultadoDoPush(
                     usuarioDonoId = usuario,
@@ -138,14 +152,18 @@ class CoordenadorDoCiclo(
                 )
                 when (aplicacaoLocal) {
                     // Gravado agora ou já gravado antes: segue. Tirar a operação da fila é da camada local.
-                    ResultadoDaAplicacaoLocal.Aplicado, ResultadoDaAplicacaoLocal.JaAplicado -> Unit
+                    ResultadoDaAplicacaoLocal.Aplicado, ResultadoDaAplicacaoLocal.JaAplicado ->
+                        semResultado -= operacao
                     // Resultado diferente do já gravado para o mesmo id: defeito, a operação vai para erro e
                     // o ciclo continua com as outras.
-                    ResultadoDaAplicacaoLocal.ResultadoDivergente -> fila.marcarErro(usuario, operacao.idOperacao)
+                    ResultadoDaAplicacaoLocal.ResultadoDivergente -> {
+                        fila.marcarErro(usuario, operacao.idOperacao)
+                        semResultado -= operacao
+                    }
                     // O aparelho não gravou: esta e as seguintes do lote voltam para pendente e o ciclo para,
                     // sem PULL (FalhaDePersistenciaLocal no core: não se marca a operação como concluída).
                     is ResultadoDaAplicacaoLocal.FalhaLocal -> {
-                        devolver(usuario, enviaveis.drop(posicao))
+                        devolver(usuario, semResultado)
                         return Etapa.Parou(
                             ResultadoDoCiclo.FalhouNoAparelho(
                                 FalhaDePersistenciaLocal.AoAplicarResultado(operacao.idOperacao, aplicacaoLocal.causa),
@@ -153,18 +171,31 @@ class CoordenadorDoCiclo(
                         )
                     }
                 }
-                aplicadas = posicao + 1
             }
             // Rejeição individual não interrompe nada: ela já foi gravada como ERRO pela camada local.
             return Etapa.Seguiu(enviaveis.size)
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { devolver(usuario, enviaveis.drop(aplicadas)) }
+            // Ciclo cancelado no meio: as operações sem resultado voltam para pendente, com NonCancellable para
+            // a devolução acontecer mesmo com a corrotina já cancelada. O cancelamento continua subindo.
+            withContext(NonCancellable) { devolver(usuario, semResultado) }
             throw e
+        } catch (e: Exception) {
+            // Exceção que ninguém esperava (a fila, a camada local ou a conversão lançando). Sem este tratamento
+            // as operações do lote ficariam presas em processamento, e pendentes() não as devolve mais: nunca
+            // seriam reenviadas. Elas voltam para pendente, como na falha de transporte, e o ciclo para sem
+            // PULL. Como o problema foi no aparelho e não na rede, o resultado é FalhouNoAparelho, com a
+            // operação que estava sendo tratada.
+            withContext(NonCancellable) { devolver(usuario, semResultado) }
+            return Etapa.Parou(
+                ResultadoDoCiclo.FalhouNoAparelho(
+                    FalhaDePersistenciaLocal.AoAplicarResultado(atual.idOperacao, causaDe(e)),
+                ),
+            )
         }
     }
 
-    private suspend fun devolver(usuario: Int, operacoes: List<Pair<OperacaoNaFila, OperacaoDoPush>>) {
-        operacoes.forEach { fila.devolverParaPendente(usuario, it.first.idOperacao) }
+    private suspend fun devolver(usuario: Int, operacoes: List<OperacaoNaFila>) {
+        operacoes.forEach { fila.devolverParaPendente(usuario, it.idOperacao) }
     }
 
     private fun lerPayload(texto: String): JsonObject? = try {
@@ -210,6 +241,15 @@ class CoordenadorDoCiclo(
                 is ResultadoDaChamada.Sucesso -> chamada.valor
             }
 
+            // Confere a página antes de mexer em qualquer coisa: com temMais verdadeiro o cursor da página tem de
+            // ser maior que o desde pedido, senão o próximo pedido seria igual a este e o ciclo repetiria a
+            // mesma página para sempre. Uma página assim não faz sentido, então ela não é aplicada, o cursor
+            // não é gravado (gravar um cursor que não andou, ou que voltou, estragaria a posição) e o ciclo para
+            // como falha de comunicação, com o cursor anterior valendo.
+            if (pagina.temMais && pagina.cursor <= desde) {
+                return Etapa.Parou(ResultadoDoCiclo.Interrompido(FalhaDeTransporte.SemComunicacao))
+            }
+
             // Itens de outra entidade ainda não existem no servidor (sync.md, campo entidade reservado) e não
             // têm onde ser gravados: ficam de fora, sem derrubar a página.
             val itens = pagina.itens.filterNot { it is ItemBruto.OutraEntidade }
@@ -227,12 +267,6 @@ class CoordenadorDoCiclo(
             }
 
             if (!pagina.temMais) break
-            // Proteção contra repetir o mesmo pedido para sempre: com temMais verdadeiro o cursor tem de
-            // andar. Se não andou, a resposta não faz sentido e o ciclo para como falha de comunicação; o
-            // que já foi aplicado fica.
-            if (pagina.cursor <= desde) {
-                return Etapa.Parou(ResultadoDoCiclo.Interrompido(FalhaDeTransporte.SemComunicacao))
-            }
             desde = pagina.cursor
         }
 
@@ -250,7 +284,9 @@ class CoordenadorDoCiclo(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        val causa = e.message ?: e::class.simpleName ?: "erro ao gravar no aparelho"
-        Etapa.Parou(ResultadoDoCiclo.FalhouNoAparelho(FalhaDePersistenciaLocal.AoAplicarPagina(causa)))
+        Etapa.Parou(ResultadoDoCiclo.FalhouNoAparelho(FalhaDePersistenciaLocal.AoAplicarPagina(causaDe(e))))
     }
+
+    // Texto da causa para o diagnóstico: a mensagem da exceção, ou o nome da classe quando ela não tem mensagem.
+    private fun causaDe(e: Exception): String = e.message ?: e::class.simpleName ?: "erro ao gravar no aparelho"
 }

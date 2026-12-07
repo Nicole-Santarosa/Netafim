@@ -106,12 +106,16 @@ class CoordenadorDoCicloTest {
         val tentativas = mutableMapOf<IdDaOperacao, Int>()
         var chamadasDePendentes = 0
 
+        // Quando preenchido, marcar esta operação em processamento lança exceção, como um Room com defeito.
+        var falharAoMarcar: IdDaOperacao? = null
+
         override suspend fun pendentes(usuarioDonoId: Int): List<OperacaoNaFila> {
             chamadasDePendentes++
             return operacoes.values.filter { estados[it.idOperacao] == "pendente" }
         }
 
         override suspend fun marcarEmProcessamento(usuarioDonoId: Int, idOperacao: IdDaOperacao) {
+            if (idOperacao == falharAoMarcar) throw IllegalStateException("fila indisponível")
             estados[idOperacao] = "em_processamento"
         }
 
@@ -355,6 +359,76 @@ class CoordenadorDoCicloTest {
         assertEquals("duvidas", enviada.payload["motivo"]?.jsonPrimitive?.content)
     }
 
+    @Test
+    fun excecaoAoAplicarASegundaOperacaoDevolveSoAsQueFicaramSemResultado() = runTest {
+        comFila(operacao(1), operacao(2), operacao(3))
+        aplicacao.aoAplicar = { operacao ->
+            if (operacao.idOperacao == idOperacao(2)) throw IllegalStateException("banco fechado")
+            ResultadoDaAplicacaoLocal.Aplicado
+        }
+
+        val resultado = coordenador().sincronizar()
+
+        assertEquals(
+            ResultadoDoCiclo.FalhouNoAparelho(FalhaDePersistenciaLocal.AoAplicarResultado(idOperacao(2), "banco fechado")),
+            resultado,
+        )
+        // A primeira já tinha o resultado gravado e não é tocada; a segunda e a terceira voltam para a fila.
+        assertEquals("concluida", fila.estados[idOperacao(1)])
+        assertEquals(null, fila.tentativas[idOperacao(1)])
+        assertEquals("pendente", fila.estados[idOperacao(2)])
+        assertEquals("pendente", fila.estados[idOperacao(3)])
+        assertEquals(1, fila.tentativas[idOperacao(2)])
+        assertEquals(1, fila.tentativas[idOperacao(3)])
+        assertTrue(transporte.desdes.isEmpty())
+    }
+
+    @Test
+    fun excecaoAoMarcarEmProcessamentoDevolveAsMarcadasEPara() = runTest {
+        comFila(operacao(1), operacao(2), operacao(3))
+        fila.falharAoMarcar = idOperacao(2)
+
+        val resultado = coordenador().sincronizar()
+
+        assertEquals(
+            ResultadoDoCiclo.FalhouNoAparelho(
+                FalhaDePersistenciaLocal.AoAplicarResultado(idOperacao(2), "fila indisponível"),
+            ),
+            resultado,
+        )
+        // A primeira foi marcada e volta; a segunda, cuja marcação falhou, também volta. A terceira nem chegou a
+        // ser marcada: continua pendente, sem tentativa somada.
+        assertEquals("pendente", fila.estados[idOperacao(1)])
+        assertEquals("pendente", fila.estados[idOperacao(2)])
+        assertEquals("pendente", fila.estados[idOperacao(3)])
+        assertEquals(1, fila.tentativas[idOperacao(1)])
+        assertEquals(1, fila.tentativas[idOperacao(2)])
+        assertEquals(null, fila.tentativas[idOperacao(3)])
+        assertTrue(transporte.lotes.isEmpty())
+        assertTrue(transporte.desdes.isEmpty())
+    }
+
+    @Test
+    fun excecaoInesperadaNoEnvioDevolveOLoteInteiroEPara() = runTest {
+        comFila(operacao(1), operacao(2, payload = "não é json"), operacao(3))
+        transporte.aoEnviar = { throw IllegalStateException("conversão quebrou") }
+
+        val resultado = coordenador().sincronizar()
+
+        assertEquals(
+            ResultadoDoCiclo.FalhouNoAparelho(
+                FalhaDePersistenciaLocal.AoAplicarResultado(idOperacao(1), "conversão quebrou"),
+            ),
+            resultado,
+        )
+        assertEquals("pendente", fila.estados[idOperacao(1)])
+        assertEquals("pendente", fila.estados[idOperacao(3)])
+        // A de payload ilegível já tinha ido para erro, que é estado definido: não volta para pendente.
+        assertEquals("erro", fila.estados[idOperacao(2)])
+        assertTrue(aplicacao.resultados.isEmpty())
+        assertTrue(transporte.desdes.isEmpty())
+    }
+
     // ------------------------------------------------------------------ PULL
 
     @Test
@@ -437,14 +511,18 @@ class CoordenadorDoCicloTest {
     }
 
     @Test
-    fun paginaComTemMaisSemCursorAndarParaOCiclo() = runTest {
+    fun paginaComTemMaisECursorIgualAoDesdeNaoEAplicadaNemGravaOCursor() = runTest {
+        // Cursor 1500 com sobreposição: o desde pedido é 500, e a página volta com o mesmo 500.
         cursor.valor = 1500
-        transporte.paginas += pagina(500, true)
+        transporte.paginas += pagina(500, true, atualizado(1))
 
         val resultado = coordenador().sincronizar()
 
         assertEquals(ResultadoDoCiclo.Interrompido(FalhaDeTransporte.SemComunicacao), resultado)
         assertEquals(1, transporte.desdes.size)
+        assertTrue(aplicacao.paginas.isEmpty())
+        assertTrue(cursor.gravados.isEmpty())
+        assertEquals(1500L, cursor.valor)
     }
 
     // ------------------------------------------------------------------ resincronização completa
@@ -487,6 +565,20 @@ class CoordenadorDoCicloTest {
         val resultado = coordenador().resincronizarTudo(MotivoDaResincronizacaoCompleta.MUDANCA_DE_VERSAO_DO_CONTRATO)
 
         assertTrue(resultado is ResultadoDoCiclo.FalhouNoAparelho)
+        assertTrue(aplicacao.reconciliacoes.isEmpty())
+    }
+
+    @Test
+    fun resincronizacaoComPaginaQueNaoAndaNaoAplicaNemReconcilia() = runTest {
+        // Na resincronização o desde é 0, e a página volta com cursor 0 e temMais verdadeiro.
+        transporte.paginas += pagina(0, true, atualizado(1))
+
+        val resultado = coordenador().resincronizarTudo(MotivoDaResincronizacaoCompleta.MANUAL)
+
+        assertEquals(ResultadoDoCiclo.Interrompido(FalhaDeTransporte.SemComunicacao), resultado)
+        assertEquals(listOf(0L), transporte.desdes)
+        assertTrue(aplicacao.paginas.isEmpty())
+        assertTrue(cursor.gravados.isEmpty())
         assertTrue(aplicacao.reconciliacoes.isEmpty())
     }
 
