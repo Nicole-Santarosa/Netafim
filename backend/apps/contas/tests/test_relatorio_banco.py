@@ -1,10 +1,10 @@
 """
-Relatório do atendimento: o que o PostgreSQL garante hoje, testado como a API rodaria
-(papel ``app_django``, com o usuário como ator).
+Relatório do atendimento: o que o PostgreSQL garante, testado como a API rodaria (papel
+``app_django``, com o usuário como ator).
 
-Ainda não existe API de relatórios; por isso os comandos vão em SQL direto. Os testes marcados com
-``xfail(strict=True)`` descrevem regras escritas que o banco ainda NÃO impõe. Quando uma migração
-fechar a lacuna, o teste passa, o ``strict`` acusa e a marca deve ser removida.
+Ainda não existe API de relatórios; por isso os comandos vão em SQL direto. A migração 026 fecha
+as lacunas da RF24/RN15 (documento finalizado) e da assinatura do especialista; ela é aplicada
+aqui sobre o banco-modelo, junto com a 008 e a 013, que o modelo não traz.
 """
 
 import uuid
@@ -16,6 +16,7 @@ from apps.contas import contexto
 
 from .conftest import MIGRACOES
 
+MIGRACAO_026 = MIGRACOES / "026_protege_documento_finalizado_e_assinatura.sql"
 MOTIVOS = (
     "digital_farming",
     "duvidas",
@@ -40,8 +41,12 @@ ETAPA_DA_EVIDENCIA = {
 
 @pytest.fixture(autouse=True)
 def migracoes_do_atendimento(banco_sql):
-    """008 e 013 mudam as regras do atendimento e não fazem parte do banco-modelo dos testes."""
-    for nome in ("008_agendado_para_em_atendimento.sql", "013_trava_situacao_projeto.sql"):
+    """008, 013 e 026 não fazem parte do banco-modelo dos testes."""
+    for nome in (
+        "008_agendado_para_em_atendimento.sql",
+        "013_trava_situacao_projeto.sql",
+        MIGRACAO_026.name,
+    ):
         banco_sql.executar((MIGRACOES / nome).read_text(encoding="utf-8"))
 
 
@@ -294,16 +299,12 @@ def test_a_api_nao_apaga_linha_do_relatorio(finalizado, tabela):
         executar(finalizado.tecnico, f"delete from {tabela}")  # noqa: S608
 
 
-# --------------------------------------------------------------------------- lacunas: RN03
-# "Após a finalização de um atendimento, alterações no documento ficarão restritas ao
-# Administrador Netafim." O gatilho protege o TEXTO do relatório, não o resto do documento.
-
-LACUNA_RN03 = pytest.mark.xfail(strict=True, reason="lacuna RN03: falta migração")
+# --------------------------------------------------------------------------- RF24 / RN15
+# Depois da finalização, só o Netafim Admin altera o documento (migração 026).
 
 
-@LACUNA_RN03
 @pytest.mark.parametrize("quem", ["cliente", "tecnico"])
-def test_rn03_relatorio_finalizado_nao_pode_ser_excluido(finalizado, quem):
+def test_relatorio_finalizado_nao_pode_ser_excluido(finalizado, quem):
     assert bloqueado(
         getattr(finalizado, quem),
         "update relatorio_atendimento set deletado_em = now() where id_relatorio = %s",
@@ -311,9 +312,8 @@ def test_rn03_relatorio_finalizado_nao_pode_ser_excluido(finalizado, quem):
     )
 
 
-@LACUNA_RN03
 @pytest.mark.parametrize("mudanca", ["deletado_em = now()", "hash_arquivo = repeat('b', 64)"])
-def test_rn03_evidencia_de_relatorio_finalizado_nao_muda(finalizado, mudanca):
+def test_evidencia_de_relatorio_finalizado_nao_muda(finalizado, mudanca):
     assert bloqueado(
         finalizado.cliente,
         f"update evidencia set {mudanca} where id_evidencia = %s",  # noqa: S608
@@ -321,26 +321,143 @@ def test_rn03_evidencia_de_relatorio_finalizado_nao_muda(finalizado, mudanca):
     )
 
 
-@LACUNA_RN03
-def test_rn03_nao_entra_evidencia_nova_depois_de_finalizado(finalizado):
-    with pytest.raises(DatabaseError):
-        finalizado.evidencia(finalizado.cliente, "geral")
+CONTEUDO_DA_EVIDENCIA = {
+    "storage_key": "'outra/chave'",
+    "etapa": "'geral'",
+    "tipo_arquivo": "'video'",
+    "origem_captura": "'anexo'",
+}
 
 
-@LACUNA_RN03
-def test_rn03_assinatura_de_relatorio_finalizado_nao_pode_ser_excluida(finalizado):
+@pytest.mark.parametrize("campo", CONTEUDO_DA_EVIDENCIA)
+def test_conteudo_da_evidencia_finalizada_so_o_netafim_admin_altera(
+    finalizado, netafim_admin, campo
+):
+    comando = (
+        f"update evidencia set {campo} = {CONTEUDO_DA_EVIDENCIA[campo]} where id_evidencia = %s"  # noqa: S608, E501
+    )
+    evidencia = finalizado.evidencias["atividade"]
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim altera a evidência"):
+        executar(finalizado.tecnico, comando, evidencia)
+    # Para o admin, tipo e origem trocados sozinhos caem nos CHECKs da evidência (tipo x mime,
+    # origem x tipo), que não são da 026; por isso a liberação do admin é conferida nos outros dois.
+    if campo in ("storage_key", "etapa"):
+        assert executar(netafim_admin, comando, evidencia) == 1
+
+
+def test_upload_junto_com_mudanca_de_conteudo_e_recusado_inteiro(finalizado, banco_sql):
+    evidencia = finalizado.evidencias["atividade"]
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim altera a evidência"):
+        executar(
+            finalizado.tecnico,
+            "update evidencia set status_upload = 'enviado', storage_key = 'outra/chave'"
+            " where id_evidencia = %s",
+            evidencia,
+        )
+    storage_key, status = banco_sql.todos(
+        "select storage_key, status_upload from evidencia where id_evidencia = %s", evidencia
+    )[0]
+    assert storage_key == f"teste/{evidencia}"
+    assert status != "enviado"
+
+
+def test_nao_entra_evidencia_nova_depois_de_finalizado(finalizado):
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim acrescenta"):
+        finalizado.evidencia(finalizado.tecnico, "geral")
+
+
+def test_acompanhamento_do_upload_continua_depois_de_finalizado(finalizado):
+    alterados = executar(
+        finalizado.tecnico,
+        "update evidencia set status_upload = 'enviado', data_upload = now(),"
+        " tentativas_upload = 1, varredura_status = 'limpo' where id_evidencia = %s",
+        finalizado.evidencias["atividade"],
+    )
+    assert alterados == 1
+
+
+def test_assinatura_de_relatorio_finalizado_nao_pode_ser_excluida_nem_acrescentada(finalizado):
     assert bloqueado(
-        finalizado.cliente,
+        finalizado.tecnico,
         "update assinatura set deletado_em = now() where id_assinatura = %s",
         finalizado.assinaturas["especialista"],
     )
+    _, comando = finalizado.comando_assinatura("cliente", None)
+    assert bloqueado(finalizado.tecnico, *comando)
 
 
-# --------------------------------------------------------------------------- lacunas: assinatura
+def test_especialistas_do_relatorio_finalizado_ja_eram_protegidos(finalizado):
+    assert bloqueado(
+        finalizado.tecnico,
+        "update relatorio_especialista set papel = 'apoio' where id_relatorio = %s",
+        finalizado.relatorio,
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="lacuna: o banco não confere quem grava a assinatura")
+def test_netafim_admin_ainda_altera_o_documento_finalizado(finalizado, netafim_admin):
+    excluir_evidencia = "update evidencia set deletado_em = now() where id_evidencia = %s"
+    excluir_assinatura = "update assinatura set deletado_em = now() where id_assinatura = %s"
+    excluir_relatorio = (
+        "update relatorio_atendimento set deletado_em = now() where id_relatorio = %s"
+    )
+    assert executar(netafim_admin, excluir_evidencia, finalizado.evidencias["atividade"]) == 1
+    assert finalizado.evidencia(netafim_admin, "geral")
+    assert executar(netafim_admin, excluir_assinatura, finalizado.assinaturas["cliente"]) == 1
+    assert executar(netafim_admin, excluir_relatorio, finalizado.relatorio) == 1
+
+
+def test_antes_de_finalizar_o_tecnico_ainda_corrige_evidencia_e_assinatura(novo_cenario):
+    cenario = novo_cenario().preencher()
+    excluir_evidencia = "update evidencia set deletado_em = now() where id_evidencia = %s"
+    excluir_assinatura = "update assinatura set deletado_em = now() where id_assinatura = %s"
+    assert executar(cenario.tecnico, excluir_evidencia, cenario.evidencias["atividade"]) == 1
+    assert executar(cenario.tecnico, excluir_assinatura, cenario.assinaturas["cliente"]) == 1
+
+
+# --------------------------------------------------------------------------- assinatura
+
+
 def test_assinatura_de_especialista_so_pode_ser_gravada_pelo_proprio(novo_cenario):
     cenario = novo_cenario().preencher(sem="assinatura_especialista")
     _, comando = cenario.comando_assinatura("especialista", cenario.tecnico.pk)
-    assert bloqueado(cenario.cliente, *comando)
+    with pytest.raises(DatabaseError, match="só pode ser gravada por ele mesmo"):
+        executar(cenario.cliente, *comando)
+    _, comando = cenario.comando_assinatura("especialista", cenario.tecnico.pk)
+    assert executar(cenario.tecnico, *comando) == 1
+
+
+def test_assinatura_do_cliente_pode_ser_gravada_no_aparelho_do_tecnico(novo_cenario):
+    cenario = novo_cenario().preencher(sem="assinatura_cliente")
+    _, comando = cenario.comando_assinatura("cliente", None)
+    assert executar(cenario.tecnico, *comando) == 1
+
+
+# --------------------------------------------------------------------------- a própria 026
+
+
+def test_migracao_026_pode_ser_aplicada_de_novo(banco_sql, finalizado):
+    banco_sql.executar(MIGRACAO_026.read_text(encoding="utf-8"))
+    assert bloqueado(
+        finalizado.cliente,
+        "update relatorio_atendimento set deletado_em = now() where id_relatorio = %s",
+        finalizado.relatorio,
+    )
+
+
+def test_desfazer_da_026_remove_so_o_que_ela_criou(banco_sql, finalizado):
+    texto = MIGRACAO_026.read_text(encoding="utf-8")
+    bloco = texto.split("COMO DESFAZER", 1)[1].splitlines()[1:]
+    comandos = "\n".join(linha.removeprefix("-- ") for linha in bloco if linha.startswith("--"))
+    banco_sql.executar(comandos)
+    restos = banco_sql.um(
+        "select count(*) from pg_proc where proname in ('fn_pode_alterar_documento_final',"
+        " 'fn_atendimento_com_relatorio_finalizado', 'fn_assinatura_final_protege',"
+        " 'fn_evidencia_final_protege', 'fn_relatorio_final_protege_exclusao')"
+    )
+    assert restos == 0
+    # sem a 026 a exclusão do relatório finalizado volta a passar (o estado anterior)
+    assert not bloqueado(
+        finalizado.cliente,
+        "update relatorio_atendimento set deletado_em = now() where id_relatorio = %s",
+        finalizado.relatorio,
+    )
