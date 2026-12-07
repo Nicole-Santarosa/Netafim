@@ -10,7 +10,7 @@ data class PerfilComPermissoes(
     val permissoes: Set<String>,
 )
 
-/** Permissões por perfil (RF20): só o Netafim Admin lê e altera (`GET perfis`, `GET permissoes`, `PUT perfis/{id}/permissoes`). */
+/** Permissões por perfil (RF05): só o Netafim Admin lê e altera (`GET perfis`, `GET permissoes`, `PUT perfis/{id}/permissoes`). */
 interface RepositorioPerfis {
     suspend fun perfis(): Resultado<List<PerfilComPermissoes>>
 
@@ -20,7 +20,7 @@ interface RepositorioPerfis {
     suspend fun salvarPermissoes(idPerfil: Int, codigos: Set<String>): Resultado<PerfilComPermissoes>
 }
 
-/** Quem pode gerenciar permissões: o Netafim Admin (RF20). */
+/** Quem pode gerenciar permissões: o Netafim Admin (RF05). */
 fun Usuario.podeGerenciarPermissoes(): Boolean =
     perfil?.let { it.tipoOrganizacao == TiposOrganizacao.NETAFIM && it.ehAdmin } == true
 
