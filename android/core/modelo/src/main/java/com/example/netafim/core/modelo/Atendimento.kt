@@ -37,6 +37,12 @@ data class Atendimento(
     val conflito: ConflitoDoAtendimento?,
     // Mensagem devolvida pelo servidor; só existe quando a sincronização do item é ERRO.
     val erroDeEnvio: String?,
+    // Id do usuário que abriu o atendimento, lido do id_solicitante do registro do servidor. Quem preenche é a
+    // camada de dados. Fica nulo enquanto o registro guardado no aparelho ainda não trouxe esse dado.
+    val idSolicitante: Int?,
+    // Momento em que o atendimento foi concluído, lido do data_conclusao do registro do servidor. Quem preenche
+    // é a camada de dados. Fica nulo enquanto o atendimento não foi concluído.
+    val dataConclusao: Instant?,
 )
 
 // Conflito de versão descoberto no envio. O registro local continua com a edição do usuário: nada é
