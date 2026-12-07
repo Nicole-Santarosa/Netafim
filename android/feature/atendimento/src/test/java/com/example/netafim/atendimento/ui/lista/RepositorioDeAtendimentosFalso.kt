@@ -23,9 +23,9 @@ import kotlinx.coroutines.flow.map
 // diante de um repositório que cumpre o contrato: a lista sai já filtrada, buscada e ordenada, e muda quando
 // os dados mudam.
 //
-// Nas listas o falso aplica status, origem, somenteMeusComoTecnico (pelo usuário da sessão, que é quem o
-// repositório de verdade consultaria), busca e ordem. O critério origemDoRegistro não é aplicado porque o item
-// de lista não carrega essa informação. O detalhe devolve o atendimento que o teste definiu, os catálogos
+// Nas listas o falso aplica status, origem, situação de sincronização, somenteMeusComoTecnico (pelo usuário da
+// sessão, que é quem o repositório de verdade consultaria), busca e ordem. O critério origemDoRegistro não é
+// aplicado porque o item de lista não carrega essa informação. O detalhe devolve o atendimento que o teste definiu, os catálogos
 // devolvem o que o teste definiu, e cada escrita devolve o resultado que o teste configurou (Sucesso por padrão).
 class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : AtendimentoRepository {
 
@@ -89,6 +89,7 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
         val filtrados = todos.filter { item ->
             (filtro.status.isEmpty() || item.status in filtro.status) &&
                 (filtro.origem.isEmpty() || item.origem in filtro.origem) &&
+                (filtro.sincronizacao.isEmpty() || item.sincronizacao in filtro.sincronizacao) &&
                 (!filtro.somenteMeusComoTecnico || item.idTecnicoResponsavel == idDoUsuario)
         }
         return ordenar(buscarNosItens(filtrados, filtro.busca), filtro.ordem)

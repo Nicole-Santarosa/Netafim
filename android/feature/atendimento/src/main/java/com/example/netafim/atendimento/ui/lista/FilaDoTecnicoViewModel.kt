@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 // Estado da fila do técnico: o chip escolhido, o texto da busca e a lista que o repositório entrega para esse
-// pedido. A lista só traz o que está destinado ao usuário logado (somenteMeusComoTecnico), já filtrada,
-// buscada e na ordem da fila, então a tela só desenha.
+// pedido. A lista vem já filtrada, buscada e na ordem da fila, então a tela só desenha. Não se filtra pelo
+// técnico: o servidor só entrega a este usuário os atendimentos em que ele é o solicitante ou o técnico
+// responsável, e o aparelho guarda cada conta separada. Por isso a fila mostra tudo o que o usuário tem no
+// aparelho, inclusive o que ele mesmo abriu e ainda está sem técnico.
 class FilaDoTecnicoViewModel(
     repositorio: AtendimentoRepository,
     sessao: SessaoDoUsuario,
