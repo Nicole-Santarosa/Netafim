@@ -223,6 +223,8 @@ class LinhaDoTempoTest {
         historico = emptyList(),
         conflito = null,
         erroDeEnvio = null,
+        idSolicitante = null,
+        dataConclusao = null,
     )
 
     @Test

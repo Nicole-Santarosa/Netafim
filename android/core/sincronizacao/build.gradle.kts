@@ -10,14 +10,16 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Java 17 no código Java e no Kotlin, igual aos demais módulos.
+// Java 21 no código Java e no Kotlin, seguindo a decisão do grupo de usar Java 21 em todos os módulos. Este
+// módulo depende do :core:modelo e precisa estar na mesma versão dele: se ficasse numa versão mais antiga, o
+// Gradle não conseguiria resolver a dependência.
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_21)
     }
 }
 
