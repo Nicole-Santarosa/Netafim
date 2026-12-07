@@ -41,6 +41,7 @@ MIGRACAO_MFA = MIGRACOES / "007_mfa_totp.sql"
 MIGRACAO_TITULAR = MIGRACOES / "010_titular_solicitacoes.sql"
 MIGRACAO_ANONIMIZAR_CONTATO = MIGRACOES / "011_anonimizar_contato_solicitante.sql"
 MIGRACAO_ANONIMIZAR_AUTORIZA = MIGRACOES / "023_anonimizacao_exige_netafim_admin.sql"
+MIGRACAO_ULTIMO_ADMIN = MIGRACOES / "024_protege_ultimo_netafim_admin.sql"
 SENHA_APP_DJANGO = os.environ.get("TEST_APP_DJANGO_PASSWORD", "app_django_teste")
 SENHA_APP_AUTH = os.environ.get("TEST_APP_AUTH_PASSWORD", "app_auth_teste")
 _seq = itertools.count(1)
@@ -78,6 +79,8 @@ def _modelo():
         # Anonimização: 011 (limpa o contato do solicitante) e 023 (o banco autoriza quem chama).
         conn.execute(MIGRACAO_ANONIMIZAR_CONTATO.read_text(encoding="utf-8"))
         conn.execute(MIGRACAO_ANONIMIZAR_AUTORIZA.read_text(encoding="utf-8"))
+        # Último Netafim Admin ativo (024): a regra passa a valer também no banco.
+        conn.execute(MIGRACAO_ULTIMO_ADMIN.read_text(encoding="utf-8"))
     yield nome
     with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
         adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))

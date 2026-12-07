@@ -9,6 +9,11 @@ from ..models import Usuario
 # negócio correspondente. O texto do banco nunca vai para o cliente.
 _MENSAGENS_23514 = (
     (
+        "sem um netafim admin ativo",
+        "Não é possível deixar o sistema sem um Administrador Netafim ativo.",
+        "ultimo_admin",
+    ),
+    (
         "domínio de e-mail",
         "O domínio do e-mail não está autorizado para esta organização.",
         "dominio_nao_autorizado",
