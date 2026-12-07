@@ -69,7 +69,7 @@ object AcessoGrafo {
     /** Gestão de usuários da própria organização (listar e convidar). */
     val repositorioUsuarios: RepositorioUsuarios get() = usuariosRemoto
 
-    /** Permissões por perfil (RF20), para o Netafim Admin. */
+    /** Permissões por perfil (RF05), para o Netafim Admin. */
     val repositorioPerfis: RepositorioPerfis get() = perfisRemoto
 
     /** Domínios de e-mail corporativos, para o Netafim Admin. */

@@ -1,0 +1,44 @@
+Execução de backend/db/testes/testar_migrations_017_018.sql (PR #44), pedida na revisão da Nicole de 02/12/2026.
+
+Data: 02/12/2026, por Pessoa 1 (Rodrigo).
+Ambiente: PostgreSQL 16.15 local e isolado (Docker), banco criado só para este teste e descartável.
+Nada foi aplicado no Supabase nem em banco compartilhado.
+
+Banco montado do zero, nesta ordem:
+  infra/db/base/001_schema_inicial.sql (main b8a9c9f)
+  001, 004, 005, 007, 008, 010, 011, 012, 013 (main b8a9c9f)
+  014_criar_pesquisa_ao_resolver_atendimento.sql  (PR #62, 3804aff, sha256 7865a802de713773...)
+  015_funcoes_notificacoes.sql                    (PR #62, 3804aff, sha256 059850b872f009d2...)
+  016 (main)
+  017_notificacao_cadastro_aprovado.sql           (PR #44, fa9174f, sha256 a6bb22ebbfc5a2d2...)
+  018_revoga_insert_notificacao.sql               (PR #44, fa9174f, sha256 c453fc9419d8759d...)
+  021, 022, 023, 024 (main b8a9c9f)
+Todas aplicaram sem erro.
+
+Dados criados antes do teste (o script exige e não cria):
+  dominio_email_corporativo 'netafim.com' (netafim); um cliente; um usuário ativo da Netafim com o perfil
+  Netafim Admin (id_perfil 1).
+
+Saída completa do script:
+BEGIN
+CREATE TABLE
+CREATE FUNCTION
+WARNING:  fn_usuario_depois: notificação de aprovação não criada (sqlstate 42501)
+DO
+  n  |                                        teste                                         | resultado |                    detalhe                    
+-----+--------------------------------------------------------------------------------------+-----------+-----------------------------------------------
+   1 | T1 app_django sem INSERT em notificacao, com SELECT e UPDATE                         | OK        | 
+   2 | T7 app_django com EXECUTE em app_criar_notificacao e PUBLIC sem                      | OK        | 
+   3 | T3 aprovação com ator cria uma notificação cadastro_aprovado                         | OK        | notificações encontradas: 1
+   4 | T4 repetir a aprovação com a mesma data não duplica a notificação                    | OK        | notificações encontradas: 1
+   5 | T5 aprovação sem ator não aborta e não cria notificação                              | OK        | situação: ativo; notificações: 0
+   6 | T2 INSERT direto em notificacao como app_django falha com 42501                      | OK        | 42501
+   7 | T6 app_criar_notificacao(cadastro_aprovado) direto, fora de gatilho, falha com 42501 | OK        | 42501
+ 999 | RESUMO                                                                               | OK        | 7 teste(s); 0 fora de OK (esperado: 7 testes)
+(8 rows)
+
+ROLLBACK
+
+Observação: o WARNING "notificação de aprovação não criada (sqlstate 42501)" é o esperado do T5 (aprovação
+sem ator): o bloco EXCEPTION da 017 registra o aviso e a aprovação continua.
+Depois do ROLLBACK, o banco ficou só com os dados criados antes (1 usuário, 0 notificações).

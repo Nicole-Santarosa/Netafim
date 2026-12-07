@@ -16,5 +16,8 @@ class NetafimApp : Application() {
                 esquemaProprio = BuildConfig.DEBUG,
             ),
         )
+
+        // Inicializa Room e os repositórios de persistência local.
+        PersistenciaGrafo.inicializar(this)
     }
 }

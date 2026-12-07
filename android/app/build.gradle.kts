@@ -3,6 +3,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 val urlApi = providers.gradleProperty("netafim.apiBaseUrl").get()
@@ -10,6 +11,11 @@ val urlApi = providers.gradleProperty("netafim.apiBaseUrl").get()
 // Domínio do App Link dos e-mails de convite e de redefinição de senha (ex.: app.netafim.com.br).
 // Em branco no debug; o release exige um valor (ver verificarConfiguracaoRelease).
 val linkHost = providers.gradleProperty("netafim.linkHost").orElse("").get().trim()
+
+// Mantém os schemas Room versionados para conferir a compatibilidade das migrations.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
 
 android {
     namespace = "com.example.netafim"
@@ -36,9 +42,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // Alvo JVM 21, conforme a Documentação Técnica de 06/12/2026 (seção 3.1).
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
         compose = true
@@ -73,6 +80,8 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 
 dependencies {
     implementation(project(":feature:acesso"))
+    implementation(project(":feature:atendimento"))
+    implementation(project(":feature:relatorio"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -86,10 +95,20 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    // Inclui AndroidJUnitRunner, exigido para iniciar a suíte instrumentada.
+    androidTestImplementation(libs.androidx.espresso.core)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // DataStore de preferências mantém o cursor PULL por usuário fora do banco Room.
+    implementation(libs.androidx.datastore.preferences)
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }

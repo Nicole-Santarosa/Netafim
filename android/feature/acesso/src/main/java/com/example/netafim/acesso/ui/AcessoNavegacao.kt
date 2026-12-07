@@ -169,7 +169,7 @@ fun NavGraphBuilder.telaPerfil(navController: NavHostController) {
     }
 }
 
-/** Permissões por perfil (RF20): a lista dos perfis e a edição de um deles, só para o Netafim Admin. */
+/** Permissões por perfil (RF05): a lista dos perfis e a edição de um deles, só para o Netafim Admin. */
 fun NavGraphBuilder.telasPermissoes(navController: NavHostController) {
     composable(RotasAcesso.PERMISSOES) {
         PerfisRota(
@@ -192,7 +192,7 @@ fun NavGraphBuilder.telasPermissoes(navController: NavHostController) {
     }
 }
 
-/** Domínios de e-mail corporativos (RNF18), só para o Netafim Admin. */
+/** Domínios de e-mail corporativos (RF02, RF03 e RN02), só para o Netafim Admin. */
 fun NavGraphBuilder.telaDominios(navController: NavHostController) {
     composable(RotasAcesso.DOMINIOS) {
         DominiosRota(viewModel = viewModel(factory = fabrica))
