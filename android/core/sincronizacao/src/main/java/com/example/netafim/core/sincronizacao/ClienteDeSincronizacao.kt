@@ -24,8 +24,10 @@ val FAIXA_DO_LIMITE_DO_PULL = 1..500
  * As duas funções nunca lançam exceção por falha esperada: devolvem ResultadoDaChamada. Cancelamento da
  * corrotina continua propagando normalmente. Não há nova tentativa nem cursor aqui: repetir, esperar e guardar
  * a posição é do coordenador do ciclo, na camada local.
+ *
+ * Implementa TransporteDeSincronizacao para o CoordenadorDoCiclo poder ser testado com um transporte falso.
  */
-class ClienteDeSincronizacao(retrofit: Retrofit) {
+class ClienteDeSincronizacao(retrofit: Retrofit) : TransporteDeSincronizacao {
 
     private val api: SyncApi = retrofit.create(SyncApi::class.java)
 
@@ -36,7 +38,7 @@ class ClienteDeSincronizacao(retrofit: Retrofit) {
      * falha é local, FalhaDoLote.LoteInvalido, e nada é enviado: o servidor recusaria o lote inteiro do mesmo
      * jeito, e não faz sentido gastar a chamada.
      */
-    suspend fun enviarLote(operacoes: List<OperacaoDoPush>): ResultadoDaChamada<List<RespostaDaOperacao>> {
+    override suspend fun enviarLote(operacoes: List<OperacaoDoPush>): ResultadoDaChamada<List<RespostaDaOperacao>> {
         if (operacoes.size !in 1..MAXIMO_DE_OPERACOES_POR_LOTE) {
             return ResultadoDaChamada.Falha(
                 FalhaDoLote.LoteInvalido(
@@ -61,7 +63,7 @@ class ClienteDeSincronizacao(retrofit: Retrofit) {
      * que o 400 do servidor viraria. A sobreposição do cursor (desde = max(0, cursor - 1000), linha 102) é
      * responsabilidade de quem chama.
      */
-    suspend fun buscarPagina(desde: Long, limite: Int): ResultadoDaChamada<PaginaBruta> {
+    override suspend fun buscarPagina(desde: Long, limite: Int): ResultadoDaChamada<PaginaBruta> {
         if (desde < 0) {
             return ResultadoDaChamada.Falha(
                 FalhaDeTransporte.PedidoRecusado("O desde do pull não pode ser negativo, e é $desde."),
