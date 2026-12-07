@@ -185,7 +185,7 @@ fun RelatorioRota(
 
                 if (state.salvoComSucesso) {
                     Text(
-                        text = "Fluxo validado e enviado ao repositório.",
+                        text = "Fluxo do relatório validado.",
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodyMedium
                     )
