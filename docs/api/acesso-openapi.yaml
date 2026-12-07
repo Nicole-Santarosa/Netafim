@@ -4,6 +4,129 @@ info:
   version: 0.1.0
   description: Contrato da API do aplicativo de atendimento técnico Netafim.
 paths:
+  /api/v1/agendamentos:
+    get:
+      operationId: v1_agendamentos_list
+      parameters:
+      - in: query
+        name: id_atendimento
+        schema:
+          type: string
+        description: Filtra pelo UUID do atendimento.
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      tags:
+      - agendamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAgendamentoList'
+          description: ''
+    post:
+      operationId: v1_agendamentos_create
+      tags:
+      - agendamentos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriarAgendamentoRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CriarAgendamentoRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CriarAgendamentoRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agendamento'
+          description: ''
+  /api/v1/agendamentos/{id_agendamento}:
+    get:
+      operationId: v1_agendamentos_retrieve
+      parameters:
+      - in: path
+        name: id_agendamento
+        schema:
+          type: integer
+        required: true
+      tags:
+      - agendamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agendamento'
+          description: ''
+  /api/v1/agendamentos/{id_agendamento}/cancelar:
+    post:
+      operationId: v1_agendamentos_cancelar_create
+      parameters:
+      - in: path
+        name: id_agendamento
+        schema:
+          type: integer
+        required: true
+      tags:
+      - agendamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+        '404':
+          description: Agendamento ativo não encontrado.
+  /api/v1/agendamentos/{id_agendamento}/reagendar:
+    post:
+      operationId: v1_agendamentos_reagendar_create
+      parameters:
+      - in: path
+        name: id_agendamento
+        schema:
+          type: integer
+        required: true
+      tags:
+      - agendamentos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReagendarRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReagendarRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReagendarRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agendamento'
+          description: ''
+        '404':
+          description: Agendamento ativo não encontrado.
   /api/v1/auth/cadastro:
     post:
       operationId: v1_auth_cadastro_create
@@ -806,6 +929,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/SolicitacaoTitular'
           description: ''
+  /api/v1/notificacoes:
+    get:
+      operationId: v1_notificacoes_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      tags:
+      - notificacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificacaoList'
+          description: ''
+  /api/v1/notificacoes/{id_notificacao}/lida:
+    patch:
+      operationId: v1_notificacoes_lida_partial_update
+      parameters:
+      - in: path
+        name: id_notificacao
+        schema:
+          type: integer
+        required: true
+      tags:
+      - notificacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notificacao'
+          description: ''
+        '404':
+          description: Notificação não encontrada.
   /api/v1/perfis:
     get:
       operationId: v1_perfis_list
@@ -913,6 +1079,91 @@ paths:
               schema:
                 $ref: '#/components/schemas/Permissao'
           description: ''
+  /api/v1/pesquisas-satisfacao:
+    get:
+      operationId: v1_pesquisas_satisfacao_list
+      parameters:
+      - in: query
+        name: id_atendimento
+        schema:
+          type: string
+          format: uuid
+        description: Filtra pela pesquisa vinculada a este atendimento.
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      tags:
+      - satisfacao
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPesquisaSatisfacaoList'
+          description: ''
+  /api/v1/pesquisas-satisfacao/{id_pesquisa}:
+    get:
+      operationId: v1_pesquisas_satisfacao_retrieve
+      parameters:
+      - in: path
+        name: id_pesquisa
+        schema:
+          type: integer
+        required: true
+      tags:
+      - satisfacao
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PesquisaSatisfacaoDetalhe'
+          description: ''
+        '404':
+          description: Pesquisa não encontrada.
+  /api/v1/pesquisas-satisfacao/{id_pesquisa}/respostas:
+    post:
+      operationId: v1_pesquisas_satisfacao_respostas_create
+      parameters:
+      - in: path
+        name: id_pesquisa
+        schema:
+          type: integer
+        required: true
+      tags:
+      - satisfacao
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrarRespostaPesquisaRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegistrarRespostaPesquisaRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegistrarRespostaPesquisaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PesquisaSatisfacaoDetalhe'
+          description: ''
+        '404':
+          description: Pesquisa não encontrada ou fora do seu escopo.
+        '409':
+          description: A pesquisa já foi respondida.
   /api/v1/solicitacoes-lgpd:
     get:
       operationId: v1_solicitacoes_lgpd_list
@@ -1418,6 +1669,43 @@ components:
       - senha
       - token
       - versao_termo
+    Agendamento:
+      type: object
+      properties:
+        id_agendamento:
+          type: integer
+          readOnly: true
+        id_atendimento:
+          type: string
+          format: uuid
+          readOnly: true
+        data_hora_agendada:
+          type: string
+          format: date-time
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusAgendamentoEnum'
+          readOnly: true
+        id_criado_por:
+          type: integer
+          readOnly: true
+        data_criacao:
+          type: string
+          format: date-time
+          readOnly: true
+        data_atualizacao:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - data_atualizacao
+      - data_criacao
+      - data_hora_agendada
+      - id_agendamento
+      - id_atendimento
+      - id_criado_por
+      - status
     AlterarSenhaRequest:
       type: object
       properties:
@@ -1542,6 +1830,18 @@ components:
           $ref: '#/components/schemas/StatusOrganizacaoEnum'
       required:
       - nome
+    CriarAgendamentoRequest:
+      type: object
+      properties:
+        id_atendimento:
+          type: string
+          format: uuid
+        data_hora_agendada:
+          type: string
+          format: date-time
+      required:
+      - data_hora_agendada
+      - id_atendimento
     CriarUsuarioRequest:
       type: object
       properties:
@@ -2024,6 +2324,38 @@ components:
       description: |-
         * `admin` - Administrador
         * `usuario` - Usuário
+    Notificacao:
+      type: object
+      properties:
+        id_notificacao:
+          type: integer
+          readOnly: true
+        id_atendimento:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        tipo:
+          allOf:
+          - $ref: '#/components/schemas/TipoNotificacaoEnum'
+          readOnly: true
+        mensagem:
+          type: string
+          readOnly: true
+        lida:
+          type: boolean
+          readOnly: true
+        data_criacao:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - data_criacao
+      - id_atendimento
+      - id_notificacao
+      - lida
+      - mensagem
+      - tipo
     NullEnum:
       enum:
       - null
@@ -2041,6 +2373,29 @@ components:
       - id
       - nome
       - tipo
+    PaginatedAgendamentoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agendamento'
     PaginatedClienteList:
       type: object
       required:
@@ -2110,6 +2465,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Dominio'
+    PaginatedNotificacaoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notificacao'
+    PaginatedPesquisaSatisfacaoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PesquisaSatisfacao'
     PaginatedUsuarioList:
       type: object
       required:
@@ -2252,6 +2653,22 @@ components:
       - nivel
       - nome_perfil
       - tipo_organizacao
+    PerguntaSatisfacao:
+      type: object
+      properties:
+        id_pergunta:
+          type: integer
+          readOnly: true
+        texto:
+          type: string
+          readOnly: true
+        ordem:
+          type: integer
+          readOnly: true
+      required:
+      - id_pergunta
+      - ordem
+      - texto
     Permissao:
       type: object
       properties:
@@ -2279,6 +2696,104 @@ components:
             maxLength: 50
       required:
       - permissoes
+    PesquisaSatisfacao:
+      type: object
+      properties:
+        id_pesquisa:
+          type: integer
+          readOnly: true
+        id_atendimento:
+          type: string
+          format: uuid
+          readOnly: true
+        id_usuario_respondente:
+          type: integer
+          readOnly: true
+          nullable: true
+        nome_respondente:
+          type: string
+          readOnly: true
+          nullable: true
+        nota_geral:
+          type: integer
+          readOnly: true
+          nullable: true
+        data_envio:
+          type: string
+          format: date-time
+          readOnly: true
+        data_resposta:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - data_envio
+      - data_resposta
+      - id_atendimento
+      - id_pesquisa
+      - id_usuario_respondente
+      - nome_respondente
+      - nota_geral
+    PesquisaSatisfacaoDetalhe:
+      type: object
+      properties:
+        id_pesquisa:
+          type: integer
+          readOnly: true
+        id_atendimento:
+          type: string
+          format: uuid
+          readOnly: true
+        id_usuario_respondente:
+          type: integer
+          readOnly: true
+          nullable: true
+        nome_respondente:
+          type: string
+          readOnly: true
+          nullable: true
+        nota_geral:
+          type: integer
+          readOnly: true
+          nullable: true
+        data_envio:
+          type: string
+          format: date-time
+          readOnly: true
+        data_resposta:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        perguntas:
+          type: array
+          items:
+            $ref: '#/components/schemas/PerguntaSatisfacao'
+          readOnly: true
+        respostas:
+          type: array
+          items:
+            $ref: '#/components/schemas/RespostaSatisfacao'
+          readOnly: true
+      required:
+      - data_envio
+      - data_resposta
+      - id_atendimento
+      - id_pesquisa
+      - id_usuario_respondente
+      - nome_respondente
+      - nota_geral
+      - perguntas
+      - respostas
+    ReagendarRequest:
+      type: object
+      properties:
+        data_hora_agendada:
+          type: string
+          format: date-time
+      required:
+      - data_hora_agendada
     RedefinirSenhaRequest:
       type: object
       properties:
@@ -2302,6 +2817,48 @@ components:
           maxLength: 128
       required:
       - refresh
+    RegistrarRespostaPesquisaRequest:
+      type: object
+      properties:
+        nota_geral:
+          type: integer
+          maximum: 10
+          minimum: 0
+        respostas:
+          type: array
+          items:
+            $ref: '#/components/schemas/RespostaSatisfacaoItemRequest'
+      required:
+      - nota_geral
+    RespostaSatisfacao:
+      type: object
+      properties:
+        id_resposta:
+          type: integer
+          readOnly: true
+        id_pergunta:
+          type: integer
+          readOnly: true
+        nota:
+          type: integer
+          readOnly: true
+      required:
+      - id_pergunta
+      - id_resposta
+      - nota
+    RespostaSatisfacaoItemRequest:
+      type: object
+      properties:
+        id_pergunta:
+          type: integer
+          minimum: 1
+        nota:
+          type: integer
+          maximum: 10
+          minimum: 0
+      required:
+      - id_pergunta
+      - nota
     SituacaoRequest:
       type: object
       properties:
@@ -2449,6 +3006,16 @@ components:
       - observacao
       - status
       - tipo
+    StatusAgendamentoEnum:
+      enum:
+      - ativo
+      - cancelado
+      - realizado
+      type: string
+      description: |-
+        * `ativo` - Ativo
+        * `cancelado` - Cancelado
+        * `realizado` - Realizado
     StatusOrganizacaoEnum:
       enum:
       - ativo
@@ -2464,6 +3031,22 @@ components:
           type: string
       required:
       - versao_vigente
+    TipoNotificacaoEnum:
+      enum:
+      - novo_atendimento
+      - atribuido
+      - agendado
+      - sincronizado
+      - cadastro_aprovado
+      - avaliacao_pendente
+      type: string
+      description: |-
+        * `novo_atendimento` - Novo atendimento
+        * `atribuido` - Atribuído
+        * `agendado` - Agendado
+        * `sincronizado` - Sincronizado
+        * `cadastro_aprovado` - Cadastro aprovado
+        * `avaliacao_pendente` - Avaliação pendente
     TipoOrganizacaoEnum:
       enum:
       - netafim

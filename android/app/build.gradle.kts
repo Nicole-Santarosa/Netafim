@@ -42,7 +42,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    // Código Java e Kotlin gera bytecode JVM 21 conforme a versão técnica do projeto.
+    // Java e Kotlin usam JVM 21, conforme a documentação técnica vigente.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -81,6 +81,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 dependencies {
     implementation(project(":feature:acesso"))
     implementation(project(":feature:atendimento"))
+    implementation(project(":feature:relatorio"))
 
     // Contratos compartilhados usados pela persistência e pela fila de sincronização.
     implementation(project(":core:modelo"))

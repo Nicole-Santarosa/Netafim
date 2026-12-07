@@ -31,3 +31,4 @@ include(":feature:atendimento")
 // Modelos compartilhados usados pela persistência local.
 include(":core:modelo")
 include(":core:sincronizacao")
+include(":feature:relatorio")
