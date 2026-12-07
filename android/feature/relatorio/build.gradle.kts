@@ -25,10 +25,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Alvo JVM 21, conforme a Documentação Técnica de 06/12/2026 (seção 3.1).
     compileOptions {
-        // Java 17 no código Java e no bytecode, como no módulo de acesso.
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        // Java 21 no código Java e no bytecode.
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
         // Liga o suporte ao Compose neste módulo.
@@ -67,7 +68,7 @@ dependencies {
 
 kotlin {
     compilerOptions {
-        // Alvo do bytecode Kotlin em Java 17, igual ao compileOptions acima.
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // Alvo do bytecode Kotlin em Java 21, igual ao compileOptions acima.
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
