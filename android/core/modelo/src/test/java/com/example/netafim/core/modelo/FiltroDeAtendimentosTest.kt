@@ -14,6 +14,7 @@ class FiltroDeAtendimentosTest {
         assertTrue(filtro.status.isEmpty())
         assertTrue(filtro.origem.isEmpty())
         assertNull(filtro.origemDoRegistro)
+        assertTrue(filtro.sincronizacao.isEmpty())
         assertFalse(filtro.somenteMeusComoTecnico)
         assertEquals("", filtro.busca)
     }

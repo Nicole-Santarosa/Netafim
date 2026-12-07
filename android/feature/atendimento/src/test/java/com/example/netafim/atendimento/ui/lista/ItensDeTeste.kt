@@ -50,6 +50,8 @@ fun atendimentoDeTeste(
     id: String = "1",
     status: StatusAtendimento = StatusAtendimento.AGENDADO,
     situacaoProjeto: SituacaoDoProjeto? = null,
+    idSolicitante: Int? = null,
+    dataConclusao: Instant? = null,
 ) = Atendimento(
     item = itemDeTeste(id, status = status),
     produtor = "Produtor $id",
@@ -61,6 +63,8 @@ fun atendimentoDeTeste(
     historico = emptyList(),
     conflito = null,
     erroDeEnvio = null,
+    idSolicitante = idSolicitante,
+    dataConclusao = dataConclusao,
 )
 
 // O StateFlow dos ViewModels usa WhileSubscribed: só consulta o repositório enquanto alguém coleta. No teste
