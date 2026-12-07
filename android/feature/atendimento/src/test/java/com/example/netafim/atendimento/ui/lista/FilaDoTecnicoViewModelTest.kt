@@ -52,7 +52,10 @@ class FilaDoTecnicoViewModelTest {
     }
 
     @Test
-    fun soMostraOsAtendimentosDoTecnicoLogadoQueEstaoNaFila() = runTest {
+    fun mostraTodosOsAtendimentosComStatusDaFilaQualquerQueSejaOTecnico() = runTest {
+        // O que está no aparelho já é do usuário (o servidor só entrega onde ele é solicitante ou técnico), então
+        // a fila não olha o técnico: entram o dele, o de outro técnico e o que ainda não tem técnico. Só o status
+        // separa: resolvido e aberto continuam fora.
         repositorio.definirItens(
             listOf(
                 itemDeTeste("meu", idTecnico = 10),
@@ -65,7 +68,7 @@ class FilaDoTecnicoViewModelTest {
         val viewModel = criar()
         manterColetando(viewModel.estado)
 
-        assertEquals(listOf("meu"), ids(prontos(viewModel.estado.value)))
+        assertEquals(setOf("meu", "de-outro", "sem-tecnico"), ids(prontos(viewModel.estado.value)).toSet())
     }
 
     @Test
@@ -182,16 +185,16 @@ class FilaDoTecnicoViewModelTest {
     }
 
     @Test
-    fun aoTrocarDeContaAFilaPassaAOutroTecnico() = runTest {
-        repositorio.definirItens(
-            listOf(itemDeTeste("do-10", idTecnico = 10), itemDeTeste("do-11", idTecnico = 11)),
-        )
+    fun aoTrocarDeContaAFilaPedeAListaDeNovo() = runTest {
+        // Cada conta tem os próprios dados no aparelho, e quem separa é o repositório pelo usuário da sessão.
+        // O que a fila precisa garantir é consultar de novo quando a conta muda, com o mesmo pedido da fila.
         val viewModel = criar()
         manterColetando(viewModel.estado)
-        assertEquals(listOf("do-10"), ids(prontos(viewModel.estado.value)))
+        assertEquals(1, repositorio.pedidosRecebidos.size)
 
         sessao.entrarComo(SessaoFalsa.umUsuario(id = 11))
-        assertEquals(listOf("do-11"), ids(prontos(viewModel.estado.value)))
+        assertEquals(2, repositorio.pedidosRecebidos.size)
+        assertEquals(FiltroDaFila.TODOS.comoFiltroDeAtendimentos(""), repositorio.pedidosRecebidos.last())
     }
 
     @Test
