@@ -97,13 +97,16 @@ def gravar(
     resultado: str = Resultado.SUCESSO,
     *,
     id_usuario: int | None = None,
+    id_alvo: int | None = None,
     request=None,
     **detalhes,
 ) -> None:
     """Grava na trilha do banco, na transação em curso. ``detalhes`` nunca leva e-mail nem segredo.
 
+    ``id_usuario`` é quem fez. ``id_alvo`` é o usuário afetado, quando for outra pessoa.
     Se a gravação falhar, a exceção sobe e a operação é desfeita: não há ação sem rastro.
     """
+    entidade = id_alvo if id_alvo is not None else id_usuario
     agente = (request.META.get("HTTP_USER_AGENT", "")[:255] or None) if request else None
     with connection.cursor() as cursor:
         cursor.execute(
@@ -112,8 +115,8 @@ def gravar(
             [
                 acao,
                 resultado,
-                "usuario" if id_usuario is not None else None,
-                str(id_usuario) if id_usuario is not None else None,
+                "usuario" if entidade is not None else None,
+                str(entidade) if entidade is not None else None,
                 json.dumps(detalhes) if detalhes else None,
                 id_usuario,
                 ip_da_requisicao(request),
