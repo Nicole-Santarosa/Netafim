@@ -9,15 +9,21 @@ info:
     regras já impostas por ele; o que não está decidido aparece em "Decisões em aberto" no fim.
 
     Mesmo padrão do contrato de atendimentos: base `/api/v1`, rotas sem barra final, JSON,
-    `Authorization: Bearer <access>`, UUID gerado no aparelho, `versao` para concorrência otimista
-    e erros no formato de `docs/api/erros-http.md`.
+    autenticação JWT (`Authorization: Bearer <access>`, esquema `jwtAuth` declarado em
+    `security`), UUID gerado no aparelho, `versao` para concorrência otimista e erros no formato
+    de `docs/api/erros-http.md`.
 
     Quem decide o quê
     - O banco decide `versao`, `sync_seq`, `data_finalizacao`, `data_criacao`, `data_atualizacao`
       e a `versao_relatorio_assinada` e o `conteudo_hash` da assinatura. Se o app enviar esses
       campos, são ignorados.
+    - `sync_seq` é só interno nesta versão: as tabelas do relatório têm a coluna, mas nenhuma
+      resposta deste contrato a devolve, porque a leitura incremental ficou para depois (veja
+      "Decisões em aberto"). Quando ela entrar, o campo passa a aparecer nas respostas.
     - `id_preenchido_por` é sempre o usuário autenticado.
     - A chave do arquivo no armazenamento (`storage_key`) é opaca e escolhida pelo servidor.
+    - O PDF do relatório é gerado pelo servidor, nunca pelo aparelho (decisão do grupo no #57):
+      veja `GET /api/v1/atendimentos/{id_atendimento}/relatorio/pdf`.
 
     Visibilidade e permissão
     - Atendimento que a pessoa não vê responde 404 (igual a id inexistente).
@@ -25,9 +31,17 @@ info:
       documento (RF24 / RN15 do MER; migração 026, ainda não aplicada). Para os demais perfis,
       alterar relatório, acrescentar evidência ou alterar assinatura responde 422
       `regra_de_negocio`. O acompanhamento do upload da evidência continua liberado.
-    - Quem pode criar e preencher o relatório (pendência 7 do MER, "Responder atendimento" para
-      perfis de cliente) **não está decidido**; nada aqui restringe o cliente além do que o banco
-      já faz hoje.
+    - Quem pode criar o relatório, separando o que o banco já faz do que falta decidir:
+      - **Configurado hoje no banco:** a policy `relatorio_atendimento_insert` exige
+        `app_atendimento_operavel(id_atendimento)`, a permissão `responder_atendimento` e
+        `id_preenchido_por` igual ao usuário autenticado. A matriz inicial dá
+        `responder_atendimento` aos seis perfis, inclusive Cliente Admin e Cliente Usuário. Para
+        perfis de cliente, `app_atendimento_operavel` só libera o atendimento que a própria pessoa
+        abriu. Então, hoje, um cliente consegue criar o relatório de um atendimento aberto por ele.
+      - **Decisão de negócio pendente (pendência 7 do MER, com a Netafim):** se os perfis de
+        cliente devem mesmo responder atendimento. Se a Netafim disser que não, a mudança é tirar
+        `responder_atendimento` desses perfis na matriz (`perfil_permissao`); as rotas e os
+        campos deste contrato não mudam, e o cliente passa a receber 403 `sem_permissao`.
 
     Ordem que o aparelho precisa respeitar
     1. atendimento (já existe no contrato de atendimentos);
@@ -66,6 +80,8 @@ info:
 servers:
 - url: http://localhost:8000
   description: Desenvolvimento local
+security:
+- jwtAuth: []
 tags:
 - name: relatorio
   description: Relatório de resolução do atendimento.
@@ -179,6 +195,47 @@ paths:
           $ref: '#/components/responses/NaoEncontrado'
         '422':
           $ref: '#/components/responses/RegraDeNegocio'
+  /api/v1/atendimentos/{id_atendimento}/relatorio/pdf:
+    parameters:
+    - $ref: '#/components/parameters/IdAtendimento'
+    get:
+      operationId: v1_relatorio_pdf_retrieve
+      tags: [relatorio]
+      summary: Link temporário para baixar o PDF do relatório
+      description: |-
+        Decisão do grupo no #57: o PDF é gerado pelo servidor depois da finalização, e não pelo
+        aparelho. Cada geração grava uma linha em `relatorio_pdf` (versão do relatório,
+        `storage_key`, `hash_arquivo`, `tamanho_bytes` e `data_geracao`). Quando o Netafim Admin
+        altera um relatório finalizado e a `versao` sobe, o servidor gera um PDF novo para a nova
+        versão; os anteriores continuam guardados.
+
+        Esta rota devolve os metadados do PDF da versão mais recente e um link temporário para
+        baixar o arquivo. O link é pedido na hora em que o usuário toca em "Baixar PDF": não fica
+        guardado no aparelho e não passa pela sincronização. Se ele expirar, basta chamar a rota de
+        novo. O tempo de validade do link depende da decisão sobre o armazenamento (veja "Decisões
+        em aberto").
+
+        - 404 se o atendimento não é visível, se não há relatório ou se o relatório ainda não foi
+          finalizado.
+        - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto.
+          O aparelho tenta de novo depois.
+      responses:
+        '200':
+          description: PDF disponível.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelatorioPdf'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: '`pdf_em_geracao`: relatório finalizado, mas o PDF ainda não está pronto.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
   /api/v1/atendimentos/{id_atendimento}/evidencias:
     parameters:
     - $ref: '#/components/parameters/IdAtendimento'
@@ -308,6 +365,11 @@ components:
       schema:
         type: string
         format: uuid
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   responses:
     NaoAutenticado:
       description: Sem token ou token inválido (formato padrão do DRF, sem `codigo`).
@@ -553,6 +615,33 @@ components:
             type: string
             format: date-time
             nullable: true
+    RelatorioPdf:
+      type: object
+      required: [versao, hash_arquivo, tamanho_bytes, data_geracao, url, expira_em]
+      properties:
+        versao:
+          type: integer
+          description: Versão do relatório que este PDF retrata.
+        hash_arquivo:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 do PDF, para o aparelho conferir o arquivo baixado.
+        tamanho_bytes:
+          type: integer
+          minimum: 1
+        data_geracao:
+          type: string
+          format: date-time
+        url:
+          type: string
+          format: uri
+          description: >-
+            Link temporário de download. Não é a `storage_key` (que continua opaca e interna) e
+            não deve ser guardado nem compartilhado.
+        expira_em:
+          type: string
+          format: date-time
+          description: Até quando o link vale.
     AssinaturaEntrada:
       type: object
       required: [id_assinatura, tipo_assinante, nome_assinante, forma_assinatura, data_hora]
@@ -593,12 +682,12 @@ components:
             description: Imagem do desenho, quando `forma_assinatura = desenho`.
 x-decisoes-em-aberto:
   - 'Responsável pela API dos relatórios e se ela entra na v1 (o contrato de sincronização v1 só trata `atendimento`).'
-  - 'Envio do arquivo da evidência e da imagem da assinatura (proxy ou URL pré-assinada, antivírus, limites).'
-  - 'Geração e entrega do PDF (servidor ou app; armazenamento).'
+  - 'Envio do arquivo da evidência e da imagem da assinatura. Precisa estar definido ANTES da implementação, porque os metadados (estas rotas) e o arquivo andam separados. Falta definir: (1) canal: proxy pela API ou URL pré-assinada do armazenamento; (2) geração da `storage_key` pelo servidor, que continua opaca e nunca vira URL, e quando ela é atribuída (no registro dos metadados ou no início do envio); (3) validação do arquivo recebido contra o `hash_arquivo` SHA-256 e o `tamanho_bytes` registrados, com o que acontece se não bater (`status_upload = erro`, sem trocar os metadados); (4) falhas e novas tentativas: quando sobe `tentativas_upload`, limite de tentativas e retomada de envio interrompido; (5) antivírus (`varredura_status`) e se arquivo `infectado` é apagado ou só bloqueado; (6) limites de tamanho por tipo e as restrições do armazenamento escolhido. O mesmo vale para a imagem da assinatura em `desenho`.'
+  - 'PDF: decidido que o servidor gera depois da finalização e entrega por link temporário (rota `GET /relatorio/pdf`). Falta definir o armazenamento, o tempo de validade do link e se a geração é síncrona na finalização ou em segundo plano (o 409 `pdf_em_geracao` cobre o segundo caso).'
   - 'Como o app informa os tipos de treinamento (`atendimento_tipo_treinamento`): o contrato de atendimentos não tem esse campo, e o banco exige pelo menos um para finalizar Treinamento.'
   - 'Como o app informa o tipo do atendimento (`online`/`presencial`), que fica no atendimento e não no relatório.'
   - 'Cifragem do documento (CPF) do assinante.'
   - 'Pendência 7 do MER: alcance de "Responder atendimento" para os perfis de cliente.'
   - 'Pendência 8 do MER: assinatura do cliente; a edição depois da assinatura exige nova assinatura?'
   - 'Canal: relatório, evidência e assinatura usam estas rotas próprias, chamadas depois do push de atendimentos, ou entram como entidades no `POST /sync/push` e `GET /sync/pull`? Se ficarem para a v2, o aparelho não consegue levar um atendimento a `resolvido` na v1.'
-  - 'Leitura incremental: hoje só existe `GET /atendimentos/{id}/relatorio`. As tabelas do relatório têm `sync_seq`, mas nenhuma rota o usa. O relatório precisa chegar a outros aparelhos (por exemplo o do Netafim Admin) sem uma chamada por atendimento?'
+  - 'Leitura incremental: hoje só existe `GET /atendimentos/{id}/relatorio`. As tabelas do relatório têm `sync_seq`, mas nesta versão ele é só interno (não aparece em nenhuma resposta). O relatório precisa chegar a outros aparelhos (por exemplo o do Netafim Admin) sem uma chamada por atendimento? Se sim, a leitura incremental entra numa versão seguinte, e o `sync_seq` passa a ser devolvido.'
