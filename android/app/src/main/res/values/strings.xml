@@ -24,9 +24,26 @@
     <string name="inicio_aprovar_cadastros_descricao">Aprove ou recuse quem pediu acesso pelo aplicativo.</string>
     <string name="inicio_perfil_e_organizacao">%1$s · %2$s</string>
     <string name="inicio_atendimentos_titulo">Atendimentos</string>
-    <string name="inicio_atendimentos_descricao">Os módulos de atendimento vão ocupar este espaço.</string>
+    <string name="inicio_atendimentos_descricao">Veja e acompanhe os atendimentos do seu perfil.</string>
     <string name="inicio_relatorio_exemplo_pos_venda_titulo">Relatório de exemplo: Pós-venda (temporário)</string>
     <string name="inicio_relatorio_exemplo_digital_farming_titulo">Relatório de exemplo: Digital Farming (temporário)</string>
     <string name="inicio_relatorio_exemplo_treinamento_titulo">Relatório de exemplo: Treinamento (temporário)</string>
     <string name="inicio_relatorio_exemplo_descricao">Só em debug: abre o relatório com um atendimento fictício.</string>
+    <string name="aba_inicio">Início</string>
+    <string name="aba_atendimentos">Atendimentos</string>
+    <string name="aba_fila">Fila</string>
+    <string name="aba_abrir">Abrir</string>
+    <string name="aba_sincronizar">Sincronizar</string>
+    <string name="aba_avisos">Avisos</string>
+    <string name="sincronizar_titulo">Sincronizar</string>
+    <string name="sincronizar_explicacao">Envia o que foi feito no aparelho e busca as novidades do servidor. Também acontece sozinho ao entrar no app.</string>
+    <string name="sincronizar_agora">Sincronizar agora</string>
+    <string name="sincronizar_nunca">Ainda não sincronizou desde que o app abriu.</string>
+    <string name="sincronizar_rodando">Sincronizando…</string>
+    <string name="sincronizar_concluido">Sincronizado em %1$s. Enviados: %2$d. Recebidos: %3$d.</string>
+    <string name="sincronizar_interrompido">A sincronização de %1$s parou: %2$s</string>
+    <string name="sincronizar_falha_sem_rede">sem conexão com o servidor. Tente de novo quando tiver internet.</string>
+    <string name="sincronizar_falha_sessao">a sessão expirou. Entre de novo.</string>
+    <string name="sincronizar_falha_aparelho">A sincronização de %1$s não conseguiu gravar no aparelho. Tente de novo.</string>
+    <string name="sincronizar_erro_inesperado">A sincronização de %1$s falhou: %2$s</string>
 </resources>

@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import com.example.netafim.R
 import com.example.netafim.acesso.ui.comum.AtalhoEmCartao
 import com.example.netafim.acesso.ui.comum.AvatarDeIniciais
-import com.example.netafim.acesso.ui.comum.CartaoDoPrototipo
 import com.example.netafim.acesso.ui.comum.PaginaComCabecalho
 import com.example.netafim.acesso.ui.comum.TituloDeGrupo
 import com.example.netafim.acesso.ui.comum.esc
@@ -67,6 +66,7 @@ fun InicioTela(
     notificacoesNaoLidas: Int = 0,
     aoAbrirNotificacoes: () -> Unit = {},
     aoAbrirRelatorioExemplo: ((String) -> Unit)? = null,
+    aoAbrirAtendimentos: (() -> Unit)? = null,
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
     val primeiroNome = nome.trim().substringBefore(' ')
@@ -176,20 +176,13 @@ fun InicioTela(
             Spacer(Modifier.height(esc(24)))
         }
 
-        CartaoDoPrototipo {
-            Column {
-                Text(
-                    stringResource(R.string.inicio_atendimentos_titulo),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = estilo(15, FontWeight.SemiBold),
-                )
-                Spacer(Modifier.height(esc(4)))
-                Text(
-                    stringResource(R.string.inicio_atendimentos_descricao),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = estilo(12),
-                )
-            }
+        if (aoAbrirAtendimentos != null) {
+            AtalhoEmCartao(
+                icone = Icons.Outlined.Info,
+                titulo = stringResource(R.string.inicio_atendimentos_titulo),
+                descricao = stringResource(R.string.inicio_atendimentos_descricao),
+                aoClicar = aoAbrirAtendimentos,
+            )
         }
     }
 }
