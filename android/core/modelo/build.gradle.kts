@@ -17,6 +17,14 @@ kotlin {
     }
 }
 
+// O CI roda "./gradlew testDebugUnitTest", e essa tarefa só existe nos módulos Android, que têm a variante
+// debug. Este módulo é Kotlin/JVM puro e só tem a tarefa test, então o comando do CI passaria por aqui sem
+// rodar nenhum teste. Esta tarefa não faz nada sozinha: só depende de test, para que pedir testDebugUnitTest
+// também execute os testes deste módulo.
+tasks.register("testDebugUnitTest") {
+    dependsOn(tasks.named("test"))
+}
+
 dependencies {
     // Flow aparece na interface pública do repositório, então quem usa o módulo também precisa da biblioteca.
     api(libs.kotlinx.coroutines.core)

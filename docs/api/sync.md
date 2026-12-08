@@ -6,7 +6,12 @@ Responsável pelas rotas: Pessoa 2 (Rafael), conforme a divisão confirmada em 1
 
 Revisão de 21/11/2026: datas com fuso (seção 1), duplicado sem registro tratado como erro (seções 3.4 e 4), nomes de campo separados de valores de `resultado` (seção 3.4) e propostas do grupo registradas na seção 6. Nada disso muda o código.
 
-Estado em 05/12/2026: as duas rotas estão na main (registradas em `backend/apps/atendimentos/urls.py`). A última contagem de testes registrada neste documento é de 01/12/2026, no commit 72a6c27 da branch `rafael-atendimentos-models`: 355 testes da suíte versionada passando; não há contagem posterior registrada aqui. O módulo de acesso (login e sessão com JWT) também está na main desde o PR #7, mas os testes das rotas ainda usam `force_authenticate`; falta um teste com JWT real.
+Estado em 08/12/2026:
+
+- `GET /api/v1/sync/pull` e `POST /api/v1/sync/push` estão na main, implementados e testados em PostgreSQL. Os testes das rotas usam `force_authenticate` e ainda não há teste com JWT real.
+- O cliente Android e o coordenador do ciclo estão em `android/core/sincronizacao`, implementados e testados (111 testes no módulo). Estão ligados no app em `PersistenciaGrafo.kt` (seção 4.3).
+- Não há gatilho automático na main: nenhuma tela nem monitor de conectividade chama `sincronizar()`. O disparo automático ao recuperar a conexão (RNF06) está pendente.
+- As migrações 019 (`sync_seq` no histórico) e 020 (`sync_operacao`) têm arquivo na main e não foram aplicadas. O pull não usa a coluna da 019. O push não usa a tabela da 020 e não devolve `operacao_reutilizada`.
 
 A seção "Pontos em aberto" separa o que foi decidido (19/11/2026) do que segue pendente. O restante descreve o que o código faz hoje. Os estados usados no texto são: decidido ou aprovado (combinado, sem código, salvo quando o texto disser implementado), implementado (está no código, com o commit), validado (conferido em teste ou banco, com onde e quando) e pendente (o que ainda falta escrever, revisar, aplicar ou implementar). "Depende de validação" marca o que aguarda a análise do responsável pelo banco. Onde o texto diz "proposta", é algo que ainda não foi decidido nem implementado. O `pull_atendimentos` atual olha só o `sync_seq` do atendimento.
 
@@ -14,11 +19,11 @@ O mesmo conteúdo está no OpenAPI (`atendimentos-openapi.yaml`, tag `sync`). Em
 
 ## 0. Fontes consultadas e o que não foi encontrado
 
-- `docs/api/atendimentos-openapi.yaml`, `apps/atendimentos` (views, serializers, serviços, exceções, `pull_atendimentos`) e `apps/core/erros.py`: lidos nesta branch.
-- Rascunho do Contrato de Sincronização (Rodrigo, v0.1 de 02/11/2026, com atualizações de 15 a 17/11): não está nesta branch. Está só em `origin/docs/contrato-sincronizacao-proposta`, arquivo `docs/api/contrato-sincronizacao-proposta.md`. Foi lido por `git show`, sem trocar de branch. Este documento parte dele e diverge em alguns nomes (seção 6, decisões).
+- `docs/api/atendimentos-openapi.yaml`, `apps/atendimentos` (views, serializers, serviços, exceções, `pull_atendimentos`) e `apps/core/erros.py`: lidos na main.
+- Rascunho do Contrato de Sincronização (v0.1 de 02/11/2026, com atualizações de 15 a 17/11): não está na main. Este documento parte dele e diverge em alguns nomes (seção 6, decisões).
 - Seções 40 e 42 da documentação técnica (revisão de 19/11/2026): o texto não está em arquivo do repositório. Foi fornecido pelo Rafael e conferido contra este contrato, sem contradição de regra. As três divergências encontradas (GET do duplicado só no POST isolado, 400 sem `codigo` e 422 com `codigo`, rejeitado 409 `duplicado` sem registro) foram incorporadas à documentação técnica em 20/11/2026.
 - Seções 42.4 (trava do cursor), 42.10 (`data_conclusao` definida pelo servidor) e 42.12 (deadlock entre lotes do push) da documentação técnica consolidada de 01/12/2026: o texto não está em arquivo do repositório. Foi fornecido pelo Rafael e incorporado nas seções 2, 3, 5 e 6 deste contrato.
-- Classe `ErroNegocio`: não existe nesta branch. Ela vive em `apps/contas/excecoes.py`, do módulo de acesso, que já está na main (PR #7). Esta branch ainda não foi rebaseada sobre a main, então a tradução de erro continua local até o rebase. A classe produz o corpo `{"detail": ..., "codigo": ...}` mais campos extras. Aqui o equivalente são `ConflitoDeVersao` e `SemPermissaoParaAlterar` (`apps/atendimentos/excecoes.py`) e o tradutor `apps/core/erros.py`. O corpo de erro por operação deste contrato segue o mesmo formato `{codigo, detail}`.
+- Classe `ErroNegocio`: vive em `apps/contas/excecoes.py`, do módulo de acesso, que está na main. A classe produz o corpo `{"detail": ..., "codigo": ...}` mais campos extras. Aqui o equivalente são `ConflitoDeVersao` e `SemPermissaoParaAlterar` (`apps/atendimentos/excecoes.py`) e o tradutor `apps/core/erros.py`. O corpo de erro por operação deste contrato segue o mesmo formato `{codigo, detail}`.
 
 ## 1. Convenções comuns
 
@@ -27,7 +32,7 @@ O mesmo conteúdo está no OpenAPI (`atendimentos-openapi.yaml`, tag `sync`). Em
 - Datas e fuso: o servidor usa `America/Sao_Paulo` com fuso ligado, e o DRF devolve datas ISO 8601 com o deslocamento do servidor, por exemplo `2026-11-02T11:03:11-03:00`, e não com `Z`. Confirmado em teste do DRF com essa configuração. O Android deve ler a data com o deslocamento (por exemplo `OffsetDateTime.parse`) e comparar por instante. Na entrada (`data_abertura`), o servidor aceita `Z` ou qualquer deslocamento.
 - Erros de lote (a requisição inteira falhou):
   - 401 com `codigo: token_invalido` (módulo de acesso) ou 401 padrão do DRF, que não traz `codigo`. O Android trata `codigo` como opcional.
-  - Nesta branch, sem o módulo de acesso, a rota fechada responde 403 no formato padrão do DRF (já descrito em `NaoAutenticado` no OpenAPI). O módulo de acesso já está na main (PR #7), mas o 401 só aparece nesta branch depois que ela for rebaseada sobre a main, porque hoje os testes usam `force_authenticate`.
+  - Sem token ou com token inválido, a rota responde 401. A autenticação padrão da API é a `AutenticacaoJWT` (`backend/config/settings.py`), que herda do `JWTAuthentication` e por isso responde 401, e não 403. As duas views de sync (`views_sync.py`) exigem só `IsAuthenticated`, então um usuário autenticado nunca recebe 403 da rota inteira. A permissão é decidida por registro, pelo RLS: no pull, o que o usuário não enxerga simplesmente não vem na página; no push, a falta de permissão vira o resultado `rejeitado` 403 `sem_permissao` só daquela operação, dentro de uma resposta 200.
   - 400 de validação do formato do corpo, no formato padrão do DRF (`{"campo": ["mensagem"]}`), sem `codigo`.
 - Erros por operação (dentro do push) seguem o formato do tradutor de erros: `{codigo, detail}`, mais `campos` quando for validação por campo e `versao_atual` no conflito de versão.
 
@@ -107,7 +112,7 @@ Regras:
 5. Paginação: repetir a chamada com `desde` igual ao `cursor` devolvido enquanto `tem_mais` for true.
 6. Custo: no máximo 3 consultas por página (atendimentos, culturas, histórico), qualquer que seja o tamanho da página.
 
-Limitação conhecida, válida hoje: três eventos de histórico (`reagendado`, `reclassificado` e `editado_pos_finalizacao`) são gravados pelo banco sem nenhum UPDATE no atendimento. O `sync_seq` do atendimento não sobe, então esses eventos só chegam no pull quando o atendimento mudar por outro motivo. O `GET /atendimentos/{id}` (online) lê o histórico direto da tabela e sempre traz tudo. A correção decidida é a coluna `sync_seq` em `historico_atendimento` (seção 6), ainda não implementada. Estado: Decidido com a Pessoa 4 (22/11/2026), não implementado, depende de migração do Rodrigo.
+Limitação conhecida, válida hoje: três eventos de histórico (`reagendado`, `reclassificado` e `editado_pos_finalizacao`) são gravados pelo banco sem nenhum UPDATE no atendimento. O `sync_seq` do atendimento não sobe, então esses eventos só chegam no pull quando o atendimento mudar por outro motivo. O `GET /atendimentos/{id}` (online) lê o histórico direto da tabela e sempre traz tudo. A correção decidida é a coluna `sync_seq` em `historico_atendimento` (seção 6), ainda não implementada. Estado: Decidido com a Pessoa 4 (22/11/2026), não implementado, depende da migração 019 (arquivo na main, não aplicada).
 
 ## 3. POST /api/v1/sync/push
 
@@ -172,7 +177,7 @@ O mesmo corpo do `POST /atendimentos` (schema `AberturaAtendimento`), validado p
 - `nome_produtor` e `nome_fazenda_informado` vazios ou só com espaços contam como ausentes. O cliente deve omitir a chave quando o texto estiver vazio;
 - chaves desconhecidas e as que o servidor decide (`status`, `numero_protocolo`, `versao`, `sync_seq`, `prioridade`, destinação, técnico, snapshots, `id_solicitante`) são ignoradas. O solicitante é sempre o usuário da sessão;
 - `id_atendimento` dentro do `payload` precisa ser igual ao `id_atendimento` da operação. Se diferir, a operação é rejeitada com 400 no campo `id_atendimento`;
-- `data_conclusao` é definida pelo servidor. Com a migração 022 (PR #50, aberto, draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026, não aplicada), o valor enviado pelo app é ignorado e, na abertura, ela fica nula (seção 3.3 e seção 5, limitação 7).
+- `data_conclusao` é definida pelo servidor. Com a migração 022 (arquivo na main, sem registro de aplicação em `infra/db/README.md`), o valor enviado pelo app é ignorado e, na abertura, ela fica nula (seção 3.3 e seção 5, limitação 7).
 
 Nota sobre `id_distribuidor_origem`: quando o usuário é distribuidor, o app deve enviar o campo com o valor vindo da sessão autenticada dele, e não de um campo de formulário. O servidor confere o valor contra o distribuidor do cadastro do usuário autenticado (`app_id_distribuidor()`), só quando o usuário é do perfil Distribuidor (`app_tipo_org() = 'distribuidor'`). Usuários Netafim e cliente não são afetados. O servidor não preenche o campo por conta própria, para não mudar a comparação do duplicado (seção 3.5). Para o Distribuidor Admin a obrigatoriedade também evita um 403 enganoso: a policy de SELECT só libera a linha quando o distribuidor de origem, o distribuidor destinado ou a carteira de clientes são dele, então sem o campo ele não consegue ler de volta o atendimento que abriu. O banco continua recusando id inexistente (422 `referencia_invalida`). Estado: Decidido e implementado em 23/11/2026.
 
@@ -180,7 +185,7 @@ Nota sobre `id_distribuidor_origem`: quando o usuário é distribuidor, o app de
 
 Só os campos que o `PATCH /atendimentos/{id}` aceita hoje: `status`, `destinado_a`, `id_distribuidor`, `id_tecnico_responsavel` (aceita nulo para desvincular) e `situacao_projeto` (aceita nulo). A versão não vai no `payload`, vai em `versao_esperada` (uma `versao` dentro do `payload` é ignorada). Exige ao menos um desses campos. Outras chaves são ignoradas, inclusive `tipo_venda`, que o `PATCH` ignora de propósito. Aplicado por `atualizar_atendimento`: `UPDATE ... WHERE versao = versao_esperada`. A máquina de estados e quem pode cada mudança são do gatilho do banco.
 
-`data_conclusao` não é campo de atualização. Com a migração 022 (PR #50, aberto, draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026, não aplicada), o valor enviado pelo app é ignorado: o banco grava o relógio do servidor quando o atendimento passa a `resolvido`, e depois disso qualquer mudança nela é recusada com 23514 (422 `regra_de_negocio`). Quem resolve sem conexão fica com a data em que o servidor recebeu a mudança (seção 5, limitação 7).
+`data_conclusao` não é campo de atualização. Com a migração 022 (arquivo na main, sem registro de aplicação em `infra/db/README.md`), o valor enviado pelo app é ignorado: o banco grava o relógio do servidor quando o atendimento passa a `resolvido`, e depois disso qualquer mudança nela é recusada com 23514 (422 `regra_de_negocio`). Quem resolve sem conexão fica com a data em que o servidor recebeu a mudança (seção 5, limitação 7).
 
 ### 3.4 Resposta
 
@@ -253,7 +258,7 @@ Regra combinada: conteúdo igual é sucesso, diferente é conflito. Quem confirm
 
 A chamada das funções de notificação (migração 015) não foi implementada. Em `push.py` há um ponto de extensão comentado e marcado, logo depois do savepoint da criação. Quando a 015 existir, a chamada entra ali, com falha só em log, sem derrubar a operação nem mudar o resultado devolvido. Não faz parte do contrato HTTP.
 
-Migrações vizinhas, do Rodrigo e ainda não aplicadas: a 017 é o gatilho de aprovação de cadastro, com a chamada dentro de `BEGIN ... EXCEPTION WHEN OTHERS` e `RAISE WARNING` só com o SQLSTATE; a 018 é a revogação de INSERT do `app_django` em `notificacao`. As duas estão no PR #44 e aguardam a execução contra a 014 e a 015 pelo Douglas, na ordem 014, 015, 017, 018. Ordem de reversão: 018, 017, 015.
+Migrações vizinhas, do Rodrigo e não aplicadas: a 017 é o gatilho de aprovação de cadastro, com a chamada dentro de `BEGIN ... EXCEPTION WHEN OTHERS` e `RAISE WARNING` só com o SQLSTATE; a 018 é a revogação de INSERT do `app_django` em `notificacao`. As duas têm arquivo na main. O teste delas com a 014 e a 015, na ordem 014, 015, 017, 018, passou em 02/12/2026 (`infra/db/README.md`). Ordem de reversão: 018, 017, 015.
 
 Decidido, não implementado: a chamada das funções da migração 015 será feita na mesma requisição da mudança, porque os eventos `avaliacao_pendente` e `agendado` exigem que o ator seja o mesmo da transição. Regras: só quando o resultado for `criado` ou `atualizado`, nunca em `duplicado`; dentro de savepoint; sem notificar quando o ator é o próprio destinatário; uma nova tentativa em caso de erro 40001.
 
@@ -293,12 +298,12 @@ PULL:
 |---|---|---|
 | Página recebida | itens com removido false | Aplicar de forma idempotente: só substituir se `versao` ou `sync_seq` forem maiores; nunca sobrescrever `pendente_envio`; guardar o `historico` do registro |
 | Cursor e paginação | cursor e tem_mais | Guardar o cursor só depois de aplicar a página inteira; repetir com `desde` igual ao cursor enquanto `tem_mais`; pedir com sobreposição de 1.000, limitada a zero |
-| Remoções | itens com removido true | Se a cópia local estiver em `sincronizado`, apagar pelo `id_atendimento` (o tombstone só tem id, versão e sync_seq). Decidido com a Pessoa 4 (22/11/2026), não implementado: se estiver em `pendente_envio` ou `conflito`, o tombstone não apaga o registro; se o PUSH seguinte devolver 404 ou 403, o registro vai para `erro`, mas os dados do usuário não são apagados (seção 4.1, passo 7) |
+| Remoções | itens com removido true | Implementado: o tombstone apaga a cópia local só quando ela está em `sincronizado` (`AtendimentoDao.excluirSeSincronizado`). Em `pendente_envio`, `conflito` ou `erro`, a cópia fica, com o que o usuário digitou, e a operação na fila não é tocada. Se o PUSH seguinte dessa operação voltar `rejeitado` 404 ou 403, o atendimento vai para `erro` com os dados preservados (seção 4.3, "Como a camada local grava o resultado do push") |
 | Falha | 400, 401, erro de rede | Manter o cursor anterior e tentar de novo depois; 401 renova token |
 
 ### 4.1 Resincronização completa
 
-Estado: Decidido com a Pessoa 4 (22/11/2026), não implementado. Não há rota nem parâmetro novo: é o `GET /sync/pull` de hoje usado com `desde = 0` e repetido até `tem_mais` ser false.
+Estado: implementado e testado no coordenador (`CoordenadorDoCiclo.resincronizarTudo`). Não há rota nem parâmetro novo: é o `GET /sync/pull` de hoje usado com `desde = 0` e repetido até `tem_mais` ser false. O coordenador roda o PUSH, zera o cursor, pede a partir de 0, junta os ids dos atendimentos recebidos em todas as páginas e só reconcilia depois da última página. Os gatilhos abaixo estão pendentes: na main, nada chama `resincronizarTudo()`.
 
 Para que serve: o cursor não é garantia absoluta (seção 2, regra 4). A resincronização completa é o caminho de recuperação de um registro que ficou para trás da janela de sobreposição de 1.000.
 
@@ -316,8 +321,8 @@ Procedimento:
 4. Nunca sobrescrever registro com `statusLocal` igual a `pendente_envio` ou `conflito`.
 5. Aplicar de forma idempotente.
 6. Persistir o cursor só depois de cada página inteira ter sido aplicada com sucesso no Room.
-7. Os tombstones (`removido: true`) apagam a cópia local só quando ela está em `sincronizado`. Regra do tombstone, Decidido com a Pessoa 4 (22/11/2026), não implementado: se a cópia local estiver com `statusLocal` igual a `pendente_envio` ou `conflito`, o tombstone não apaga o registro. O app mantém a cópia e o que o usuário digitou. Se o PUSH seguinte devolver 404 ou 403 por operação (`rejeitado`), o registro vai para `erro` com a mensagem, mas os dados do usuário não são apagados. Só registros em `sincronizado` são apagados pelo tombstone.
-8. Reconciliação. Regra aprovada em 24/11/2026, implementação pendente na camada local. Condições (na camada local, os estados são `SINCRONIZADO`, `PENDENTE_DE_ENVIO`, `CONFLITO` e `ERRO`):
+7. Os tombstones (`removido: true`) apagam a cópia local só quando ela está em `sincronizado`. Implementado na camada local: `aplicarPaginaCompletaDoPull` chama `excluirSeSincronizado`, cujo `DELETE` exige `statusLocal = 'sincronizado'`. Se a cópia local estiver em `pendente_envio`, `conflito` ou `erro`, o tombstone não apaga o registro, e o app mantém a cópia e o que o usuário digitou. A camada local não olha a fila de operações nesse ponto: a proteção vem do `statusLocal`. Há testes instrumentados para isso em `app/src/androidTest` (`AtendimentoPullRepositoryTest`), que o CI não roda.
+8. Reconciliação. Implementada na camada local (`reconciliarResincronizacaoCompleta`, chamada por `reconciliar`). Numa única transação, ela lista os atendimentos locais do usuário em `sincronizado`, separa os que não vieram em nenhuma página do PULL completo e apaga cada um com `excluirSeSincronizado`. Atendimentos em `pendente_envio`, `conflito` e `erro` ficam. Há testes instrumentados em `app/src/androidTest`, que o CI não roda. Condições:
    - roda só depois de todas as páginas do `desde = 0` aplicadas com sucesso e com `tem_mais` (`temMais` na camada local) igual a false na última página;
    - guarda os ids recebidos durante todo o PULL completo e compara com os atendimentos locais do usuário da sessão (`usuarioDonoId`);
    - remove somente as cópias em `sincronizado` cujo id não veio no PULL completo;
@@ -331,24 +336,90 @@ Procedimento:
 
 ### 4.2 Ordem do ciclo
 
-Ordem de sincronização: o rascunho do Rodrigo recomenda push antes de pull. A orquestração do ciclo completo é do app (um componente coordenador chama push e depois pull; ver seção 6, ponto em aberto 1). Alinhado com a Pessoa 4 em 22/11/2026, pendente de consolidação por escrito do grupo; implementação não iniciada. As duas rotas são independentes.
+A orquestração do ciclo é do app e está implementada e testada no coordenador (`CoordenadorDoCiclo`, seção 4.3). Ele roda o PUSH antes do PULL, e quando o PUSH para não há PULL. As duas rotas continuam independentes no servidor. Pendente: o gatilho que dispara o ciclo (seção 6, ponto em aberto 1).
+
+### 4.3 Cliente Android (android/core/sincronizacao)
+
+É um módulo Kotlin/JVM, sem Room nem DataStore. Faz a rede, interpreta as respostas e coordena o ciclo. A gravação no aparelho fica com a camada local do `:app`, que ele usa por interfaces. Implementado e testado: 111 testes no módulo.
+
+| Arquivo | Papel |
+|---|---|
+| `ClienteDeSincronizacao.kt` | Transporte sobre o Retrofit autenticado. Converte `IOException` em falha de rede. |
+| `SyncApi.kt` | As duas rotas, `POST sync/push` e `GET sync/pull`, com `Response<ResponseBody>` e sem conversor. |
+| `InterpretadorDeSincronizacao.kt` | Traduz o status HTTP e o corpo nos tipos do módulo. |
+| `Dtos.kt` | Formato dos corpos no fio e a configuração de JSON do módulo (`ignoreUnknownKeys` e `explicitNulls = false`). |
+| `OperacaoDoPush.kt` | A operação enviada, o tipo (criar ou atualizar) e `ENTIDADE_ATENDIMENTO`. |
+| `TiposBrutos.kt` | Tipos de saída com o registro em JSON bruto: `RegistroBruto`, `RespostaDaOperacao`, `PaginaBruta`, `ItemBruto` e `ResultadoDaChamada`. |
+| `ConversorDeRegistro.kt` | Converte o `RegistroBruto` no `Atendimento` do core. |
+| `ConversorDeResultado.kt` | Converte `RespostaDaOperacao` em `ResultadoDaOperacao`, junto com o JSON. Registro ilegível vira `Desconhecido`. |
+| `LadosDoCiclo.kt` | Interfaces do ciclo: transporte, fila, aplicação local e cursor. |
+| `CoordenadorDoCiclo.kt` | O ciclo PUSH e PULL e a resincronização completa. |
+
+Constantes:
+
+- `MAXIMO_DE_OPERACOES_POR_LOTE = 50`.
+- `FAIXA_DO_LIMITE_DO_PULL = 1..500`. O coordenador pede 200 por página por padrão.
+- `SOBREPOSICAO_DO_PULL = 1000`, aplicada só no primeiro pedido do ciclo. As páginas seguintes pedem a partir do cursor da página anterior.
+
+Como o cliente interpreta as respostas:
+
+- Só 200 é sucesso, no push e no pull.
+- 400 no push vira lote inválido (`FalhaDoLote.LoteInvalido`).
+- 400 no pull vira pedido recusado (`FalhaDeTransporte.PedidoRecusado`).
+- 401 vira sessão inválida (`FalhaDeTransporte.SessaoInvalida`).
+- 5xx, qualquer outro status e erro de rede viram sem comunicação (`FalhaDeTransporte.SemComunicacao`).
+- Uma resposta do push com quantidade de resultados diferente do lote, ou com `id_operacao` diferente na mesma posição, invalida o lote como sem comunicação.
+- Um item ilegível derruba a página inteira como sem comunicação.
+- Um item de entidade diferente de `atendimento` é ignorado.
+
+Como o coordenador executa o ciclo:
+
+- Um ciclo por vez: um `Mutex` faz o segundo pedido esperar o primeiro terminar.
+- Sem usuário na sessão, o ciclo termina como sessão inválida, sem rede.
+- PUSH antes do PULL. Quando o PUSH para, não há PULL.
+- As operações pendentes são ordenadas por `feitoEm` e enviadas em lotes de até 50.
+- O cursor só é gravado depois de a página ser aplicada no aparelho.
+- Uma página com `tem_mais` verdadeiro e cursor menor ou igual ao `desde` pedido não é aplicada, o cursor não é gravado e o ciclo para como sem comunicação.
+- As operações do lote que ainda não têm resultado voltam para pendente em falha de transporte, em resposta com tamanho errado, em falha local ao gravar o resultado, em cancelamento e em exceção inesperada. As que já foram gravadas ou marcadas como erro não são tocadas.
+
+Como a camada local grava o resultado do push (`AtendimentoRepository.aplicarResultadoPush`, no `:app`). Tudo acontece numa transação do Room, e o resultado aplicado fica registrado pelo `id_operacao`, para que a mesma resposta recebida de novo volte como já aplicada:
+
+- Sucesso (`criado`, `atualizado` e `duplicado` igual): o atendimento recebe o registro do servidor e volta para `sincronizado`, e a operação sai da fila.
+- Conflito (`conflito_de_versao` e `duplicado` diferente): grava um registro de conflito com o JSON local e o do servidor, marca o atendimento como `conflito` e a operação como `CONFLITO`. O que o usuário digitou não é apagado.
+- `rejeitado` 400, 403, 404 e 422: o código não trata 404 de forma diferente dos outros. O atendimento vai para `erro`, com os dados preservados, e a operação fica na fila com o estado `REJEITADA`, guardando o código, a mensagem, os campos e o status HTTP.
+- `rejeitado` 409 `duplicado` sem registro, `operacao_reutilizada` e resultado desconhecido: o atendimento vai para `erro` e a operação fica com o estado `ERRO`.
+- Em todos esses casos o atendimento local precisa estar em `pendente_envio`. Se não estiver, a gravação falha, o coordenador recebe uma falha local, devolve a operação para pendente e para o ciclo.
+- Só operações no estado pendente são enviadas de novo (`SyncOperationRepository.pendentes`). Operações em `REJEITADA`, `ERRO` ou `CONFLITO` não voltam ao push sozinhas.
+
+Ligação no app (`android/app/src/main/java/com/example/netafim/PersistenciaGrafo.kt`), criada só na primeira vez que o coordenador é pedido:
+
+| Parâmetro | Implementação |
+|---|---|
+| transporte | `ClienteDeSincronizacao(AcessoGrafo.retrofitAutenticado)` |
+| fila | `SyncOperationRepository` (implementa `FilaDeOperacoes`) |
+| aplicação local | `AtendimentoRepository` de `data/repository` (implementa `AplicacaoLocal` e também o `AtendimentoRepository` do core) |
+| cursor | `CursorGlobalDataStore` (implementa `CursorDoPull`) |
+| usuário atual | o id do usuário da sessão em `AcessoGrafo.repositorio.sessao` |
 
 ## 5. Limitações conhecidas
 
 1. Eventos de histórico `reagendado`, `reclassificado` e `editado_pos_finalizacao` não avançam o `sync_seq` do atendimento (seção 2). Válida hoje. A correção decidida é a coluna `sync_seq` em `historico_atendimento` (seção 6), ainda não implementada.
 2. O cursor é tirado na escrita e não no commit (seção 2, regra 4). Ele é uma posição de sincronização com sobreposição e recuperação por resincronização completa, e não uma garantia absoluta: uma transação que confirma depois de a sua posição sair da janela de 1.000 só é recuperada pela resincronização completa (seção 4, subseção "Resincronização completa"). A janela de 1.000 conta posições globais da `seq_sync`, compartilhada por 22 tabelas, e não atendimentos, e a migração 019 também consome números dela. A perda de posição foi reproduzida pelo Rodrigo em PostgreSQL. A trava consultiva em `fn_sync_meta`, com pull de lock exclusivo curto e `lock_timeout`, sem página parcial, está proposta (seção 42.4 da documentação técnica) e aguarda o de acordo das Pessoas 1, 2, 4 e 5. Não implementada (seção 2, regra 4).
-3. Reenvio de atualização cuja resposta se perdeu volta como conflito de versão (seção 3.6). Não há tabela de operações processadas (migração 020, em desenvolvimento na branch do Douglas, sem PR aberto e sem validação; seção 6). O app percebe olhando o `registro_servidor`. Ressalva da Pessoa 4, vale mesmo depois da 020: a retenção de 90 dias, igual à do refresh token, não é necessariamente o tempo máximo que uma operação fica pendente. Depois de expirada a retenção, o reenvio pode voltar como `conflito_de_versao` falso, sem duplicar a atualização.
+3. Reenvio de atualização cuja resposta se perdeu volta como conflito de versão (seção 3.6). Não há tabela de operações processadas em uso (migração 020: arquivo na main, não aplicada; seção 6). O app percebe olhando o `registro_servidor`. Ressalva da camada local, que vale mesmo depois da 020: a retenção de 90 dias, igual à do refresh token, não é necessariamente o tempo máximo que uma operação fica pendente. Depois de expirada a retenção, o reenvio pode voltar como `conflito_de_versao` falso, sem duplicar a atualização.
 4. O pull só olha o `sync_seq` do atendimento. Os vínculos de cultura têm `sync_seq` próprio, mas nenhuma rota da API altera cultura depois da abertura, e na abertura o vínculo é gravado na mesma transação do atendimento. Se isso mudar, o pull deixa de cobrir (seção 6, ponto em aberto 3).
-5. Atendimento reatribuído sai do pull do técnico antigo sem tombstone. O RLS de `atendimento` depende de `id_tecnico_responsavel` e `id_distribuidor`, que o PATCH pode alterar, e para o técnico antigo o registro deixa de ser visível, em vez de aparecer como excluído. No pull incremental a cópia antiga continua no aparelho e só sai na próxima resincronização completa (seção 4.1, passo 8, regra aprovada em 24/11/2026, implementação pendente na camada local).
+5. Atendimento reatribuído sai do pull do técnico antigo sem tombstone. O RLS de `atendimento` depende de `id_tecnico_responsavel` e `id_distribuidor`, que o PATCH pode alterar, e para o técnico antigo o registro deixa de ser visível, em vez de aparecer como excluído. No pull incremental a cópia antiga continua no aparelho e só sai na próxima resincronização completa (seção 4.1, passo 8, implementado). Como nada na main chama a resincronização completa, hoje essa cópia não sai sozinha.
 6. Os tombstones nunca são apagados no servidor: não há DELETE em `atendimento` e o expurgo de manutenção não os toca. Por isso o `desde = 0` sempre devolve todos e a lista só cresce.
-7. `data_conclusao` é o relógio do servidor (seções 3.2 e 3.3). Com a migração 022 (PR #50, aberto, draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026, não aplicada), quem resolve sem conexão fica com a data em que o servidor recebeu a mudança, e não com a hora em que resolveu no aparelho. Isso afeta a contagem do prazo de 30 dias da pesquisa de satisfação.
+7. `data_conclusao` é o relógio do servidor (seções 3.2 e 3.3). Com a migração 022 (arquivo na main, sem registro de aplicação em `infra/db/README.md`), quem resolve sem conexão fica com a data em que o servidor recebeu a mudança, e não com a hora em que resolveu no aparelho. Isso afeta a contagem do prazo de 30 dias da pesquisa de satisfação.
+8. O cliente só confere o cursor quando `tem_mais` é verdadeiro. Uma página final (`tem_mais` falso) com cursor menor que o `desde` é aplicada e grava esse cursor menor. O servidor devolve o próprio `desde` numa página vazia, então isso não ocorre hoje. Se ocorrer, o efeito é repetir registros no próximo pull, como a sobreposição já faz.
+9. Não há gatilho automático na main. Nenhuma tela nem monitor de conectividade chama `sincronizar()` ou `resincronizarTudo()`, então o ciclo implementado ainda não roda sozinho no app.
+10. `operacao_reutilizada` está definida em contrato (seção 6, item `sync_operacao`), mas o servidor não a devolve: `push.py` não usa a tabela `sync_operacao`.
 
 ## 6. Decisões e pontos em aberto
 
 Decidido em 19/11/2026 e já refletido no código e neste contrato:
 
 - Comparação do duplicado no servidor, com a regra da seção 3.5.
-- Sem tabela de operações no PostgreSQL (migração 020, em desenvolvimento na branch do Douglas, sem PR aberto e sem validação): o push funciona sem ela. Criar é idempotente pelo UUID. Atualizar tem a limitação da seção 3.6.
+- Sem tabela de operações em uso no PostgreSQL (migração 020: arquivo na main, não aplicada): o push funciona sem ela. Criar é idempotente pelo UUID. Atualizar tem a limitação da seção 3.6.
 - Nomes deste contrato: `id_atendimento`, `versao_esperada`, `payload` e os resultados `criado`, `atualizado`, `duplicado`, `conflito_de_versao`, `rejeitado`. Eles divergem do rascunho v0.1 do Rodrigo (`id`, `versao_base`, `campos`, `aplicado`, `conflito`).
 - `id_atendimento` do payload diferente do da operação, e entidade desconhecida: 400 no campo, só daquela operação.
 - Conflito não é gravado em `sync_conflito` na v1. A tabela existe no banco, mas não é usada: não há tela nem rota de resolução, e o `registro_servidor` já volta na resposta do push. Fica para outra fase.
@@ -366,12 +437,12 @@ Decidido e implementado em 23/11/2026:
 
 Decidido e implementado em 24/11/2026 (commit 61b87d9):
 
-- `id_cliente` para o perfil Distribuidor (Admin ou Usuário): quando preenchido, precisa ser um cliente da carteira do distribuidor do usuário, conferido por `app_cliente_visivel(id_cliente)` na mesma consulta que lê o ator (`app_tipo_org()` e `app_id_distribuidor()`). Fora da carteira responde 400 no campo `id_cliente`, com a mensagem "Informe um cliente da carteira do seu distribuidor.". Nulo ou omitido continua aceito. Vale para qualquer origem, inclusive `cliente_final`. Cliente inexistente passa de 422 (`referencia_invalida`, chave estrangeira) para 400 nesse perfil. Cliente excluído logicamente ou inativo não é filtrado, igual ao banco. Vale no `POST /atendimentos` e no push, em que só a operação errada vira `rejeitado`, com status 400 e `campos`. Usuários Netafim e cliente não são afetados. O servidor não preenche nem altera o campo, então a comparação do duplicado (seção 3.5) não muda. Validado contra o PostgreSQL local em Docker, em 24/11/2026: 355 testes na suíte versionada, 39 deles em `test_distribuidor_origem.py`, conferido em 01/12/2026. A migração 021, escrita e em revisão no PR #44 (draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026), ainda não aplicada, amarra essa regra na policy de INSERT quando for aplicada (bloco "Decidido em 01/12/2026", abaixo).
+- `id_cliente` para o perfil Distribuidor (Admin ou Usuário): quando preenchido, precisa ser um cliente da carteira do distribuidor do usuário, conferido por `app_cliente_visivel(id_cliente)` na mesma consulta que lê o ator (`app_tipo_org()` e `app_id_distribuidor()`). Fora da carteira responde 400 no campo `id_cliente`, com a mensagem "Informe um cliente da carteira do seu distribuidor.". Nulo ou omitido continua aceito. Vale para qualquer origem, inclusive `cliente_final`. Cliente inexistente passa de 422 (`referencia_invalida`, chave estrangeira) para 400 nesse perfil. Cliente excluído logicamente ou inativo não é filtrado, igual ao banco. Vale no `POST /atendimentos` e no push, em que só a operação errada vira `rejeitado`, com status 400 e `campos`. Usuários Netafim e cliente não são afetados. O servidor não preenche nem altera o campo, então a comparação do duplicado (seção 3.5) não muda. Validado contra o PostgreSQL local em Docker, em 24/11/2026: 355 testes na suíte versionada, 39 deles em `test_distribuidor_origem.py`, conferido em 01/12/2026. A migração 021, com arquivo na main e não aplicada, amarra essa regra na policy de INSERT quando for aplicada (bloco "Decidido em 01/12/2026", abaixo).
 
 Decidido com a Pessoa 4 (22/11/2026), não implementado:
 
-- Coordenador do ciclo, um componente no app que chama push e depois pull, com cada rota independente (seção 4.2 e ponto em aberto 1): Pessoa 2 implementa, só com interfaces, sem Retrofit. Ordem PUSH antes de PULL. Push com falha de rede não dispara pull; 401 interrompe; rejeição individual não impede o pull.
-- `sync_seq` do histórico. Decidido com a Pessoa 4 (22/11/2026), não implementado, depende de migração do Rodrigo. Coluna `sync_seq` em `historico_atendimento`, usando a mesma `seq_sync` do atendimento, com um único cursor global. Estrutura confirmada pela Pessoa 4. Migração 019, número confirmado pelo Rodrigo. Estado: Decidido, não implementado. A migração faz `ADD COLUMN sync_seq bigint NOT NULL DEFAULT 0` (só metadado), cria um gatilho `BEFORE INSERT` próprio, com função `SECURITY DEFINER` e `search_path` fixo, que usa `nextval('seq_sync')` (só o `postgres` tem USAGE em `seq_sync`; a `fn_sync_meta` não serve, porque grava `data_atualizacao`, que o histórico não tem) e cria um índice comum em `sync_seq`, não único, porque os eventos antigos ficam com 0. Sem problema de volume: as tabelas estão vazias no banco real, que é PostgreSQL 17. A coluna nova não mexe em `fn_atendimento_antes`. Quem escreve o SQL é o responsável pela camada de pesquisa e notificações; o responsável pelo banco revisa e aplica. Estado da migração 019 em 01/12/2026: no bloco "Estado das migrações citadas", abaixo.
+- Coordenador do ciclo, um componente no app que chama push e depois pull, com cada rota independente: implementado e testado em `android/core/sincronizacao` (seções 4.2 e 4.3). Ordem PUSH antes de PULL. Push com falha de rede não dispara pull; 401 interrompe; rejeição individual não impede o pull. Pendente: o gatilho (ponto em aberto 1).
+- `sync_seq` do histórico. Decidido com a Pessoa 4 (22/11/2026), não implementado, depende da migração 019 (arquivo na main, não aplicada). Coluna `sync_seq` em `historico_atendimento`, usando a mesma `seq_sync` do atendimento, com um único cursor global. Estrutura confirmada pela Pessoa 4. Migração 019, número confirmado pelo Rodrigo. Estado: Decidido, não implementado. A migração faz `ADD COLUMN sync_seq bigint NOT NULL DEFAULT 0` (só metadado), cria um gatilho `BEFORE INSERT` próprio, com função `SECURITY DEFINER` e `search_path` fixo, que usa `nextval('seq_sync')` (só o `postgres` tem USAGE em `seq_sync`; a `fn_sync_meta` não serve, porque grava `data_atualizacao`, que o histórico não tem) e cria um índice comum em `sync_seq`, não único, porque os eventos antigos ficam com 0. Sem problema de volume: as tabelas estão vazias no banco real, que é PostgreSQL 17. A coluna nova não mexe em `fn_atendimento_antes`. Quem escreve o SQL é o responsável pela camada de pesquisa e notificações; o responsável pelo banco revisa e aplica. Estado da migração 019: no bloco "Estado das migrações citadas", abaixo.
 - Formato futuro do pull, com a coluna acima. Decidido, não implementado (o pull atual segue a seção 2):
   - um item por atendimento, com o histórico completo; o `limite` passa a contar atendimentos;
   - o `sync_seq` efetivo do atendimento na ordenação é o maior entre o dele e o dos seus eventos;
@@ -400,18 +471,18 @@ Decidido com a Pessoa 4 (22/11/2026), não implementado:
 
 Decidido em 01/12/2026:
 
-- Migração 021, `WITH CHECK` na policy de INSERT de `atendimento`: escrita e em revisão no PR #44 (draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026), ainda não aplicada. Regra registrada: o app envia `id_distribuidor_origem` a partir da sessão autenticada; a API só valida o valor contra `app_id_distribuidor()` para o perfil Distribuidor, respondendo 400 no campo quando diferir; o servidor nunca preenche esse campo. Para o perfil Distribuidor, `id_cliente` é validado por `app_cliente_visivel(id_cliente)`, e a 021 leva a mesma regra ao `WITH CHECK` do INSERT (`id_distribuidor_origem = app_id_distribuidor()` e `id_cliente` nulo ou visível). Até a aplicação, essas regras valem só na API (seção 3.2 e blocos de 23 e 24/11/2026 acima): a policy de INSERT atual só confere o `id_cliente` do usuário de cliente.
+- Migração 021, `WITH CHECK` na policy de INSERT de `atendimento`: arquivo na main, não aplicada. Regra registrada: o app envia `id_distribuidor_origem` a partir da sessão autenticada; a API só valida o valor contra `app_id_distribuidor()` para o perfil Distribuidor, respondendo 400 no campo quando diferir; o servidor nunca preenche esse campo. Para o perfil Distribuidor, `id_cliente` é validado por `app_cliente_visivel(id_cliente)`, e a 021 leva a mesma regra ao `WITH CHECK` do INSERT (`id_distribuidor_origem = app_id_distribuidor()` e `id_cliente` nulo ou visível). Até a aplicação, essas regras valem só na API (seção 3.2 e blocos de 23 e 24/11/2026 acima): a policy de INSERT atual só confere o `id_cliente` do usuário de cliente.
 - Limpeza da retenção de 90 dias da `sync_operacao`: migration separada, em até 30 dias depois da 020, sem pg_cron e ainda sem arquivo.
 - `data_conclusao` definida pelo servidor, pela migração 022 (seções 3.2 e 3.3 e seção 5, limitação 7).
 
-Estado das migrações citadas, em 01/12/2026 (esta branch não tem a pasta `infra/db/migracoes`; cada migração é citada pelo número e pelo PR):
+Estado das migrações citadas. A pasta `infra/db/migracoes` está na main, com os arquivos de 001 a 026:
 
-- 019, coluna `sync_seq` em `historico_atendimento`, com a mesma sequência `seq_sync`: escrita pelo responsável pela camada de pesquisa e notificações. Validada em PostgreSQL 16 local (26/11/2026, sobre um baseline mínimo: aplicação da migration, teste, rollback e INSERT como `app_django`). Existe só na branch do Douglas, sem PR, não aplicada no banco real. O pull ainda não usa a coluna (seção 2).
-- 020, tabela `sync_operacao`: em desenvolvimento na branch do Douglas, sem PR aberto e sem validação, não aplicada no banco real. Especificação no item `sync_operacao`, acima. Não inclui pg_cron.
-- 021, `WITH CHECK` na policy de INSERT de `atendimento`: escrita e em revisão no PR #44 (draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026), ainda não aplicada.
-- 022, `data_conclusao` e resposta da pesquisa de satisfação: PR #50, aberto, draft, com mudanças pedidas pela Nicole em 30/11/2026 e 01/12/2026, não aplicada. O gatilho `trg_atendimento_conclusao`, que trata `data_conclusao`, está nessa mesma migração (arquivo `022_resposta_pesquisa_validada.sql` do PR #50).
-- 023: aplicada no banco real em 29/11/2026. O arquivo entra pelo PR #13 (aberto, aprovado). O PR #51 só registra a aplicação, em documentação.
-- 024: PR #52, aberto, draft, não aplicada.
+- 019, coluna `sync_seq` em `historico_atendimento`, com a mesma sequência `seq_sync`: escrita pelo responsável pela camada de pesquisa e notificações. Validada em PostgreSQL 16 local (26/11/2026, sobre um baseline mínimo: aplicação da migration, teste, rollback e INSERT como `app_django`). Arquivo na main, não aplicada. O pull ainda não usa a coluna (seção 2).
+- 020, tabela `sync_operacao`: arquivo na main, não aplicada. O push não usa a tabela. Especificação no item `sync_operacao`, acima. Não inclui pg_cron.
+- 021, `WITH CHECK` na policy de INSERT de `atendimento`: arquivo na main, não aplicada.
+- 022, `data_conclusao` e resposta da pesquisa de satisfação: arquivo na main, sem registro de aplicação em `infra/db/README.md`. O gatilho `trg_atendimento_conclusao`, que trata `data_conclusao`, está nessa mesma migração (arquivo `022_resposta_pesquisa_validada.sql`).
+- 023: arquivo na main, aplicada em 29/11/2026 (registro em `infra/db/README.md`).
+- 024: arquivo na main, não aplicada.
 
 Depende de validação do Rodrigo:
 
@@ -425,7 +496,7 @@ Proposta, aguardando confirmação:
 
 Em aberto:
 
-1. Quem orquestra o ciclo completo (ordem de push e pull). Alinhado com a Pessoa 4 em 22/11/2026, pendente de consolidação por escrito do grupo; implementação não iniciada. A orquestração é do app (componente coordenador que chama push e depois pull) e cada rota fica independente. Fica registrado aqui até o grupo consolidar por escrito.
-2. `sync_seq` dos eventos de histórico (`reagendado`, `reclassificado`, `editado_pos_finalizacao`). Decidido com a Pessoa 4 (22/11/2026), não implementado, depende de migração do Rodrigo. A decisão é a coluna `sync_seq` em `historico_atendimento`, com a mesma `seq_sync` e um único cursor global; o detalhe, o formato futuro do pull e a regra do app estão no bloco "Decidido com a Pessoa 4" acima. Até a migração entrar, vale a limitação da seção 2.
+1. Gatilho do ciclo. A orquestração está implementada: o coordenador do app chama push e depois pull, e cada rota fica independente (seções 4.2 e 4.3). Continua aberto o que dispara o ciclo: na main, nenhuma tela nem monitor de conectividade chama `sincronizar()` ou `resincronizarTudo()`. O disparo automático ao recuperar a conexão (RNF06) e os gatilhos da resincronização completa (seção 4.1) estão pendentes.
+2. `sync_seq` dos eventos de histórico (`reagendado`, `reclassificado`, `editado_pos_finalizacao`). Decidido com a Pessoa 4 (22/11/2026), não implementado, depende da migração 019 (arquivo na main, não aplicada). A decisão é a coluna `sync_seq` em `historico_atendimento`, com a mesma `seq_sync` e um único cursor global; o detalhe, o formato futuro do pull e a regra do app estão no bloco "Decidido com a Pessoa 4" acima. Até a migração entrar, vale a limitação da seção 2.
 3. Vínculos de cultura fora do `sync_seq` do atendimento. Conferido em leitura do SQL (`infra/db/02_funcoes_gatilhos.sql`): o único gatilho de `atendimento_cultura` é `trg_sync` (`fn_sync_meta`), que só preenche o `data_atualizacao` e o `sync_seq` da própria linha de vínculo. Nada toca o atendimento. Hoje não há rota que mude cultura depois da abertura, e na abertura o vínculo nasce na mesma transação do atendimento, então não há perda. Se uma rota assim for criada, uma mudança de cultura não sobe o `sync_seq` do atendimento e não chegaria no pull. Nesse caso a mudança precisa subir o `sync_seq` do atendimento (uma regra própria, a decidir: subir o `sync_seq` do atendimento sem somar na `versao`).
-4. Tabela `sync_operacao`, migração 020 (em desenvolvimento na branch do Douglas, sem PR aberto e sem validação). A versão mínima, só para atualizar, está decidida com a camada local (22/11/2026), não implementada. O desenho de concorrência foi acordado em 24/11/2026, com a confirmação final do responsável pelo banco ainda pendente, não implementado. A especificação e o desenho estão no item `sync_operacao` acima; a limpeza dos 90 dias fica para uma migration separada e posterior. Fica descrita como saída para o conflito falso do reenvio de atualização. Quando existir, o push devolve a `resposta` guardada quando a operação repetir.
+4. Tabela `sync_operacao`, migração 020 (arquivo na main, não aplicada). A versão mínima, só para atualizar, está decidida com a camada local (22/11/2026), não implementada. O desenho de concorrência foi acordado em 24/11/2026, com a confirmação final do responsável pelo banco ainda pendente, não implementado. A especificação e o desenho estão no item `sync_operacao` acima; a limpeza dos 90 dias fica para uma migration separada e posterior. Fica descrita como saída para o conflito falso do reenvio de atualização. Quando existir, o push devolve a `resposta` guardada quando a operação repetir.

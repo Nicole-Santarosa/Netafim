@@ -4,9 +4,16 @@
 
 | Módulo | Conteúdo | Responsável |
 |---|---|---|
-| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**) | a alinhar |
+| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**). Também guarda a persistência local (Room, fila de operações e cursor em DataStore, em `data/`) e liga o coordenador da sincronização em `PersistenciaGrafo.kt` | a alinhar |
 | `:feature:acesso` | login, solicitação de cadastro, esqueci a senha, perfil, sessão e links de convite e redefinição de senha | Rodrigo |
+| `:feature:atendimento` | telas, ViewModels e regras de domínio da abertura, das listas, do detalhe e da edição de atendimentos, por perfil | Rafael Avelar |
+| `:feature:notificacoes` | tela de notificações, com camadas de dados, domínio e interface | Douglas Mateus de Souza |
+| `:feature:relatorio` | relatório de resolução: etapas, evidências (foto, vídeo e anexo), assinaturas e validações por motivo | Gabriel Augusto Ravaneli |
+| `:core:modelo` | modelos e regras do atendimento e o contrato da sincronização, em Kotlin/JVM puro, sem dependência do Android | compartilhado |
+| `:core:sincronizacao` | rede e ciclo da sincronização: cliente de `/sync/push` e `/sync/pull` e o coordenador do ciclo, em Kotlin/JVM puro (detalhes em [`docs/api/sync.md`](../docs/api/sync.md), seção 4.3) | Rafael Avelar |
 | `:core:ui` | componentes visuais comuns: `LogoNetafim`, `SinoDeNotificacoes` e `CabecalhoNetafim` (logo à esquerda, sino à direita). Para usar: `implementation(project(":core:ui"))` | Rodrigo |
+
+Todos os módulos compilam com Java 21 (`sourceCompatibility`, `targetCompatibility` e `jvmTarget`), e o CI usa o Java 21.
 
 Cada integrante cria o próprio módulo em `feature/` e o registra no `settings.gradle.kts`, assim ninguém precisa editar o código do outro.
 
@@ -59,9 +66,11 @@ O `assembleRelease` **falha** se a API não for `https://` ou se `netafim.linkHo
 ## Testes
 
 ```bash
-./gradlew testDebugUnitTest      # validações, ViewModels e repositório (MockWebServer)
+./gradlew testDebugUnitTest      # testes unitários de todos os módulos
 ./gradlew lintDebug
 ```
+
+O `testDebugUnitTest` roda os testes de todos os módulos. Nos módulos Android a tarefa já existe. Os módulos Kotlin/JVM puros (`:core:modelo` e `:core:sincronizacao`) só têm a tarefa `test`, então cada um registra uma tarefa `testDebugUnitTest` ligada ao `test`. É o mesmo comando que o CI roda, junto com `lintDebug` e `assembleDebug`.
 
 ## Sessão e segurança
 
