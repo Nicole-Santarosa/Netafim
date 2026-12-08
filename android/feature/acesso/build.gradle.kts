@@ -31,6 +31,14 @@ android {
     }
 }
 
+// O manifesto do módulo usa ${linkHost}, que só o :app define (netafim.linkHost). O manifesto de teste
+// (androidTest) deste módulo é montado sem o :app, então recebe um valor só para ele, sem afetar o app.
+androidComponents {
+    onVariants { variante ->
+        variante.androidTest?.manifestPlaceholders?.put("linkHost", "link.invalid")
+    }
+}
+
 dependencies {
     // Logo e cabeçalho comuns a todos os módulos.
     implementation(project(":core:ui"))
