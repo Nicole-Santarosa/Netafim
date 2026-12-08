@@ -340,6 +340,74 @@ class SyncOperationRepositoryTest {
         )
     }
 
+    @Test
+    fun deveRecuperarOperacoesEmProcessamentoAoReabrirBancoSemDuplicarOuTrocarUuid() = runBlocking {
+        val nomeBancoRecuperacao = "netafim_recovery_${UUID.randomUUID()}.db"
+        context.deleteDatabase(nomeBancoRecuperacao)
+
+        val emProcessamentoA = criarOperacao(
+            usuarioDonoId = usuarioA,
+            estado = SyncOperationStatus.EM_PROCESSAMENTO
+        ).copy(tentativas = 3)
+        val emProcessamentoB = criarOperacao(
+            usuarioDonoId = usuarioB,
+            estado = SyncOperationStatus.EM_PROCESSAMENTO
+        ).copy(tentativas = 1)
+        val conflito = criarOperacao(
+            usuarioDonoId = usuarioA,
+            estado = SyncOperationStatus.CONFLITO
+        )
+        val erro = criarOperacao(
+            usuarioDonoId = usuarioB,
+            estado = SyncOperationStatus.ERRO
+        )
+
+        val bancoAntesDoReinicio = Room.databaseBuilder(
+            context,
+            NetafimDatabase::class.java,
+            nomeBancoRecuperacao
+        ).build()
+        try {
+            listOf(emProcessamentoA, emProcessamentoB, conflito, erro).forEach {
+                bancoAntesDoReinicio.syncOperationDao().inserir(it)
+            }
+        } finally {
+            bancoAntesDoReinicio.close()
+        }
+
+        val bancoDepoisDoReinicio = Room.databaseBuilder(
+            context,
+            NetafimDatabase::class.java,
+            nomeBancoRecuperacao
+        )
+            .addCallback(NetafimDatabase.RECUPERAR_OPERACOES_EM_PROCESSAMENTO)
+            .build()
+
+        try {
+            val dao = bancoDepoisDoReinicio.syncOperationDao()
+            val recuperadaA = dao.buscarPorId(usuarioA, emProcessamentoA.idOperacao)
+            val recuperadaB = dao.buscarPorId(usuarioB, emProcessamentoB.idOperacao)
+
+            assertEquals(SyncOperationStatus.PENDENTE, recuperadaA?.estado)
+            assertEquals(SyncOperationStatus.PENDENTE, recuperadaB?.estado)
+            assertEquals(emProcessamentoA.idOperacao, recuperadaA?.idOperacao)
+            assertEquals(emProcessamentoB.idOperacao, recuperadaB?.idOperacao)
+            assertEquals(emProcessamentoA.campos, recuperadaA?.campos)
+            assertEquals(emProcessamentoB.campos, recuperadaB?.campos)
+            assertEquals(3, recuperadaA?.tentativas)
+            assertEquals(1, recuperadaB?.tentativas)
+            assertEquals(SyncOperationStatus.CONFLITO, dao.buscarPorId(usuarioA, conflito.idOperacao)?.estado)
+            assertEquals(SyncOperationStatus.ERRO, dao.buscarPorId(usuarioB, erro.idOperacao)?.estado)
+            assertEquals(2, dao.contarOperacoes(usuarioA))
+            assertEquals(2, dao.contarOperacoes(usuarioB))
+            assertEquals(1, dao.listarPorEstado(usuarioA, SyncOperationStatus.PENDENTE).size)
+            assertEquals(1, dao.listarPorEstado(usuarioB, SyncOperationStatus.PENDENTE).size)
+        } finally {
+            bancoDepoisDoReinicio.close()
+            context.deleteDatabase(nomeBancoRecuperacao)
+        }
+    }
+
     @After
     // Finaliza o teste, excluindo o banco de dados de teste e fechando o banco de dados.
     fun finalizar() {

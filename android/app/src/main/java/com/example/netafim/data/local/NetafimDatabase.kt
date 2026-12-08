@@ -8,8 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.netafim.data.sync.SyncOperationDao
 import com.example.netafim.data.sync.SyncOperationEntity
+import com.example.netafim.data.sync.SyncOperationStatus
 import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
+import com.example.netafim.data.sync.ResultadoPushAplicadoDao
+import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
 
 // Banco local dos atendimentos, das operações de sincronização, do histórico e dos metadados de evidência.
 @Database(
@@ -18,9 +21,12 @@ import com.example.netafim.data.sync.SyncConflictEntity
         SyncOperationEntity::class,
         SyncConflictEntity::class,
         HistoricoEntity::class,
-        EvidenciaSyncEntity::class
+        EvidenciaSyncEntity::class,
+        ResultadoPushAplicadoEntity::class,
+        CulturaLocalEntity::class,
+        DistribuidorLocalEntity::class,
     ],
-    version = 4,
+    version = 7,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -40,6 +46,12 @@ abstract class NetafimDatabase : RoomDatabase() {
 
     // DAO responsável pelo registro remoto e pelo upload separado das evidências.
     abstract fun evidenciaSyncDao(): EvidenciaSyncDao
+
+    // DAO que identifica respostas de PUSH já aplicadas de forma durável.
+    abstract fun resultadoPushAplicadoDao(): ResultadoPushAplicadoDao
+
+    // Catálogos disponíveis para preenchimento offline dos formulários.
+    abstract fun catalogoDao(): CatalogoDao
 
     companion object {
 
@@ -182,9 +194,86 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Acrescenta os detalhes de falha às operações existentes sem recriar a fila.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Os campos opcionais preservam as operações já armazenadas.
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN codigoErro TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN mensagemErro TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN detalhesErroJson TEXT")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN httpStatus INTEGER")
+                db.execSQL("ALTER TABLE OPERACAO_SYNC ADD COLUMN dataUltimoErro INTEGER")
+            }
+        }
+
+        /**
+         * Registra os resultados de PUSH já aplicados sem depender da permanência da operação na fila.
+         * A tabela é separada porque os sucessos removem a operação de OPERACAO_SYNC.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `RESULTADO_PUSH_APLICADO` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idOperacao` TEXT NOT NULL,
+                        `idAtendimento` TEXT NOT NULL,
+                        `tipoResultado` TEXT NOT NULL,
+                        `fingerprint` TEXT NOT NULL,
+                        `aplicadoEm` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idOperacao`)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE INDEX IF NOT EXISTS `index_RESULTADO_PUSH_APLICADO_usuarioDonoId_idAtendimento`
+                    ON `RESULTADO_PUSH_APLICADO` (`usuarioDonoId`, `idAtendimento`)
+                """)
+            }
+        }
+
+        /** Cria os catálogos locais sem alterar os dados já persistidos. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS CULTURA_LOCAL (
+                        id INTEGER NOT NULL,
+                        nome TEXT NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS DISTRIBUIDOR_LOCAL (
+                        id INTEGER NOT NULL,
+                        nome TEXT NOT NULL,
+                        ativo INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                """)
+            }
+        }
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
+
+        /**
+         * Recupera operações interrompidas antes da próxima leitura da fila.
+         * A atualização altera somente o estado, preservando UUID, payload e tentativas.
+         */
+        internal val RECUPERAR_OPERACOES_EM_PROCESSAMENTO = object : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                if (db.isReadOnly) return
+
+                db.execSQL(
+                    """
+                    UPDATE `OPERACAO_SYNC`
+                    SET `estado` = '${SyncOperationStatus.PENDENTE}'
+                    WHERE `estado` = '${SyncOperationStatus.EM_PROCESSAMENTO}'
+                    """.trimIndent()
+                )
+            }
+        }
 
         // Função que retorna a instância do banco de dados, criando-a se necessário.
         fun getDatabase(context: Context): NetafimDatabase {
@@ -194,11 +283,15 @@ abstract class NetafimDatabase : RoomDatabase() {
                     NetafimDatabase::class.java,
                     "netafim_local.db"
                 )
+                    .addCallback(RECUPERAR_OPERACOES_EM_PROCESSAMENTO)
                     // Registra as migrações sequenciais até a versão atual sem descartar dados locais.
                     .addMigrations(
                         MIGRATION_1_2,
                         MIGRATION_2_3,
-                        MIGRATION_3_4
+                        MIGRATION_3_4,
+                          MIGRATION_4_5,
+                          MIGRATION_5_6,
+                          MIGRATION_6_7
                     )
                     .build().also { INSTANCE = it }
             }

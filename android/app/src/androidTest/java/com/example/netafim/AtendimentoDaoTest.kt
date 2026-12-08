@@ -189,6 +189,151 @@ class AtendimentoDaoTest {
         )
     }
 
+    @Test
+    // Verifica se a atualização do atendimento ocorre apenas quando a versão recebida é maior que a versão existente.
+    fun atualizaAtendimentoQuandoVersaoRecebidaEMaior() = runBlocking {
+        val original = criarAtendimento(usuarioA).copy(
+            origemRegistro = OrigemRegistro.SERVIDOR,
+            statusLocal = SyncStatus.SINCRONIZADO,
+            versaoBase = 2,
+            syncSeqServidor = 100L
+        )
+
+        database.atendimentoDao().salvarLocalmente(original)
+
+        val linhasAtualizadas = database.atendimentoDao()
+            .atualizarSeSincronizado(
+                usuarioDonoId = usuarioA,
+                idAtendimento = original.idAtendimento,
+                numeroProtocolo = "NET-001",
+                dadosJson = """{"descricao":"Atualizado pelo servidor"}""",
+                origemRegistro = OrigemRegistro.SERVIDOR,
+                versaoBase = 3,
+                syncSeqServidor = 101L,
+                dataCriacaoLocal = original.dataCriacaoLocal
+            )
+
+        val atualizado = database.atendimentoDao()
+            .buscarPorId(usuarioA, original.idAtendimento)
+
+        assertEquals(1, linhasAtualizadas)
+        assertEquals(3, atualizado?.versaoBase)
+        assertEquals(101L, atualizado?.syncSeqServidor)
+        assertEquals("NET-001", atualizado?.numeroProtocolo)
+    }
+
+    @Test
+    // Verifica se a atualização do atendimento ocorre apenas quando a versão recebida é maior que a versão existente.
+    fun atualizaAtendimentoQuandoSyncSeqRecebidoEMaior() = runBlocking {
+        val original = criarAtendimento(usuarioA).copy(
+            origemRegistro = OrigemRegistro.SERVIDOR,
+            statusLocal = SyncStatus.SINCRONIZADO,
+            versaoBase = 3,
+            syncSeqServidor = 100L
+        )
+
+        database.atendimentoDao().salvarLocalmente(original)
+
+        val linhasAtualizadas = database.atendimentoDao()
+            .atualizarSeSincronizado(
+                usuarioDonoId = usuarioA,
+                idAtendimento = original.idAtendimento,
+                numeroProtocolo = "NET-002",
+                dadosJson = """{"descricao":"Novo evento do servidor"}""",
+                origemRegistro = OrigemRegistro.SERVIDOR,
+                versaoBase = 3,
+                syncSeqServidor = 105L,
+                dataCriacaoLocal = original.dataCriacaoLocal
+            )
+
+        val atualizado = database.atendimentoDao()
+            .buscarPorId(usuarioA, original.idAtendimento)
+
+        assertEquals(1, linhasAtualizadas)
+        assertEquals(3, atualizado?.versaoBase)
+        assertEquals(105L, atualizado?.syncSeqServidor)
+        assertEquals(
+            """{"descricao":"Novo evento do servidor"}""",
+            atualizado?.dadosJson
+        )
+    }
+
+    @Test
+    // Verifica se a atualização do atendimento não ocorre quando a versão recebida é menor que a versão existente.
+    fun naoAtualizaAtendimentoQuandoDadosRecebidosNaoSaoMaisRecentes() = runBlocking {
+        val original = criarAtendimento(usuarioA).copy(
+            origemRegistro = OrigemRegistro.SERVIDOR,
+            statusLocal = SyncStatus.SINCRONIZADO,
+            versaoBase = 4,
+            syncSeqServidor = 110L
+        )
+
+        database.atendimentoDao().salvarLocalmente(original)
+
+        val linhasAtualizadas = database.atendimentoDao()
+            .atualizarSeSincronizado(
+                usuarioDonoId = usuarioA,
+                idAtendimento = original.idAtendimento,
+                numeroProtocolo = "NET-ANTIGO",
+                dadosJson = """{"descricao":"Dados antigos"}""",
+                origemRegistro = OrigemRegistro.SERVIDOR,
+                versaoBase = 3,
+                syncSeqServidor = 109L,
+                dataCriacaoLocal = original.dataCriacaoLocal
+            )
+
+        val recuperado = database.atendimentoDao()
+            .buscarPorId(usuarioA, original.idAtendimento)
+
+        assertEquals(0, linhasAtualizadas)
+        assertEquals(original.versaoBase, recuperado?.versaoBase)
+        assertEquals(original.syncSeqServidor, recuperado?.syncSeqServidor)
+        assertEquals(original.dadosJson, recuperado?.dadosJson)
+    }
+
+    @Test
+    // Verifica se a atualização do atendimento não ocorre quando o status local é PENDENTE_ENVIO, CONFLITO ou ERRO.
+    fun naoSobrescreveAtendimentosPendentesEmConflitoOuComErro() = runBlocking {
+        val statusProtegidos = listOf(
+            SyncStatus.PENDENTE_ENVIO,
+            SyncStatus.CONFLITO,
+            SyncStatus.ERRO
+        )
+
+        statusProtegidos.forEach { status ->
+            val original = criarAtendimento(
+                usuarioDonoId = usuarioA,
+                descricao = "Dados locais - $status"
+            ).copy(
+                statusLocal = status,
+                versaoBase = 1,
+                syncSeqServidor = 50L
+            )
+
+            database.atendimentoDao().salvarLocalmente(original)
+
+            val linhasAtualizadas = database.atendimentoDao()
+                .atualizarSeSincronizado(
+                    usuarioDonoId = usuarioA,
+                    idAtendimento = original.idAtendimento,
+                    numeroProtocolo = "NET-999",
+                    dadosJson = """{"descricao":"Tentativa de sobrescrita"}""",
+                    origemRegistro = OrigemRegistro.SERVIDOR,
+                    versaoBase = 10,
+                    syncSeqServidor = 500L,
+                    dataCriacaoLocal = original.dataCriacaoLocal
+                )
+
+            val recuperado = database.atendimentoDao()
+                .buscarPorId(usuarioA, original.idAtendimento)
+
+            assertEquals(0, linhasAtualizadas)
+            assertEquals(status, recuperado?.statusLocal)
+            assertEquals(original.dadosJson, recuperado?.dadosJson)
+            assertEquals(original.versaoBase, recuperado?.versaoBase)
+        }
+    }
+
     @After
     fun finalizar() {
         // Fecha o banco de dados após a execução dos testes.

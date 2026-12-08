@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncConflictDao {
@@ -33,6 +34,17 @@ interface SyncConflictDao {
         idAtendimento: String
     ): List<SyncConflictEntity>
 
+    @Query("""
+        SELECT * FROM CONFLITO_SYNC
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idAtendimento = :idAtendimento
+        ORDER BY dataIdentificacao DESC
+        LIMIT 1
+    """)
+    fun observarMaisRecente(
+        usuarioDonoId: Int,
+        idAtendimento: String
+    ): Flow<SyncConflictEntity?>
     @Query("""
         DELETE FROM CONFLITO_SYNC
         WHERE usuarioDonoId = :usuarioDonoId

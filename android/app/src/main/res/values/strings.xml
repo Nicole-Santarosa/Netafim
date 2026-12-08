@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Netafim Pós-venda</string>
+    <string name="app_name">Netafim</string>
     <string name="inicio_titulo">Início</string>
     <string name="inicio_ola">Olá, %1$s</string>
     <string name="inicio_provisorio">Tela inicial provisória. Os módulos de atendimento vão ocupar este espaço.</string>
