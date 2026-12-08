@@ -144,7 +144,10 @@ class AtendimentoRepositoryTest {
             tipoVenda = null,
             historico = emptyList(),
             conflito = null,
-            erroDeEnvio = null
+            erroDeEnvio = null,
+            // O fixture não representa usuário solicitante nem atendimento concluído.
+            idSolicitante = null,
+            dataConclusao = null,
         )
 
         return RegistroDoServidor(

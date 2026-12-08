@@ -209,6 +209,8 @@ class HistoricoMigrationTest {
                 NetafimDatabase.MIGRATION_3_4,
                 NetafimDatabase.MIGRATION_4_5,
                 NetafimDatabase.MIGRATION_5_6,
+                // Completa a cadeia de migrations ate a versao atual do banco.
+                NetafimDatabase.MIGRATION_6_7,
             )
             .build()
 
@@ -230,8 +232,8 @@ class HistoricoMigrationTest {
     }
 
     @Test
-    // Testa se o banco migra da versão 2 até a versão 6 preservando dados e criando o registro idempotente do PUSH.
-    fun deveMigrarVersao2Para6PreservandoDados() {
+    // Testa se o banco migra da versão 2 até a versão 7 preservando dados, PUSH e catálogos.
+    fun deveMigrarVersao2Para7PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -240,7 +242,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            6,
+            7,
             database.openHelper.readableDatabase.version
         )
 
@@ -253,6 +255,9 @@ class HistoricoMigrationTest {
         assertEquals(0, contarRegistros("HISTORICO_LOCAL"))
         assertEquals(0, contarRegistros("EVIDENCIA_SYNC"))
         assertEquals(0, contarRegistros("RESULTADO_PUSH_APLICADO"))
+        // A migration 6 para 7 cria os catalogos sem registros iniciais.
+        assertEquals(0, contarRegistros("CULTURA_LOCAL"))
+        assertEquals(0, contarRegistros("DISTRIBUIDOR_LOCAL"))
 
         // Verifica se os índices da nova tabela foram criados.
         val cursor = database.openHelper.readableDatabase.query(

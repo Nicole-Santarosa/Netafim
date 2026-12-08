@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncOperationDao {
@@ -53,6 +54,79 @@ interface SyncOperationDao {
     ): SyncOperationEntity?
 
     @Query("""
+        SELECT * FROM OPERACAO_SYNC
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND entidade = 'atendimento'
+        AND id = :idAtendimento
+        ORDER BY rowid ASC
+    """)
+    suspend fun listarDoAtendimento(usuarioDonoId: Int, idAtendimento: String): List<SyncOperationEntity>
+
+    // O detalhe acompanha metadados de rejeições sem expor operações de outro usuário.
+    @Query("""
+        SELECT * FROM OPERACAO_SYNC
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND entidade = 'atendimento'
+        AND id = :idAtendimento
+        AND estado IN ('rejeitado', 'erro')
+        ORDER BY rowid DESC
+        LIMIT 1
+    """)
+    fun observarUltimaOperacaoComErro(
+        usuarioDonoId: Int,
+        idAtendimento: String
+    ): Flow<SyncOperationEntity?>
+
+    @Query("""
+        SELECT * FROM OPERACAO_SYNC
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND entidade = 'atendimento'
+        AND id = :idAtendimento
+        AND estado = 'conflito'
+        ORDER BY rowid DESC
+        LIMIT 1
+    """)
+    fun observarUltimaOperacaoEmConflito(
+        usuarioDonoId: Int,
+        idAtendimento: String
+    ): Flow<SyncOperationEntity?>
+
+    // Só substitui o payload enquanto a operação ainda aguarda envio.
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET campos = :campos, versaoBase = :versaoBase
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND estado = 'pendente'
+    """)
+    suspend fun atualizarPayloadPendente(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        campos: String,
+        versaoBase: Int?
+    ): Int
+    // Atualiza a mesma operação de criação e só a reativa de estados explicitamente recuperáveis.
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET campos = :campos, estado = :estadoPendente
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND entidade = 'atendimento'
+        AND id = :idAtendimento
+        AND idAtendimento = :idAtendimento
+        AND tipo = 'criar'
+        AND estado = :estadoAtual
+        AND :estadoAtual IN ('pendente', 'rejeitado', 'erro')
+    """)
+    suspend fun reativarCriacaoComPayload(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        idAtendimento: String,
+        campos: String,
+        estadoAtual: String,
+        estadoPendente: String
+    ): Int
+    @Query("""
         UPDATE OPERACAO_SYNC
         SET estado = :novoEstado
         WHERE usuarioDonoId = :usuarioDonoId
@@ -62,6 +136,36 @@ interface SyncOperationDao {
         usuarioDonoId: Int,
         idOperacao: String,
         novoEstado: String
+    ): Int
+
+    // A transição condicional evita reabrir uma operação que já terminou enquanto uma resposta antiga chega.
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET estado = :novoEstado
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND estado = :estadoAtual
+    """)
+    suspend fun atualizarEstadoSeAtual(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        estadoAtual: String,
+        novoEstado: String
+    ): Int
+
+    // A tentativa só é contada quando a operação ainda está sendo processada e será reencaminhada.
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET estado = :pendente, tentativas = tentativas + 1
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND estado = :emProcessamento
+    """)
+    suspend fun devolverParaPendente(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        emProcessamento: String,
+        pendente: String
     ): Int
 
     // Salva o estado e os metadados de erro sem remover a operação da fila.

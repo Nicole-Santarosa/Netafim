@@ -2,6 +2,14 @@ package com.example.netafim
 
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.netafim.acesso.AcessoGrafo
+import com.example.netafim.core.modelo.AtendimentoRepository as AtendimentoRepositoryContract
+import com.example.netafim.core.modelo.CoordenadorDeSincronizacao
+import com.example.netafim.core.sincronizacao.AplicacaoLocal
+import com.example.netafim.core.sincronizacao.ClienteDeSincronizacao
+import com.example.netafim.core.sincronizacao.CoordenadorDoCiclo
+import com.example.netafim.core.sincronizacao.CursorDoPull
+import com.example.netafim.core.sincronizacao.FilaDeOperacoes
 import com.example.netafim.data.sync.CursorGlobalDataStore
 import com.example.netafim.data.local.NetafimDatabase
 import com.example.netafim.data.repository.AtendimentoRepository
@@ -9,6 +17,7 @@ import com.example.netafim.data.repository.SyncOperationRepository
 import com.example.netafim.data.repository.SyncConflictRepository
 import com.example.netafim.data.repository.HistoricoRepository
 import com.example.netafim.data.repository.EvidenciaSyncRepository
+import kotlinx.coroutines.flow.map
 
 // Cria uma instância do DataStore para armazenar o cursor global.
 private val Context.cursorGlobalDataStore by preferencesDataStore(
@@ -29,6 +38,17 @@ object PersistenciaGrafo {
     private lateinit var evidenciasSyncLocal: EvidenciaSyncRepository // Registro e dependências das evidências.
     private lateinit var cursorGlobalLocal: CursorGlobalDataStore // Repositório do cursor global.
 
+    // Cria o cliente autenticado só quando a aplicação pedir o coordenador, após configurar o acesso.
+    private val coordenadorSyncLocal: CoordenadorDeSincronizacao by lazy {
+        CoordenadorDoCiclo(
+            transporte = ClienteDeSincronizacao(AcessoGrafo.retrofitAutenticado),
+            fila = operacoesSyncLocal,
+            aplicacao = atendimentoLocal,
+            cursor = cursorGlobalLocal,
+            usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
+        )
+    }
+
     private var inicializado = false // Indica se a persistência local já foi inicializada.
 
     /**
@@ -44,7 +64,9 @@ object PersistenciaGrafo {
 
         // Repositório de atendimentos.
         atendimentoLocal = AtendimentoRepository(
-            banco = bancoLocal
+            banco = bancoLocal,
+            usuarioDonoIdAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
+            usuarioDonoIdFlow = AcessoGrafo.repositorio.sessao.map { it?.usuario?.id },
         )
 
         // Injeta o DAO da fila usando o nome esperado pelo construtor do repositório.
@@ -86,6 +108,40 @@ object PersistenciaGrafo {
             return atendimentoLocal // Retorna o repositório de atendimentos.
         }
 
+    /** Porta de leitura e escrita offline-first usada pelas telas de atendimento. */
+    val repositorioAtendimento: AtendimentoRepositoryContract
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return atendimentoLocal
+        }
+
+    /** Implementação local consumida pelo coordenador PUSH/PULL. */
+    val aplicacaoLocalAtendimento: AplicacaoLocal
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return atendimentoLocal
+        }
+
+    /** Porta da fila de operações de atendimento para o coordenador de sincronização. */
+    val filaDeOperacoes: FilaDeOperacoes
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return operacoesSyncLocal
+        }
+
+    /** Porta do cursor global persistido por usuário. */
+    val cursorDoPull: CursorDoPull
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return cursorGlobalLocal
+        }
+
+    /** Disponibiliza o ciclo PUSH/PULL ligado ao Retrofit autenticado e aos repositórios locais. */
+    val coordenadorDeSincronizacao: CoordenadorDeSincronizacao
+        get() {
+            check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+            return coordenadorSyncLocal
+        }
     /**
      * Disponibiliza o repositório da fila de sincronização.
      */

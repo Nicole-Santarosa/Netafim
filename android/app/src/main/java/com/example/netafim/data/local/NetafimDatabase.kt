@@ -23,8 +23,10 @@ import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
         HistoricoEntity::class,
         EvidenciaSyncEntity::class,
         ResultadoPushAplicadoEntity::class,
+        CulturaLocalEntity::class,
+        DistribuidorLocalEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -47,6 +49,9 @@ abstract class NetafimDatabase : RoomDatabase() {
 
     // DAO que identifica respostas de PUSH já aplicadas de forma durável.
     abstract fun resultadoPushAplicadoDao(): ResultadoPushAplicadoDao
+
+    // Catálogos disponíveis para preenchimento offline dos formulários.
+    abstract fun catalogoDao(): CatalogoDao
 
     companion object {
 
@@ -227,6 +232,26 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /** Cria os catálogos locais sem alterar os dados já persistidos. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS CULTURA_LOCAL (
+                        id INTEGER NOT NULL,
+                        nome TEXT NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS DISTRIBUIDOR_LOCAL (
+                        id INTEGER NOT NULL,
+                        nome TEXT NOT NULL,
+                        ativo INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                """)
+            }
+        }
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
@@ -265,7 +290,8 @@ abstract class NetafimDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                           MIGRATION_4_5,
-                          MIGRATION_5_6
+                          MIGRATION_5_6,
+                          MIGRATION_6_7
                     )
                     .build().also { INSTANCE = it }
             }

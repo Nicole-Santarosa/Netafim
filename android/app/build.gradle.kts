@@ -36,6 +36,12 @@ android {
         manifestPlaceholders["linkHost"] = linkHost.ifEmpty { "link.invalid" }
     }
 
+
+    // Expoe os schemas exportados como assets para o MigrationTestHelper.
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -85,6 +91,7 @@ dependencies {
 
     // Contratos compartilhados usados pela persistência e pela fila de sincronização.
     implementation(project(":core:modelo"))
+    implementation(project(":core:sincronizacao"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

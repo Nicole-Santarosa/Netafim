@@ -2,10 +2,77 @@ package com.example.netafim.data.repository
 
 import com.example.netafim.data.sync.SyncOperationDao
 import com.example.netafim.data.sync.SyncOperationEntity
+import com.example.netafim.data.sync.SyncOperationStatus
+import com.example.netafim.core.modelo.IdDaOperacao
+import com.example.netafim.core.sincronizacao.ENTIDADE_ATENDIMENTO
+import com.example.netafim.core.sincronizacao.FilaDeOperacoes
+import com.example.netafim.core.sincronizacao.OperacaoNaFila
+import com.example.netafim.core.sincronizacao.TipoDaOperacao
 
 class SyncOperationRepository(
     private val syncOperationDao: SyncOperationDao
-) {
+) : FilaDeOperacoes {
+
+    /** Devolve apenas as operações de atendimento elegíveis, preservando a ordenação FIFO do DAO. */
+    override suspend fun pendentes(usuarioDonoId: Int): List<OperacaoNaFila> {
+        validarUsuario(usuarioDonoId)
+        return syncOperationDao.listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE)
+            .mapNotNull { entidade ->
+                if (entidade.entidade != ENTIDADE_ATENDIMENTO) return@mapNotNull null
+                val tipo = TipoDaOperacao.entries.firstOrNull { it.codigo == entidade.tipo }
+                    ?: return@mapNotNull null
+                OperacaoNaFila(
+                    idOperacao = IdDaOperacao(entidade.idOperacao),
+                    tipo = tipo,
+                    idAtendimento = entidade.id,
+                    versaoEsperada = entidade.versaoBase,
+                    payloadJson = entidade.campos,
+                    feitoEm = entidade.feitoEm,
+                )
+            }
+    }
+
+    /** Só marca como em processamento uma operação que ainda está pendente para este proprietário. */
+    override suspend fun marcarEmProcessamento(usuarioDonoId: Int, idOperacao: IdDaOperacao) {
+        validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao.valor)
+        check(
+            syncOperationDao.atualizarEstadoSeAtual(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = idOperacao.valor,
+                estadoAtual = SyncOperationStatus.PENDENTE,
+                novoEstado = SyncOperationStatus.EM_PROCESSAMENTO,
+            ) == 1,
+        ) { "A operação não está pendente para o usuário informado." }
+    }
+
+    /** Reencaminha a mesma operação após falha recuperável e registra uma tentativa, sem trocar seu UUID. */
+    override suspend fun devolverParaPendente(usuarioDonoId: Int, idOperacao: IdDaOperacao) {
+        validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao.valor)
+        check(
+            syncOperationDao.devolverParaPendente(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = idOperacao.valor,
+                emProcessamento = SyncOperationStatus.EM_PROCESSAMENTO,
+                pendente = SyncOperationStatus.PENDENTE,
+            ) == 1,
+        ) { "A operação não está em processamento para o usuário informado." }
+    }
+
+    /** Retira payloads ilegíveis ou respostas divergentes da fila automática sem apagar o diagnóstico. */
+    override suspend fun marcarErro(usuarioDonoId: Int, idOperacao: IdDaOperacao) {
+        validarUsuario(usuarioDonoId)
+        validarIdOperacao(idOperacao.valor)
+        check(
+            syncOperationDao.atualizarEstadoSeAtual(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = idOperacao.valor,
+                estadoAtual = SyncOperationStatus.EM_PROCESSAMENTO,
+                novoEstado = SyncOperationStatus.ERRO,
+            ) == 1,
+        ) { "A operação não está em processamento para o usuário informado." }
+    }
 
     /**
      * Registra uma nova operação na fila de sincronização.

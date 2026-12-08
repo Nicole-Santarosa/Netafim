@@ -19,6 +19,10 @@ interface AtendimentoDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun salvarLocalmente(atendimento: AtendimentoEntity)
 
+    // Atualiza uma cópia já localizada pela chave composta do usuário e do atendimento.
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun atualizarLocalmente(atendimento: AtendimentoEntity): Long
+
     // ---------------------------------------------------------
     // CONSULTAS
     // ---------------------------------------------------------
