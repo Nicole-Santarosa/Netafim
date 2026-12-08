@@ -36,13 +36,19 @@ android {
         manifestPlaceholders["linkHost"] = linkHost.ifEmpty { "link.invalid" }
     }
 
+
+    // Expoe os schemas exportados como assets para o MigrationTestHelper.
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    // Alvo JVM 21, conforme a Documentação Técnica de 06/12/2026 (seção 3.1).
+    // Java e Kotlin usam JVM 21, conforme a documentação técnica vigente.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -82,6 +88,10 @@ dependencies {
     implementation(project(":feature:acesso"))
     implementation(project(":feature:atendimento"))
     implementation(project(":feature:relatorio"))
+
+    // Contratos compartilhados usados pela persistência e pela fila de sincronização.
+    implementation(project(":core:modelo"))
+    implementation(project(":core:sincronizacao"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

@@ -21,6 +21,6 @@ object SyncOperationStatus {
     // Não deve ser reenviada automaticamente sem edição do usuário.
     const val REJEITADA = "rejeitado"
 
-    // Falha terminal que deve permanecer na fila sem retry automático.
+    // Falha terminal preservada na fila sem reenvio automático, inclusive para resultados desconhecidos.
     const val ERRO = "erro"
 }

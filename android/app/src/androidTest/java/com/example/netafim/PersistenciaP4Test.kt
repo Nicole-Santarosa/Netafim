@@ -1,0 +1,515 @@
+package com.example.netafim
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.netafim.core.modelo.AreaDoSetor
+import com.example.netafim.core.modelo.AlteracaoDeAtendimento
+import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.Distribuidor
+import com.example.netafim.core.modelo.ItemDeAtendimento
+import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.Mudanca
+import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ResultadoDaAcao
+import com.example.netafim.core.modelo.SituacaoDeSincronizacao
+import com.example.netafim.core.modelo.StatusAtendimento
+import com.example.netafim.core.modelo.SolicitacaoDeAbertura
+import com.example.netafim.core.modelo.TipoVenda
+import com.example.netafim.core.sincronizacao.CursorDoPull
+import com.example.netafim.core.sincronizacao.CoordenadorDoCiclo
+import com.example.netafim.core.sincronizacao.OperacaoDoPush
+import com.example.netafim.core.sincronizacao.PaginaBruta
+import com.example.netafim.core.sincronizacao.RespostaDaOperacao
+import com.example.netafim.core.sincronizacao.ResultadoDaChamada
+import com.example.netafim.core.sincronizacao.TransporteDeSincronizacao
+import com.example.netafim.core.sincronizacao.ItemBruto
+import com.example.netafim.core.sincronizacao.RegistroBruto
+import com.example.netafim.data.local.AtendimentoEntity
+import com.example.netafim.data.local.NetafimDatabase
+import com.example.netafim.data.local.OrigemRegistro
+import com.example.netafim.data.local.SyncStatus
+import com.example.netafim.data.repository.AtendimentoRepository
+import com.example.netafim.data.repository.SyncOperationRepository
+import com.example.netafim.data.sync.SyncOperationEntity
+import com.example.netafim.data.sync.SyncOperationStatus
+import java.time.Instant
+import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PersistenciaP4Test {
+    private lateinit var context: Context
+    private lateinit var database: NetafimDatabase
+
+    @Before
+    fun configurar() {
+        context = ApplicationProvider.getApplicationContext()
+        database = Room.inMemoryDatabaseBuilder(context, NetafimDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun fechar() {
+        database.close()
+    }
+
+    @Test
+    fun filaMantemUuidTentativasFifoEIsolamento() = runBlocking {
+        val fila = SyncOperationRepository(database.syncOperationDao())
+        val idAtendimento = UUID.randomUUID().toString()
+        val operacao = SyncOperationEntity(
+            idOperacao = UUID.randomUUID().toString(),
+            usuarioDonoId = 1,
+            entidade = "atendimento",
+            id = idAtendimento,
+            tipo = "criar",
+            versaoBase = null,
+            campos = """{"id_atendimento":"$idAtendimento"}""",
+            feitoEm = "2026-12-01T10:00:00Z",
+            estado = SyncOperationStatus.PENDENTE,
+            idAtendimento = idAtendimento,
+        )
+        fila.registrarOperacao(operacao)
+        fila.registrarOperacao(
+            operacao.copy(
+                idOperacao = UUID.randomUUID().toString(),
+                entidade = "evidencia",
+                id = "evidencia-1",
+                tipo = "registrar",
+            )
+        )
+
+        val pendentes = fila.pendentes(1)
+        assertEquals(1, pendentes.size)
+        assertEquals(operacao.idOperacao, pendentes.single().idOperacao.valor)
+        assertEquals(operacao.campos, pendentes.single().payloadJson)
+
+        fila.marcarEmProcessamento(1, pendentes.single().idOperacao)
+        fila.devolverParaPendente(1, pendentes.single().idOperacao)
+        val reencaminhada = fila.buscarOperacao(1, operacao.idOperacao)!!
+        assertEquals(operacao.idOperacao, reencaminhada.idOperacao)
+        assertEquals(1, reencaminhada.tentativas)
+        assertEquals(SyncOperationStatus.PENDENTE, reencaminhada.estado)
+
+        fila.marcarEmProcessamento(1, pendentes.single().idOperacao)
+        fila.marcarErro(1, pendentes.single().idOperacao)
+        assertTrue(fila.pendentes(1).isEmpty())
+        assertEquals(SyncOperationStatus.ERRO, fila.buscarOperacao(1, operacao.idOperacao)!!.estado)
+        assertTrue(fila.pendentes(2).isEmpty())
+    }
+
+    @Test
+    fun pullConverteRegistroHistoricoEAplicaTombstonePelaPortaLocal() = runBlocking {
+        val repository = AtendimentoRepository(database)
+        val id = UUID.randomUUID().toString()
+        val recebido = registro(id)
+
+        repository.aplicarPaginaDoPull(
+            usuarioDonoId = 1,
+            itens = listOf(
+                ItemBruto.Atualizado(recebido),
+                ItemBruto.Removido(UUID.randomUUID().toString(), versao = 2, syncSeq = 101L),
+            ),
+        )
+
+        val local = database.atendimentoDao().buscarPorId(1, id)!!
+        assertEquals(recebido.json, local.dadosJson)
+        assertEquals(4, local.versaoBase)
+        assertEquals(100L, local.syncSeqServidor)
+        assertEquals(OrigemRegistro.SERVIDOR, local.origemRegistro)
+        assertEquals(SyncStatus.SINCRONIZADO, local.statusLocal)
+        val historico = database.historicoDao().listarPorAtendimento(1, id).single()
+        assertEquals(21L, historico.idHistorico)
+        assertEquals("servidor", historico.origemEvento)
+    }
+
+    @Test
+    fun pullInvalidoNaoGravaParteDaPagina() = runBlocking {
+        val repository = AtendimentoRepository(database)
+        val idValido = UUID.randomUUID().toString()
+        val idInvalido = UUID.randomUUID().toString()
+
+        val falha = runCatching {
+            repository.aplicarPaginaDoPull(
+                usuarioDonoId = 1,
+                itens = listOf(
+                    ItemBruto.Atualizado(registro(idValido)),
+                    ItemBruto.Atualizado(
+                        RegistroBruto(
+                            json = "{",
+                            idAtendimento = idInvalido,
+                            versao = 1,
+                            syncSeq = 102L,
+                        )
+                    ),
+                ),
+            )
+        }
+
+        assertTrue(falha.isFailure)
+        assertNull(database.atendimentoDao().buscarPorId(1, idValido))
+        assertTrue(database.historicoDao().listarPorAtendimento(1, idValido).isEmpty())
+    }
+
+    // Exercita o coordenador de produção com os adaptadores Room e uma resposta de transporte controlada.
+    @Test
+    fun coordenadorAplicaPushAntesDoPullEAvancaCursorAposPersistir() = runBlocking {
+        val atendimentoId = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val recebido = registro(atendimentoId)
+        val chamadas = mutableListOf<String>()
+        var cursorAtual = 0L
+
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = 1,
+                idAtendimento = atendimentoId,
+                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+                origemRegistro = OrigemRegistro.LOCAL,
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1,
+            )
+        )
+        database.syncOperationDao().inserir(
+            SyncOperationEntity(
+                idOperacao = idOperacao,
+                usuarioDonoId = 1,
+                entidade = "atendimento",
+                id = atendimentoId,
+                tipo = "criar",
+                versaoBase = null,
+                campos = """{"id_atendimento":"$atendimentoId"}""",
+                feitoEm = "2026-12-01T10:00:00Z",
+                estado = SyncOperationStatus.PENDENTE,
+                idAtendimento = atendimentoId,
+            )
+        )
+
+        val transporte = object : TransporteDeSincronizacao {
+            override suspend fun enviarLote(
+                operacoes: List<OperacaoDoPush>,
+            ): ResultadoDaChamada<List<RespostaDaOperacao>> {
+                chamadas += "push"
+                return ResultadoDaChamada.Sucesso(
+                    operacoes.map { RespostaDaOperacao.Criado(recebido) },
+                )
+            }
+
+            override suspend fun buscarPagina(
+                desde: Long,
+                limite: Int,
+            ): ResultadoDaChamada<PaginaBruta> {
+                chamadas += "pull"
+                assertEquals(0L, desde)
+                return ResultadoDaChamada.Sucesso(
+                    PaginaBruta(itens = emptyList(), cursor = 101L, temMais = false),
+                )
+            }
+        }
+        val cursor = object : CursorDoPull {
+            override suspend fun obter(usuarioDonoId: Int): Long {
+                assertEquals(1, usuarioDonoId)
+                return cursorAtual
+            }
+
+            override suspend fun atualizar(usuarioDonoId: Int, cursor: Long) {
+                assertEquals(1, usuarioDonoId)
+                cursorAtual = maxOf(cursorAtual, cursor)
+            }
+
+            override suspend fun reiniciar(usuarioDonoId: Int) {
+                assertEquals(1, usuarioDonoId)
+                cursorAtual = 0L
+            }
+        }
+        val fila = SyncOperationRepository(database.syncOperationDao())
+        val aplicacao = AtendimentoRepository(database)
+        val coordenador = CoordenadorDoCiclo(
+            transporte = transporte,
+            fila = fila,
+            aplicacao = aplicacao,
+            cursor = cursor,
+            usuarioAtual = { 1 },
+        )
+
+        val resultado = coordenador.sincronizar()
+
+        assertTrue(resultado is com.example.netafim.core.modelo.ResultadoDoCiclo.Concluido)
+        assertEquals(listOf("push", "pull"), chamadas)
+        val atendimento = database.atendimentoDao().buscarPorId(1, atendimentoId)!!
+        assertEquals(recebido.json, atendimento.dadosJson)
+        assertEquals(SyncStatus.SINCRONIZADO, atendimento.statusLocal)
+        assertEquals(4, atendimento.versaoBase)
+        assertNull(database.syncOperationDao().buscarPorId(1, idOperacao))
+        assertEquals(101L, cursorAtual)
+    }
+
+    @Test
+    fun catalogosEAtendimentoNovoFicamDisponiveisOfflineESaoIsolados() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        repository.atualizarCatalogoDistribuidores(
+            listOf(
+                Distribuidor(10, "Ativo") to true,
+                Distribuidor(11, "Inativo") to false,
+            )
+        )
+        assertEquals(listOf(Cultura(3, "Soja")), repository.observarCulturas().first())
+        assertEquals(listOf(Distribuidor(10, "Ativo")), repository.observarDistribuidores().first())
+
+        val id = UUID.randomUUID().toString()
+        val resultado = repository.abrirAtendimento(
+            SolicitacaoDeAbertura(
+                id = id,
+                origem = OrigemAtendimento.NETAFIM,
+                motivo = MotivoAtendimento.DUVIDAS,
+                idCliente = null,
+                idDistribuidorOrigem = null,
+                nomeProdutor = "Produtor",
+                nomeFazenda = "",
+                cidade = "Jaú",
+                areaSetor = AreaDoSetor.COMERCIAL,
+                contato = "14999990000",
+                tipoVenda = TipoVenda.VENDA_REGULAR,
+                culturas = setOf(3),
+                abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+            )
+        )
+        assertEquals(ResultadoDaAcao.Sucesso, resultado)
+        assertEquals(ResultadoDaAcao.Sucesso, repository.abrirAtendimento(
+            SolicitacaoDeAbertura(
+                id = id,
+                origem = OrigemAtendimento.NETAFIM,
+                motivo = MotivoAtendimento.DUVIDAS,
+                idCliente = null,
+                idDistribuidorOrigem = null,
+                nomeProdutor = "Produtor",
+                nomeFazenda = "",
+                cidade = "Jaú",
+                areaSetor = AreaDoSetor.COMERCIAL,
+                contato = "14999990000",
+                tipoVenda = TipoVenda.VENDA_REGULAR,
+                culturas = setOf(3),
+                abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+            )
+        ))
+        val item = repository.observarAtendimento(id).first()!!.item
+        assertEquals(SituacaoDeSincronizacao.PENDENTE_DE_ENVIO, item.sincronizacao)
+        assertEquals(StatusAtendimento.ABERTO, item.status)
+        assertEquals(1, database.syncOperationDao().contarOperacoesDeAtendimentoDoUsuario(1))
+
+        val outroUsuario = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 2 },
+            usuarioDonoIdFlow = flowOf(2),
+        )
+        assertNull(outroUsuario.observarAtendimento(id).first())
+        assertFalse(item.id.isBlank())
+    }
+
+    @Test
+    fun edicaoDeRegistroRecebidoAtualizaAtendimentoEFilaNaMesmaAcao() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        val id = UUID.randomUUID().toString()
+        repository.aplicarPaginaDoPull(1, listOf(ItemBruto.Atualizado(registro(id))))
+
+        assertEquals(
+            ResultadoDaAcao.Sucesso,
+            repository.alterarAtendimento(
+                id,
+                AlteracaoDeAtendimento(idTecnicoResponsavel = Mudanca.Definir(55)),
+            )
+        )
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        assertEquals(SyncStatus.PENDENTE_ENVIO, atendimento.statusLocal)
+        val operacao = database.syncOperationDao().listarDoAtendimento(1, id).single()
+        assertEquals("atualizar", operacao.tipo)
+        assertEquals(4, operacao.versaoBase)
+        assertTrue(operacao.campos.contains("id_tecnico_responsavel"))
+    }
+
+    @Test
+    fun completarTipoDeVendaReativaCriacaoExistenteSemDuplicarOuCruzarUsuarios() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val idOperacaoOutroUsuario = UUID.randomUUID().toString()
+        criarCriacaoSemTipoVenda(1, id, idOperacao)
+        criarCriacaoSemTipoVenda(2, id, idOperacaoOutroUsuario)
+
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        assertEquals(ResultadoDaAcao.Sucesso, repository.completarTipoDeVenda(id, TipoVenda.PROJETO))
+
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        assertEquals(SyncStatus.PENDENTE_ENVIO, atendimento.statusLocal)
+        assertTrue(atendimento.dadosJson.contains("\"tipo_venda\":\"projeto\""))
+
+        val operacao = database.syncOperationDao().buscarPorId(1, idOperacao)!!
+        assertEquals(idOperacao, operacao.idOperacao)
+        assertEquals(SyncOperationStatus.PENDENTE, operacao.estado)
+        assertEquals(4, operacao.tentativas)
+        assertTrue(operacao.campos.contains("\"tipo_venda\":\"projeto\""))
+        assertEquals(1, database.syncOperationDao().contarOperacoesDoAtendimento(1, id))
+
+        val atendimentoDoOutroUsuario = database.atendimentoDao().buscarPorId(2, id)!!
+        val operacaoDoOutroUsuario =
+            database.syncOperationDao().buscarPorId(2, idOperacaoOutroUsuario)!!
+        assertEquals(SyncStatus.ERRO, atendimentoDoOutroUsuario.statusLocal)
+        assertFalse(atendimentoDoOutroUsuario.dadosJson.contains("tipo_venda"))
+        assertEquals(SyncOperationStatus.REJEITADA, operacaoDoOutroUsuario.estado)
+        assertFalse(operacaoDoOutroUsuario.campos.contains("tipo_venda"))
+    }
+
+    @Test
+    fun completarTipoDeVendaNaoReativaRejeicaoDeOutroCampo() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        criarCriacaoSemTipoVenda(
+            usuarioDonoId = 1,
+            idAtendimento = id,
+            idOperacao = idOperacao,
+            detalhesErroJson = """{"contato_solicitante":"Informe um contato."}""",
+        )
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val resultado = repository.completarTipoDeVenda(id, TipoVenda.VENDA_REGULAR)
+
+        assertTrue(resultado is ResultadoDaAcao.RegraRecusada)
+        assertEquals(SyncStatus.ERRO, database.atendimentoDao().buscarPorId(1, id)!!.statusLocal)
+        assertEquals(SyncOperationStatus.REJEITADA, database.syncOperationDao().buscarPorId(1, idOperacao)!!.estado)
+        assertEquals(1, database.syncOperationDao().contarOperacoesDoAtendimento(1, id))
+    }
+
+    @Test
+    fun completarTipoDeVendaReverteAtendimentoSeAtualizacaoDaFilaFalhar() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        criarCriacaoSemTipoVenda(1, id, idOperacao)
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER falhar_reativacao_tipo_venda
+            BEFORE UPDATE OF campos ON OPERACAO_SYNC
+            BEGIN
+                SELECT RAISE(ABORT, 'Falha simulada ao reativar operação');
+            END
+            """.trimIndent(),
+        )
+        val atendimentoAntes = database.atendimentoDao().buscarPorId(1, id)!!
+        val payloadAntes = database.syncOperationDao().buscarPorId(1, idOperacao)!!.campos
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val falha = runCatching {
+            repository.completarTipoDeVenda(id, TipoVenda.PROJETO)
+        }
+
+        assertTrue(falha.isFailure)
+        assertEquals(
+            atendimentoAntes.dadosJson,
+            database.atendimentoDao().buscarPorId(1, id)!!.dadosJson,
+        )
+        assertEquals(SyncStatus.ERRO, database.atendimentoDao().buscarPorId(1, id)!!.statusLocal)
+        assertEquals(payloadAntes, database.syncOperationDao().buscarPorId(1, idOperacao)!!.campos)
+        assertEquals(
+            SyncOperationStatus.REJEITADA,
+            database.syncOperationDao().buscarPorId(1, idOperacao)!!.estado,
+        )
+    }
+
+    // Recria uma criação antiga que foi recusada porque ainda não tinha tipo_venda.
+    private suspend fun criarCriacaoSemTipoVenda(
+        usuarioDonoId: Int,
+        idAtendimento: String,
+        idOperacao: String,
+        detalhesErroJson: String = """{"tipo_venda":"Informe o tipo de venda."}""",
+    ) {
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = idAtendimento,
+                dadosJson = """{"id_atendimento":"$idAtendimento","origem":"netafim","status":"aberto"}""",
+                origemRegistro = OrigemRegistro.LOCAL,
+                statusLocal = SyncStatus.ERRO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            )
+        )
+        database.syncOperationDao().inserir(
+            SyncOperationEntity(
+                idOperacao = idOperacao,
+                usuarioDonoId = usuarioDonoId,
+                entidade = "atendimento",
+                id = idAtendimento,
+                tipo = "criar",
+                versaoBase = null,
+                campos = """{"id_atendimento":"$idAtendimento","origem":"netafim","motivo":"duvidas"}""",
+                feitoEm = "2026-12-01T10:00:00Z",
+                tentativas = 4,
+                estado = SyncOperationStatus.REJEITADA,
+                idAtendimento = idAtendimento,
+                mensagemErro = "Informe o tipo de venda.",
+                detalhesErroJson = detalhesErroJson,
+                httpStatus = 400,
+                dataUltimoErro = 1_795_000_000_000L,
+            )
+        )
+    }
+    private fun registro(id: String): RegistroBruto {
+        val json = """
+            {
+              "id_atendimento": "$id",
+              "numero_protocolo": "OS-1042",
+              "origem": "netafim",
+              "motivo": "duvidas",
+              "status": "aberto",
+              "data_abertura": "2026-12-01T10:00:00-03:00",
+              "nome_produtor": "Produtor",
+              "cidade": "Jaú",
+              "area_setor": "comercial",
+              "tipo_venda": "venda_regular",
+              "culturas": [{"id_cultura": 3, "nome": "Soja"}],
+              "historico": [{
+                "id_historico": 21,
+                "tipo_evento": "status_alterado",
+                "origem_evento": "servidor",
+                "valor_anterior": "aberto",
+                "valor_novo": "agendado",
+                "data_evento": "2026-12-01T11:00:00-03:00"
+              }]
+            }
+        """.trimIndent()
+        return RegistroBruto(json, id, versao = 4, syncSeq = 100L)
+    }
+}

@@ -206,7 +206,11 @@ class HistoricoMigrationTest {
             .addMigrations(
                 NetafimDatabase.MIGRATION_1_2,
                 NetafimDatabase.MIGRATION_2_3,
-                NetafimDatabase.MIGRATION_3_4
+                NetafimDatabase.MIGRATION_3_4,
+                NetafimDatabase.MIGRATION_4_5,
+                NetafimDatabase.MIGRATION_5_6,
+                // Completa a cadeia de migrations ate a versao atual do banco.
+                NetafimDatabase.MIGRATION_6_7,
             )
             .build()
 
@@ -228,8 +232,8 @@ class HistoricoMigrationTest {
     }
 
     @Test
-    // Testa se o banco de dados migra da versão 2 até a versão atual preservando dados.
-    fun deveMigrarVersao2Para4PreservandoDados() {
+    // Testa se o banco migra da versão 2 até a versão 7 preservando dados, PUSH e catálogos.
+    fun deveMigrarVersao2Para7PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -238,7 +242,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            4,
+            7,
             database.openHelper.readableDatabase.version
         )
 
@@ -250,6 +254,10 @@ class HistoricoMigrationTest {
         // Verifica se a nova tabela foi criada.
         assertEquals(0, contarRegistros("HISTORICO_LOCAL"))
         assertEquals(0, contarRegistros("EVIDENCIA_SYNC"))
+        assertEquals(0, contarRegistros("RESULTADO_PUSH_APLICADO"))
+        // A migration 6 para 7 cria os catalogos sem registros iniciais.
+        assertEquals(0, contarRegistros("CULTURA_LOCAL"))
+        assertEquals(0, contarRegistros("DISTRIBUIDOR_LOCAL"))
 
         // Verifica se os índices da nova tabela foram criados.
         val cursor = database.openHelper.readableDatabase.query(
@@ -258,7 +266,8 @@ class HistoricoMigrationTest {
             WHERE type = 'index'
             AND name IN (
                 'index_HISTORICO_LOCAL_usuarioDonoId_idAtendimento',
-                'index_HISTORICO_LOCAL_usuarioDonoId_dataEvento'
+                'index_HISTORICO_LOCAL_usuarioDonoId_dataEvento',
+                'index_RESULTADO_PUSH_APLICADO_usuarioDonoId_idAtendimento'
             )
             """.trimIndent()
         )
@@ -272,7 +281,7 @@ class HistoricoMigrationTest {
             quantidade
         }
 
-        assertEquals(2, quantidadeIndices) // Verifica se dois índices foram criados.
+        assertEquals(3, quantidadeIndices) // Verifica os índices novos sem perder os índices do histórico.
 
         // Verifica que os registros específicos continuam presentes.
         val atendimento = database.openHelper.readableDatabase.query(
@@ -304,6 +313,23 @@ class HistoricoMigrationTest {
             it.moveToFirst() &&
                     it.getString(0) == "PENDENTE" &&
                     it.getInt(1) == 2
+        })
+
+        // A migração inicializa os metadados de erro como nulos nas operações antigas.
+        val detalhesErro = database.openHelper.readableDatabase.query(
+            """
+            SELECT codigoErro, mensagemErro, detalhesErroJson, httpStatus, dataUltimoErro
+            FROM OPERACAO_SYNC
+            WHERE idOperacao = 'operacao-teste'
+            """.trimIndent()
+        )
+        assertTrue(detalhesErro.use {
+            it.moveToFirst() &&
+                    it.isNull(0) &&
+                    it.isNull(1) &&
+                    it.isNull(2) &&
+                    it.isNull(3) &&
+                    it.isNull(4)
         })
 
         // Verifica se o conflito foi preservado.

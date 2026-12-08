@@ -1,5 +1,6 @@
 package com.example.netafim.data.sync
 
+import com.example.netafim.core.sincronizacao.CursorDoPull
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -8,7 +9,14 @@ import kotlinx.coroutines.flow.first
 
 class CursorGlobalDataStore(
     private val dataStore: DataStore<Preferences>
-) {
+) : CursorDoPull {
+
+    override suspend fun obter(usuarioDonoId: Int): Long = obterCursorGlobal(usuarioDonoId)
+
+    override suspend fun atualizar(usuarioDonoId: Int, cursor: Long) =
+        atualizarCursorGlobal(usuarioDonoId, cursor)
+
+    override suspend fun reiniciar(usuarioDonoId: Int) = reiniciarCursorGlobal(usuarioDonoId)
 
     /**
      * Recupera o último cursor global persistido para o usuário.
