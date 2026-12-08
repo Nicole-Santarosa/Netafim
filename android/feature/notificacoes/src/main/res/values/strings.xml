@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notificacoes_titulo">Notificações</string>
+    <string name="notificacoes_explicacao">Toque numa notificação para marcar como lida.</string>
+    <string name="notificacoes_vazio">Você não tem notificações.</string>
+    <string name="notificacoes_tentar_novamente">Tentar novamente</string>
+    <string name="notificacoes_atualizar">Atualizar</string>
+    <string name="notificacoes_marcar_todas">Marcar todas como lidas</string>
+    <string name="notificacoes_nao_lida">Não lida</string>
+    <string name="notificacoes_lida">Lida</string>
+    <plurals name="notificacoes_resumo_nao_lidas">
+        <item quantity="one">%d não lida.</item>
+        <item quantity="other">%d não lidas.</item>
+    </plurals>
+</resources>

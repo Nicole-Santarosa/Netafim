@@ -30,6 +30,9 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.notificacoes.NotificacoesGrafo
+import com.example.netafim.notificacoes.ui.RotasNotificacoes
+import com.example.netafim.notificacoes.ui.telaNotificacoes
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
@@ -71,6 +74,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telaDominios(navController)
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
+        telaNotificacoes()
         // Registra a tela do relatório de resolução no grafo do app.
         // TEMPORÁRIO: lista fictícia só para testar a tela em debug; a lista oficial virá da
         // fonte ainda a definir no #57, e em release a lista segue vazia.
@@ -87,6 +91,11 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         )
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
+            // Contagem do sino: lida de novo sempre que a pessoa volta ao início (ex.: depois de ler as notificações).
+            val naoLidas by NotificacoesGrafo.repositorio.naoLidas.collectAsStateWithLifecycle()
+            LaunchedEffect(usuario?.id) {
+                if (usuario != null) NotificacoesGrafo.repositorio.listar()
+            }
             val alteracoesDeFoto by AcessoGrafo.fotos.alteracoes.collectAsStateWithLifecycle()
             var foto by remember { mutableStateOf<ImageBitmap?>(null) }
             LaunchedEffect(usuario?.id, alteracoesDeFoto) {
@@ -108,6 +117,8 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 aoAbrirPermissoes = { navController.navigate(RotasAcesso.PERMISSOES) },
                 aoAbrirPedidosPrivacidade = { navController.navigate(RotasAcesso.FILA_PRIVACIDADE) },
                 aoAbrirDominios = { navController.navigate(RotasAcesso.DOMINIOS) },
+                notificacoesNaoLidas = naoLidas ?: 0,
+                aoAbrirNotificacoes = { navController.navigate(RotasNotificacoes.NOTIFICACOES) },
                 // TEMPORÁRIO: atalhos que só existem em debug e abrem o relatório com um
                 // atendimento fictício, um para cada motivo. Serão trocados pela navegação
                 // real da tela de atendimento, que passará os dados verdadeiros.

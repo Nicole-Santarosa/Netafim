@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
@@ -11,14 +12,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +64,8 @@ fun InicioTela(
     aoAbrirPermissoes: () -> Unit,
     aoAbrirPedidosPrivacidade: () -> Unit,
     aoAbrirDominios: () -> Unit,
+    notificacoesNaoLidas: Int = 0,
+    aoAbrirNotificacoes: () -> Unit = {},
     aoAbrirRelatorioExemplo: ((String) -> Unit)? = null,
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
@@ -63,16 +73,19 @@ fun InicioTela(
     PaginaComCabecalho(
         titulo = stringResource(R.string.inicio_ola, primeiroNome),
         acaoNoTopo = {
-            AvatarDeIniciais(
-                nome = nome,
-                tamanho = 40,
-                foto = foto,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .semantics { contentDescription = descricaoPerfil }
-                    .clickable(role = Role.Button, onClick = aoAbrirPerfil),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SinoDeNotificacoes(notificacoesNaoLidas, aoAbrirNotificacoes)
+                AvatarDeIniciais(
+                    nome = nome,
+                    tamanho = 40,
+                    foto = foto,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .semantics { contentDescription = descricaoPerfil }
+                        .clickable(role = Role.Button, onClick = aoAbrirPerfil),
+                )
+            }
         },
     ) {
         val temPerfil = !perfil.isNullOrBlank()
@@ -177,6 +190,21 @@ fun InicioTela(
                     style = estilo(12),
                 )
             }
+        }
+    }
+}
+
+/** Sino da barra do início: abre as notificações e mostra quantas estão sem ler (até 99+). */
+@Composable
+private fun SinoDeNotificacoes(naoLidas: Int, aoAbrir: () -> Unit) {
+    val descricao = if (naoLidas > 0) {
+        pluralStringResource(R.plurals.inicio_notificacoes_nao_lidas, naoLidas, naoLidas)
+    } else {
+        stringResource(R.string.inicio_notificacoes)
+    }
+    IconButton(onClick = aoAbrir, modifier = Modifier.semantics { contentDescription = descricao }) {
+        BadgedBox(badge = { if (naoLidas > 0) Badge { Text(if (naoLidas > 99) "99+" else naoLidas.toString()) } }) {
+            Icon(Icons.Outlined.Notifications, contentDescription = null, tint = Color.White)
         }
     }
 }

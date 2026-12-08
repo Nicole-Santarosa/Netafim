@@ -87,6 +87,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifi
 dependencies {
     implementation(project(":feature:acesso"))
     implementation(project(":feature:atendimento"))
+    implementation(project(":feature:notificacoes"))
     implementation(project(":feature:relatorio"))
 
     // Contratos compartilhados usados pela persistência e pela fila de sincronização.

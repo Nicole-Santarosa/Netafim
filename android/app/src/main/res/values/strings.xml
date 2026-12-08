@@ -5,6 +5,11 @@
     <string name="inicio_ola">Olá, %1$s</string>
     <string name="inicio_provisorio">Tela inicial provisória. Os módulos de atendimento vão ocupar este espaço.</string>
     <string name="inicio_meu_perfil">Meu perfil</string>
+    <string name="inicio_notificacoes">Notificações</string>
+    <plurals name="inicio_notificacoes_nao_lidas">
+        <item quantity="one">Notificações, %d não lida</item>
+        <item quantity="other">Notificações, %d não lidas</item>
+    </plurals>
     <string name="inicio_permissoes">Permissões por perfil</string>
     <string name="inicio_permissoes_descricao">Veja e altere o que cada perfil pode fazer.</string>
     <string name="inicio_aprovar_cadastros">Aprovar cadastros</string>
