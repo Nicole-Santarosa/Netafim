@@ -93,6 +93,20 @@ class NavegacaoDoAtendimentoTest {
     }
 
     @Test
+    fun `botao de abrir aparece nas listas de quem tem a permissao e nao no cliente`() {
+        val tecnicoComPermissao = usuario("netafim", permissoes = setOf("abrir_atendimento")).paraUsuarioDaSessao()!!
+        val tecnicoSemPermissao = usuario("netafim").paraUsuarioDaSessao()!!
+        val cliente = usuario("cliente", idOrganizacao = 2, permissoes = setOf("abrir_atendimento")).paraUsuarioDaSessao()!!
+        assertTrue(mostraBotaoDeAbrir(tecnicoComPermissao, RotasAtendimento.FILA_DO_TECNICO))
+        assertTrue(mostraBotaoDeAbrir(tecnicoComPermissao, RotasAtendimento.REGIAO))
+        assertTrue(mostraBotaoDeAbrir(tecnicoComPermissao, RotasAtendimento.LISTA_DO_ADMIN))
+        assertFalse(mostraBotaoDeAbrir(tecnicoComPermissao, RotasApp.INICIO))
+        assertFalse(mostraBotaoDeAbrir(tecnicoSemPermissao, RotasAtendimento.FILA_DO_TECNICO))
+        // O cliente já tem o "+" dentro de Meus atendimentos; o app não põe outro.
+        assertFalse(mostraBotaoDeAbrir(cliente, RotasAtendimento.MEUS_ATENDIMENTOS))
+    }
+
+    @Test
     fun `resumo do erro fica na primeira linha e corta textos longos`() {
         assertEquals("Falhou ao abrir", resumoDoErro(IllegalStateException("Falhou ao abrir\n Expected:\n TableInfo")))
         assertEquals(120, resumoDoErro(IllegalStateException("x".repeat(500))).length)

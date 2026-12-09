@@ -4,10 +4,17 @@ import com.example.netafim.core.modelo.CoordenadorDeSincronizacao
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.MotivoDaResincronizacaoCompleta
 import com.example.netafim.core.modelo.ResultadoDoCiclo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +53,7 @@ class CatalogoDoAppTest {
         val sincronizacao = SincronizacaoDoApp(
             coordenador = { CoordenadorFalso },
             escopo = CoroutineScope(Dispatchers.Unconfined),
+            usuarioAtual = { 1 },
             depoisDoCiclo = { chamadas++; error("sem rede") },
         )
         sincronizacao.sincronizar()
@@ -57,5 +65,66 @@ class CatalogoDoAppTest {
         override suspend fun sincronizar(): ResultadoDoCiclo = ResultadoDoCiclo.Concluido(0, 0)
         override suspend fun resincronizarTudo(motivo: MotivoDaResincronizacaoCompleta): ResultadoDoCiclo =
             ResultadoDoCiclo.Concluido(0, 0)
+    }
+
+    @Test
+    fun `trocar de conta cancela o ciclo da conta anterior antes de comecar outro`() = runBlocking {
+        val liberarPrimeiro = CompletableDeferred<Unit>()
+        val donos = mutableListOf<Int>()
+        var usuario = 1
+        val coordenador = object : CoordenadorDeSincronizacao {
+            override suspend fun sincronizar(): ResultadoDoCiclo {
+                donos += usuario
+                if (usuario == 1) liberarPrimeiro.await()
+                return ResultadoDoCiclo.Concluido(0, 0)
+            }
+            override suspend fun resincronizarTudo(motivo: MotivoDaResincronizacaoCompleta) = sincronizar()
+        }
+        val escopo = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val sincronizacao = SincronizacaoDoApp({ coordenador }, escopo, usuarioAtual = { usuario })
+
+        sincronizacao.trocarDeSessao(1)
+        withTimeout(2_000) { while (donos.isEmpty()) yield() }
+        sincronizacao.trocarDeSessao(1) // mesma conta com ciclo rodando: ignorado
+        usuario = 2
+        sincronizacao.trocarDeSessao(2)
+        withTimeout(2_000) {
+            sincronizacao.estado.first { it is EstadoDaSincronizacao.Terminou }
+        }
+        assertEquals(listOf(1, 2), donos)
+        assertFalse(liberarPrimeiro.isCompleted) // o ciclo da conta 1 não terminou: foi cancelado
+        escopo.cancel()
+    }
+
+    @Test
+    fun `sair da conta cancela o ciclo e volta ao estado inicial`() = runBlocking {
+        val nuncaLibera = CompletableDeferred<Unit>()
+        val coordenador = object : CoordenadorDeSincronizacao {
+            override suspend fun sincronizar(): ResultadoDoCiclo {
+                nuncaLibera.await()
+                return ResultadoDoCiclo.Concluido(0, 0)
+            }
+            override suspend fun resincronizarTudo(motivo: MotivoDaResincronizacaoCompleta) = sincronizar()
+        }
+        val escopo = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val sincronizacao = SincronizacaoDoApp({ coordenador }, escopo, usuarioAtual = { 1 })
+        sincronizacao.trocarDeSessao(1)
+        withTimeout(2_000) { sincronizacao.estado.first { it == EstadoDaSincronizacao.Sincronizando } }
+        sincronizacao.trocarDeSessao(null)
+        assertEquals(EstadoDaSincronizacao.NuncaRodou, sincronizacao.estado.value)
+        escopo.cancel()
+    }
+
+    @Test
+    fun `sem conta logada o botao sincronizar nao faz nada`() {
+        var chamadas = 0
+        val sincronizacao = SincronizacaoDoApp(
+            coordenador = { chamadas++; CoordenadorFalso },
+            escopo = CoroutineScope(Dispatchers.Unconfined),
+            usuarioAtual = { null },
+        )
+        sincronizacao.sincronizar()
+        assertEquals(0, chamadas)
+        assertEquals(EstadoDaSincronizacao.NuncaRodou, sincronizacao.estado.value)
     }
 }

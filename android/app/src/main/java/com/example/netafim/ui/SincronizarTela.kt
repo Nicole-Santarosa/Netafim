@@ -31,12 +31,14 @@ private val formatoDaHora = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 fun SincronizarTela(
     estado: EstadoDaSincronizacao,
     aoSincronizar: () -> Unit,
+    naoLidas: Int = 0,
+    aoTocarNoSino: (() -> Unit)? = null,
     zona: ZoneId = ZoneId.systemDefault(),
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         CabecalhoNetafim(
-            naoLidas = 0,
-            aoTocarNoSino = null,
+            naoLidas = naoLidas,
+            aoTocarNoSino = aoTocarNoSino,
             titulo = stringResource(R.string.sincronizar_titulo),
         )
         Column(

@@ -1,6 +1,13 @@
 package com.example.netafim.ui
 
 import androidx.compose.foundation.layout.WindowInsets
+import com.example.netafim.atendimento.ui.RotasAtendimento
+import com.example.netafim.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -70,6 +77,7 @@ internal object AtendimentoNoApp {
         SincronizacaoDoApp(
             coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao },
             escopo = escopo,
+            usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
             depoisDoCiclo = { catalogo.atualizar() },
         )
     }
@@ -91,20 +99,29 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         }
     }
 
-    // Sincroniza sozinho ao entrar (login ou app aberto já logado) e ao trocar de conta.
+    // Sincroniza sozinho ao entrar (login ou app aberto já logado). Ao sair ou trocar de conta, o ciclo da conta
+    // anterior é cancelado antes (ver SincronizacaoDoApp.trocarDeSessao).
     val idDoUsuario = sessao?.usuario?.id
     LaunchedEffect(idDoUsuario) {
-        if (idDoUsuario != null) AtendimentoNoApp.sincronizacao.sincronizar()
+        AtendimentoNoApp.sincronizacao.trocarDeSessao(idDoUsuario)
     }
 
     val usuarioDoAtendimento by AtendimentoNoApp.sessao.usuario.collectAsStateWithLifecycle()
     val rotaAtual = entrada?.destination?.route
     val abas = usuarioDoAtendimento?.let { abasPara(it) }.orEmpty()
     val mostrarBarra = abas.isNotEmpty() && rotaAtual in rotasComBarraInferior
+    val mostrarBotaoDeAbrir = usuarioDoAtendimento?.let { mostraBotaoDeAbrir(it, rotaAtual) } ?: false
 
     Scaffold(
         // Cada tela cuida das barras do sistema; o Scaffold só reserva o espaço da barra de baixo.
         contentWindowInsets = WindowInsets(0),
+        floatingActionButton = {
+            if (mostrarBotaoDeAbrir) {
+                FloatingActionButton(onClick = { navController.navigate(RotasAtendimento.ABRIR) }) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.abrir_atendimento_botao))
+                }
+            }
+        },
         bottomBar = {
             if (mostrarBarra) {
                 BarraInferiorNetafim(abas = abas, rotaAtual = rotaAtual) { aba ->
@@ -142,7 +159,13 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         )
         composable(RotasApp.SINCRONIZAR) {
             val estado by AtendimentoNoApp.sincronizacao.estado.collectAsStateWithLifecycle()
-            SincronizarTela(estado = estado, aoSincronizar = AtendimentoNoApp.sincronizacao::sincronizar)
+            val naoLidas by NotificacoesGrafo.repositorio.naoLidas.collectAsStateWithLifecycle()
+            SincronizarTela(
+                estado = estado,
+                aoSincronizar = AtendimentoNoApp.sincronizacao::sincronizar,
+                naoLidas = naoLidas ?: 0,
+                aoTocarNoSino = { navController.navigate(RotasNotificacoes.NOTIFICACOES) { launchSingleTop = true } },
+            )
         }
         // Registra a tela do relatório de resolução no grafo do app.
         // TEMPORÁRIO: lista fictícia só para testar a tela em debug; a lista oficial virá da

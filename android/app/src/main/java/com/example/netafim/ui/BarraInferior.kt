@@ -31,7 +31,7 @@ data class AbaPrincipal(val tipo: TipoDeAba, val rota: String)
  *   lista do Netafim Admin ou "meus atendimentos" do cliente), decidida pelo módulo de atendimento;
  * - Sincronizar e Avisos: todos.
  *
- * Abrir atendimento não é aba: fica no botão "+" da tela Meus atendimentos, como combinado no grupo.
+ * Abrir atendimento não é aba: é o botão "+" (ver [mostraBotaoDeAbrir]), como combinado no grupo.
  */
 fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
     add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
@@ -39,6 +39,23 @@ fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
     add(AbaPrincipal(TipoDeAba.SINCRONIZAR, RotasApp.SINCRONIZAR))
     add(AbaPrincipal(TipoDeAba.AVISOS, RotasNotificacoes.NOTIFICACOES))
 }
+
+/** Código da permissão de abrir atendimento, como vem do servidor. */
+private const val PERMISSAO_ABRIR_ATENDIMENTO = "abrir_atendimento"
+
+/**
+ * Listas em que o app põe o botão "+" de abrir atendimento. Meus atendimentos (cliente) não entra porque a própria
+ * tela já tem o botão; nas listas do técnico, do distribuidor e do Netafim Admin o botão vem do app.
+ */
+private val listasComBotaoDoApp: Set<String> = setOf(
+    RotasAtendimento.FILA_DO_TECNICO,
+    RotasAtendimento.REGIAO,
+    RotasAtendimento.LISTA_DO_ADMIN,
+)
+
+/** Mostra o botão "+" de abrir atendimento: só nessas listas e só para quem tem a permissão abrir_atendimento. */
+fun mostraBotaoDeAbrir(usuario: UsuarioDaSessao, rotaAtual: String?): Boolean =
+    rotaAtual in listasComBotaoDoApp && usuario.temPermissao(PERMISSAO_ABRIR_ATENDIMENTO)
 
 /** Rotas em que a barra de baixo aparece. Nas outras (detalhe, edição, formulários) ela some. */
 val rotasComBarraInferior: Set<String> = setOf(
