@@ -1,7 +1,6 @@
 package com.example.netafim.ui
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.Notifications
@@ -20,26 +19,23 @@ import com.example.netafim.core.modelo.sessao.UsuarioDaSessao
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 
 /** As abas possíveis da barra de baixo. Cada perfil vê um subconjunto (ver [abasPara]). */
-enum class TipoDeAba { INICIO, ATENDIMENTOS, ABRIR, SINCRONIZAR, AVISOS }
+enum class TipoDeAba { INICIO, ATENDIMENTOS, SINCRONIZAR, AVISOS }
 
 /** Uma aba já resolvida para o usuário logado: o tipo e a rota que ela abre. */
 data class AbaPrincipal(val tipo: TipoDeAba, val rota: String)
-
-/** Código da permissão de abrir atendimento, como vem do servidor. */
-private const val PERMISSAO_ABRIR_ATENDIMENTO = "abrir_atendimento"
 
 /**
  * Abas da barra de baixo para quem está logado:
  * - Início: todos (perfil, atalhos de administração e notificações continuam lá);
  * - Atendimentos: todos, e a rota é a tela de entrada do perfil (fila do técnico, região do distribuidor,
  *   lista do Netafim Admin ou "meus atendimentos" do cliente), decidida pelo módulo de atendimento;
- * - Abrir: só quem tem a permissão abrir_atendimento;
  * - Sincronizar e Avisos: todos.
+ *
+ * Abrir atendimento não é aba: fica no botão "+" da tela Meus atendimentos, como combinado no grupo.
  */
 fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
     add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
     add(AbaPrincipal(TipoDeAba.ATENDIMENTOS, rotaInicialDoAtendimento(usuario)))
-    if (usuario.temPermissao(PERMISSAO_ABRIR_ATENDIMENTO)) add(AbaPrincipal(TipoDeAba.ABRIR, RotasAtendimento.ABRIR))
     add(AbaPrincipal(TipoDeAba.SINCRONIZAR, RotasApp.SINCRONIZAR))
     add(AbaPrincipal(TipoDeAba.AVISOS, RotasNotificacoes.NOTIFICACOES))
 }
@@ -75,7 +71,6 @@ private fun rotuloDa(aba: AbaPrincipal): Int = when (aba.tipo) {
     TipoDeAba.INICIO -> R.string.aba_inicio
     TipoDeAba.ATENDIMENTOS ->
         if (aba.rota == RotasAtendimento.FILA_DO_TECNICO) R.string.aba_fila else R.string.aba_atendimentos
-    TipoDeAba.ABRIR -> R.string.aba_abrir
     TipoDeAba.SINCRONIZAR -> R.string.aba_sincronizar
     TipoDeAba.AVISOS -> R.string.aba_avisos
 }
@@ -84,7 +79,6 @@ private fun rotuloDa(aba: AbaPrincipal): Int = when (aba.tipo) {
 private fun iconeDa(tipo: TipoDeAba): ImageVector = when (tipo) {
     TipoDeAba.INICIO -> Icons.Outlined.Home
     TipoDeAba.ATENDIMENTOS -> Icons.Outlined.List
-    TipoDeAba.ABRIR -> Icons.Outlined.AddCircle
     TipoDeAba.SINCRONIZAR -> Icons.Outlined.Refresh
     TipoDeAba.AVISOS -> Icons.Outlined.Notifications
 }

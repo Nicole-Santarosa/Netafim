@@ -54,7 +54,7 @@ class NavegacaoDoAtendimentoTest {
     }
 
     @Test
-    fun `tecnico ve a fila e sem permissao de abrir nao ve a aba abrir`() {
+    fun `tecnico ve a fila nas quatro abas`() {
         val abas = abasPara(usuario("netafim").paraUsuarioDaSessao()!!)
         assertEquals(
             listOf(TipoDeAba.INICIO, TipoDeAba.ATENDIMENTOS, TipoDeAba.SINCRONIZAR, TipoDeAba.AVISOS),
@@ -65,12 +65,16 @@ class NavegacaoDoAtendimentoTest {
     }
 
     @Test
-    fun `cliente com permissao de abrir ve meus atendimentos e a aba abrir`() {
+    fun `cliente com permissao de abrir ve meus atendimentos e nenhuma aba abrir`() {
         val abas = abasPara(
             usuario("cliente", idOrganizacao = 2, permissoes = setOf("abrir_atendimento")).paraUsuarioDaSessao()!!,
         )
-        assertEquals(RotasAtendimento.MEUS_ATENDIMENTOS, abas.first { it.tipo == TipoDeAba.ATENDIMENTOS }.rota)
-        assertEquals(RotasAtendimento.ABRIR, abas.first { it.tipo == TipoDeAba.ABRIR }.rota)
+        assertEquals(
+            listOf(TipoDeAba.INICIO, TipoDeAba.ATENDIMENTOS, TipoDeAba.SINCRONIZAR, TipoDeAba.AVISOS),
+            abas.map { it.tipo },
+        )
+        assertEquals(RotasAtendimento.MEUS_ATENDIMENTOS, abas[1].rota)
+        assertTrue(abas.none { it.rota == RotasAtendimento.ABRIR })
     }
 
     @Test
@@ -82,9 +86,9 @@ class NavegacaoDoAtendimentoTest {
     }
 
     @Test
-    fun `todas as rotas das abas mostram a barra exceto abrir`() {
+    fun `todas as rotas das abas mostram a barra e o formulario de abrir nao`() {
         val abas = abasPara(usuario("cliente", idOrganizacao = 2, permissoes = setOf("abrir_atendimento")).paraUsuarioDaSessao()!!)
-        abas.filter { it.tipo != TipoDeAba.ABRIR }.forEach { assertTrue(it.rota in rotasComBarraInferior) }
+        abas.forEach { assertTrue(it.rota in rotasComBarraInferior) }
         assertFalse(RotasAtendimento.ABRIR in rotasComBarraInferior)
     }
 
