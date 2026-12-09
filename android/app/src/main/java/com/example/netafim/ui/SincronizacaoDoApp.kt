@@ -27,13 +27,15 @@ sealed interface EstadoDaSincronizacao {
 }
 
 /**
- * Dispara o ciclo PUSH/PULL do coordenador da Nicole e guarda o estado para as telas. Um ciclo por vez: um pedido
+ * Dispara o ciclo PUSH/PULL do coordenador da Nicole, depois atualiza os catálogos, e guarda o estado para as telas. Um ciclo por vez: um pedido
  * feito enquanto outro roda é ignorado, porque o que está rodando já vai trazer o mesmo resultado.
  */
 class SincronizacaoDoApp(
     private val coordenador: () -> CoordenadorDeSincronizacao,
     private val escopo: CoroutineScope,
     private val agora: () -> Instant = Instant::now,
+    /** Roda depois de cada ciclo, com ou sem sucesso (hoje: o catálogo de culturas). Uma falha aqui é ignorada. */
+    private val depoisDoCiclo: suspend () -> Unit = {},
 ) {
     private val trava = Mutex()
     private val _estado = MutableStateFlow<EstadoDaSincronizacao>(EstadoDaSincronizacao.NuncaRodou)
@@ -51,6 +53,13 @@ class SincronizacaoDoApp(
                     throw e
                 } catch (e: Exception) {
                     EstadoDaSincronizacao.Falhou(resumoDoErro(e), agora())
+                }
+                try {
+                    depoisDoCiclo()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Sem rede ou resposta inválida: fica o que já estava no aparelho, e o próximo ciclo tenta de novo.
                 }
             } finally {
                 trava.unlock()

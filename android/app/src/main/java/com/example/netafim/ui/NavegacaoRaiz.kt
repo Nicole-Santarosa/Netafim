@@ -60,9 +60,18 @@ internal object AtendimentoNoApp {
     /** Sessão do acesso no formato do :core:modelo, para as telas de atendimento. */
     val sessao: SessaoDoAtendimento by lazy { SessaoDoAtendimento(AcessoGrafo.repositorio.sessao, escopo) }
 
-    /** Ciclo PUSH/PULL do coordenador, um por vez. */
+    /** Catálogo de culturas do formulário de abertura, trazido do servidor. */
+    private val catalogo: CatalogoDoApp by lazy {
+        CatalogoDoApp(AcessoGrafo.retrofitAutenticado, PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoCulturas)
+    }
+
+    /** Ciclo PUSH/PULL do coordenador, um por vez, seguido da atualização do catálogo. */
     val sincronizacao: SincronizacaoDoApp by lazy {
-        SincronizacaoDoApp(coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao }, escopo = escopo)
+        SincronizacaoDoApp(
+            coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao },
+            escopo = escopo,
+            depoisDoCiclo = { catalogo.atualizar() },
+        )
     }
 }
 
