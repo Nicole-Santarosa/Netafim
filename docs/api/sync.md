@@ -6,11 +6,11 @@ Responsável pelas rotas: Pessoa 2 (Rafael), conforme a divisão confirmada em 1
 
 Revisão de 21/11/2026: datas com fuso (seção 1), duplicado sem registro tratado como erro (seções 3.4 e 4), nomes de campo separados de valores de `resultado` (seção 3.4) e propostas do grupo registradas na seção 6. Nada disso muda o código.
 
-Estado em 08/12/2026:
+Estado em 10/12/2026:
 
 - `GET /api/v1/sync/pull` e `POST /api/v1/sync/push` estão na main, implementados e testados em PostgreSQL. Os testes das rotas usam `force_authenticate` e ainda não há teste com JWT real.
-- O cliente Android e o coordenador do ciclo estão em `android/core/sincronizacao`, implementados e testados (111 testes no módulo). Estão ligados no app em `PersistenciaGrafo.kt` (seção 4.3).
-- Não há gatilho automático na main: nenhuma tela nem monitor de conectividade chama `sincronizar()`. O disparo automático ao recuperar a conexão (RNF06) está pendente.
+- O cliente Android e o coordenador do ciclo estão em `android/core/sincronizacao`, implementados e testados (111 testes no módulo). Estão ligados no app em `PersistenciaGrafo.kt`, e quem dispara o ciclo é a `SincronizacaoDoApp` (`AtendimentoNoApp`, em `NavegacaoRaiz.kt`) (seção 4.3).
+- O ciclo é disparado ao entrar no app ou trocar de conta, pelo botão da tela Sincronizar e quando a conexão com a internet volta (RNF06, `MonitorDeConexao`). A resincronização completa continua sem gatilho no app.
 - As migrações 019 (`sync_seq` no histórico) e 020 (`sync_operacao`) têm arquivo na main e não foram aplicadas. O pull não usa a coluna da 019. O push não usa a tabela da 020 e não devolve `operacao_reutilizada`.
 
 A seção "Pontos em aberto" separa o que foi decidido (19/11/2026) do que segue pendente. O restante descreve o que o código faz hoje. Os estados usados no texto são: decidido ou aprovado (combinado, sem código, salvo quando o texto disser implementado), implementado (está no código, com o commit), validado (conferido em teste ou banco, com onde e quando) e pendente (o que ainda falta escrever, revisar, aplicar ou implementar). "Depende de validação" marca o que aguarda a análise do responsável pelo banco. Onde o texto diz "proposta", é algo que ainda não foi decidido nem implementado. O `pull_atendimentos` atual olha só o `sync_seq` do atendimento.
@@ -303,13 +303,13 @@ PULL:
 
 ### 4.1 Resincronização completa
 
-Estado: implementado e testado no coordenador (`CoordenadorDoCiclo.resincronizarTudo`). Não há rota nem parâmetro novo: é o `GET /sync/pull` de hoje usado com `desde = 0` e repetido até `tem_mais` ser false. O coordenador roda o PUSH, zera o cursor, pede a partir de 0, junta os ids dos atendimentos recebidos em todas as páginas e só reconcilia depois da última página. Os gatilhos abaixo estão pendentes: na main, nada chama `resincronizarTudo()`.
+Estado: implementado e testado no coordenador (`CoordenadorDoCiclo.resincronizarTudo`). Não há rota nem parâmetro novo: é o `GET /sync/pull` de hoje usado com `desde = 0` e repetido até `tem_mais` ser false. O coordenador roda o PUSH, zera o cursor, pede a partir de 0, junta os ids dos atendimentos recebidos em todas as páginas e só reconcilia depois da última página. Os gatilhos abaixo estão pendentes: na main, nada chama `resincronizarTudo()`. Os disparos que existem no app (seção 4.3, "Quem dispara o ciclo") rodam só o ciclo incremental.
 
 Para que serve: o cursor não é garantia absoluta (seção 2, regra 4). A resincronização completa é o caminho de recuperação de um registro que ficou para trás da janela de sobreposição de 1.000.
 
 Gatilhos:
 
-- ação manual do usuário;
+- ação manual do usuário (pendente; o botão da tela Sincronizar roda o ciclo incremental, não esta);
 - automática, após 7 dias sem sincronizar, quando houver conexão;
 - após mudança de versão do contrato.
 
@@ -336,7 +336,7 @@ Procedimento:
 
 ### 4.2 Ordem do ciclo
 
-A orquestração do ciclo é do app e está implementada e testada no coordenador (`CoordenadorDoCiclo`, seção 4.3). Ele roda o PUSH antes do PULL, e quando o PUSH para não há PULL. As duas rotas continuam independentes no servidor. Pendente: o gatilho que dispara o ciclo (seção 6, ponto em aberto 1).
+A orquestração do ciclo é do app e está implementada e testada no coordenador (`CoordenadorDoCiclo`, seção 4.3). Ele roda o PUSH antes do PULL, e quando o PUSH para não há PULL. As duas rotas continuam independentes no servidor. Quem dispara o ciclo está na seção 4.3, "Quem dispara o ciclo". A resincronização completa segue sem gatilho (seção 6, ponto em aberto 1).
 
 ### 4.3 Cliente Android (android/core/sincronizacao)
 
@@ -401,18 +401,45 @@ Ligação no app (`android/app/src/main/java/com/example/netafim/PersistenciaGra
 | cursor | `CursorGlobalDataStore` (implementa `CursorDoPull`) |
 | usuário atual | o id do usuário da sessão em `AcessoGrafo.repositorio.sessao` |
 
+Peças do app em volta do coordenador (`android/app/src/main/java/com/example/netafim/`):
+
+| Peça | O que faz |
+|---|---|
+| `ui/SincronizacaoDoApp.kt` | roda um ciclo por vez, por conta, guarda o estado para a tela Sincronizar e chama o catálogo depois de cada ciclo. Criada em `AtendimentoNoApp` (`ui/NavegacaoRaiz.kt`) |
+| `ui/CatalogoDoApp.kt` | busca `GET /culturas` e substitui o catálogo de culturas do aparelho |
+| `ui/MonitorDeConexao.kt` | escuta a rede padrão e pede um ciclo quando a internet volta. Iniciado em `NetafimApp.kt`; a regra de quando disparar fica em `ui/GatilhoDeConexao.kt` |
+
+Quem dispara o ciclo:
+
+| Disparo | Onde | O que chama |
+|---|---|---|
+| Entrada no app ou login | `NavegacaoRaiz.kt`, `LaunchedEffect` do id do usuário da sessão | `trocarDeSessao(id)` |
+| Troca ou saída de conta | o mesmo `LaunchedEffect` | `trocarDeSessao(id da nova conta)` ou `trocarDeSessao(null)` |
+| Botão da tela Sincronizar | `NavegacaoRaiz.kt`, rota `sincronizar` | `sincronizar()` |
+| Volta da conexão | `MonitorDeConexao`, iniciado em `NetafimApp.kt` | `sincronizar()` |
+
+Todos rodam o ciclo incremental (`CoordenadorDeSincronizacao.sincronizar()`). Nenhum roda a resincronização completa.
+
+- O ciclo pertence à conta que o pediu. Na troca de conta, o ciclo da conta anterior é cancelado, e o novo só começa depois de o anterior terminar de sair, para os dois nunca mexerem no banco local ao mesmo tempo. Na saída da conta, o ciclo é cancelado e o estado volta ao inicial.
+- `sincronizar()` sem conta logada é ignorado: não começa ciclo e não cancela o que estiver rodando. O aviso de rede pode chegar antes de a sessão ser restaurada na abertura do app.
+- Pedido da mesma conta com um ciclo dela rodando é ignorado.
+- A volta da conexão só conta quando a rede tem as capacidades `INTERNET` e `VALIDATED`, para portal cativo não disparar. Só dispara na passagem de sem internet para com internet. O primeiro aviso depois do registro, que só repete o estado atual, não dispara.
+- Depois de cada ciclo, com ou sem sucesso, o app busca `GET /culturas` e substitui o catálogo local numa transação. Uma falha (sem rede ou resposta que não é lista) mantém o catálogo que já estava no aparelho e não muda o resultado do ciclo. Uma lista vazia válida apaga o catálogo local.
+
 ## 5. Limitações conhecidas
 
 1. Eventos de histórico `reagendado`, `reclassificado` e `editado_pos_finalizacao` não avançam o `sync_seq` do atendimento (seção 2). Válida hoje. A correção decidida é a coluna `sync_seq` em `historico_atendimento` (seção 6), ainda não implementada.
 2. O cursor é tirado na escrita e não no commit (seção 2, regra 4). Ele é uma posição de sincronização com sobreposição e recuperação por resincronização completa, e não uma garantia absoluta: uma transação que confirma depois de a sua posição sair da janela de 1.000 só é recuperada pela resincronização completa (seção 4, subseção "Resincronização completa"). A janela de 1.000 conta posições globais da `seq_sync`, compartilhada por 22 tabelas, e não atendimentos, e a migração 019 também consome números dela. A perda de posição foi reproduzida pelo Rodrigo em PostgreSQL. A trava consultiva em `fn_sync_meta`, com pull de lock exclusivo curto e `lock_timeout`, sem página parcial, está proposta (seção 42.4 da documentação técnica) e aguarda o de acordo das Pessoas 1, 2, 4 e 5. Não implementada (seção 2, regra 4).
 3. Reenvio de atualização cuja resposta se perdeu volta como conflito de versão (seção 3.6). Não há tabela de operações processadas em uso (migração 020: arquivo na main, não aplicada; seção 6). O app percebe olhando o `registro_servidor`. Ressalva da camada local, que vale mesmo depois da 020: a retenção de 90 dias, igual à do refresh token, não é necessariamente o tempo máximo que uma operação fica pendente. Depois de expirada a retenção, o reenvio pode voltar como `conflito_de_versao` falso, sem duplicar a atualização.
 4. O pull só olha o `sync_seq` do atendimento. Os vínculos de cultura têm `sync_seq` próprio, mas nenhuma rota da API altera cultura depois da abertura, e na abertura o vínculo é gravado na mesma transação do atendimento. Se isso mudar, o pull deixa de cobrir (seção 6, ponto em aberto 3).
-5. Atendimento reatribuído sai do pull do técnico antigo sem tombstone. O RLS de `atendimento` depende de `id_tecnico_responsavel` e `id_distribuidor`, que o PATCH pode alterar, e para o técnico antigo o registro deixa de ser visível, em vez de aparecer como excluído. No pull incremental a cópia antiga continua no aparelho e só sai na próxima resincronização completa (seção 4.1, passo 8, implementado). Como nada na main chama a resincronização completa, hoje essa cópia não sai sozinha.
+5. Atendimento reatribuído sai do pull do técnico antigo sem tombstone. O RLS de `atendimento` depende de `id_tecnico_responsavel` e `id_distribuidor`, que o PATCH pode alterar, e para o técnico antigo o registro deixa de ser visível, em vez de aparecer como excluído. No pull incremental a cópia antiga continua no aparelho e só sai na próxima resincronização completa (seção 4.1, passo 8, implementado). Como nada no app chama a resincronização completa (os disparos existentes rodam só o ciclo incremental), hoje essa cópia não sai sozinha.
 6. Os tombstones nunca são apagados no servidor: não há DELETE em `atendimento` e o expurgo de manutenção não os toca. Por isso o `desde = 0` sempre devolve todos e a lista só cresce.
 7. `data_conclusao` é o relógio do servidor (seções 3.2 e 3.3). Com a migração 022 (arquivo na main, sem registro de aplicação em `infra/db/README.md`), quem resolve sem conexão fica com a data em que o servidor recebeu a mudança, e não com a hora em que resolveu no aparelho. Isso afeta a contagem do prazo de 30 dias da pesquisa de satisfação.
 8. O cliente só confere o cursor quando `tem_mais` é verdadeiro. Uma página final (`tem_mais` falso) com cursor menor que o `desde` é aplicada e grava esse cursor menor. O servidor devolve o próprio `desde` numa página vazia, então isso não ocorre hoje. Se ocorrer, o efeito é repetir registros no próximo pull, como a sobreposição já faz.
-9. Não há gatilho automático na main. Nenhuma tela nem monitor de conectividade chama `sincronizar()` ou `resincronizarTudo()`, então o ciclo implementado ainda não roda sozinho no app.
-10. `operacao_reutilizada` está definida em contrato (seção 6, item `sync_operacao`), mas o servidor não a devolve: `push.py` não usa a tabela `sync_operacao`.
+9. Não há sincronização com o app fechado. O `MonitorDeConexao` só existe enquanto o processo do app está vivo, e o projeto não usa WorkManager. Com o processo encerrado pelo sistema, a volta da conexão não dispara nada, e o próximo ciclo acontece quando a pessoa abre o app.
+10. A resincronização completa não tem gatilho no app. Nada chama `resincronizarTudo()`, nem o botão da tela Sincronizar, que roda o ciclo incremental (seção 4.1).
+11. Com a sessão expirada e o app ainda com a conta carregada, cada volta da conexão gera um ciclo que termina em 401, sem gravar nada no aparelho.
+12. `operacao_reutilizada` está definida em contrato (seção 6, item `sync_operacao`), mas o servidor não a devolve: `push.py` não usa a tabela `sync_operacao`.
 
 ## 6. Decisões e pontos em aberto
 
@@ -441,7 +468,7 @@ Decidido e implementado em 24/11/2026 (commit 61b87d9):
 
 Decidido com a Pessoa 4 (22/11/2026), não implementado:
 
-- Coordenador do ciclo, um componente no app que chama push e depois pull, com cada rota independente: implementado e testado em `android/core/sincronizacao` (seções 4.2 e 4.3). Ordem PUSH antes de PULL. Push com falha de rede não dispara pull; 401 interrompe; rejeição individual não impede o pull. Pendente: o gatilho (ponto em aberto 1).
+- Coordenador do ciclo, um componente no app que chama push e depois pull, com cada rota independente: implementado e testado em `android/core/sincronizacao` (seções 4.2 e 4.3). Ordem PUSH antes de PULL. Push com falha de rede não dispara pull; 401 interrompe; rejeição individual não impede o pull. Disparado no app pela `SincronizacaoDoApp` (seção 4.3, "Quem dispara o ciclo"). Pendente: o gatilho da resincronização completa (ponto em aberto 1).
 - `sync_seq` do histórico. Decidido com a Pessoa 4 (22/11/2026), não implementado, depende da migração 019 (arquivo na main, não aplicada). Coluna `sync_seq` em `historico_atendimento`, usando a mesma `seq_sync` do atendimento, com um único cursor global. Estrutura confirmada pela Pessoa 4. Migração 019, número confirmado pelo Rodrigo. Estado: Decidido, não implementado. A migração faz `ADD COLUMN sync_seq bigint NOT NULL DEFAULT 0` (só metadado), cria um gatilho `BEFORE INSERT` próprio, com função `SECURITY DEFINER` e `search_path` fixo, que usa `nextval('seq_sync')` (só o `postgres` tem USAGE em `seq_sync`; a `fn_sync_meta` não serve, porque grava `data_atualizacao`, que o histórico não tem) e cria um índice comum em `sync_seq`, não único, porque os eventos antigos ficam com 0. Sem problema de volume: as tabelas estão vazias no banco real, que é PostgreSQL 17. A coluna nova não mexe em `fn_atendimento_antes`. Quem escreve o SQL é o responsável pela camada de pesquisa e notificações; o responsável pelo banco revisa e aplica. Estado da migração 019: no bloco "Estado das migrações citadas", abaixo.
 - Formato futuro do pull, com a coluna acima. Decidido, não implementado (o pull atual segue a seção 2):
   - um item por atendimento, com o histórico completo; o `limite` passa a contar atendimentos;
@@ -496,7 +523,7 @@ Proposta, aguardando confirmação:
 
 Em aberto:
 
-1. Gatilho do ciclo. A orquestração está implementada: o coordenador do app chama push e depois pull, e cada rota fica independente (seções 4.2 e 4.3). Continua aberto o que dispara o ciclo: na main, nenhuma tela nem monitor de conectividade chama `sincronizar()` ou `resincronizarTudo()`. O disparo automático ao recuperar a conexão (RNF06) e os gatilhos da resincronização completa (seção 4.1) estão pendentes.
+1. Gatilho do ciclo. A orquestração está implementada: o coordenador do app chama push e depois pull, e cada rota fica independente (seções 4.2 e 4.3). O ciclo incremental é disparado ao entrar no app ou trocar de conta, pelo botão da tela Sincronizar e quando a conexão volta (RNF06) (seção 4.3, "Quem dispara o ciclo"). Continuam pendentes os gatilhos da resincronização completa (seção 4.1): na main, nada chama `resincronizarTudo()`.
 2. `sync_seq` dos eventos de histórico (`reagendado`, `reclassificado`, `editado_pos_finalizacao`). Decidido com a Pessoa 4 (22/11/2026), não implementado, depende da migração 019 (arquivo na main, não aplicada). A decisão é a coluna `sync_seq` em `historico_atendimento`, com a mesma `seq_sync` e um único cursor global; o detalhe, o formato futuro do pull e a regra do app estão no bloco "Decidido com a Pessoa 4" acima. Até a migração entrar, vale a limitação da seção 2.
 3. Vínculos de cultura fora do `sync_seq` do atendimento. Conferido em leitura do SQL (`infra/db/02_funcoes_gatilhos.sql`): o único gatilho de `atendimento_cultura` é `trg_sync` (`fn_sync_meta`), que só preenche o `data_atualizacao` e o `sync_seq` da própria linha de vínculo. Nada toca o atendimento. Hoje não há rota que mude cultura depois da abertura, e na abertura o vínculo nasce na mesma transação do atendimento, então não há perda. Se uma rota assim for criada, uma mudança de cultura não sobe o `sync_seq` do atendimento e não chegaria no pull. Nesse caso a mudança precisa subir o `sync_seq` do atendimento (uma regra própria, a decidir: subir o `sync_seq` do atendimento sem somar na `versao`).
 4. Tabela `sync_operacao`, migração 020 (arquivo na main, não aplicada). A versão mínima, só para atualizar, está decidida com a camada local (22/11/2026), não implementada. O desenho de concorrência foi acordado em 24/11/2026, com a confirmação final do responsável pelo banco ainda pendente, não implementado. A especificação e o desenho estão no item `sync_operacao` acima; a limpeza dos 90 dias fica para uma migration separada e posterior. Fica descrita como saída para o conflito falso do reenvio de atualização. Quando existir, o push devolve a `resposta` guardada quando a operação repetir.

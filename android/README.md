@@ -4,7 +4,7 @@
 
 | Módulo | Conteúdo | Responsável |
 |---|---|---|
-| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**). Também guarda a persistência local (Room, fila de operações e cursor em DataStore, em `data/`) e liga o coordenador da sincronização em `PersistenciaGrafo.kt` | a alinhar |
+| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**). Também guarda a persistência local (Room, fila de operações e cursor em DataStore, em `data/`) e liga o coordenador da sincronização em `PersistenciaGrafo.kt`. Em `ui/`: a barra inferior (`BarraInferior.kt`), a tela Sincronizar, a ligação das telas de atendimento com a sessão e o repositório (`NavegacaoRaiz.kt`), a `SincronizacaoDoApp` (um ciclo por vez, por conta), o `CatalogoDoApp` (culturas depois de cada ciclo) e o `MonitorDeConexao` (sincroniza quando a internet volta) | a alinhar |
 | `:feature:acesso` | login, solicitação de cadastro, esqueci a senha, perfil, sessão e links de convite e redefinição de senha | Rodrigo |
 | `:feature:atendimento` | telas, ViewModels e regras de domínio da abertura, das listas, do detalhe e da edição de atendimentos, por perfil | Rafael Avelar |
 | `:feature:notificacoes` | tela de notificações, com camadas de dados, domínio e interface | Douglas Mateus de Souza |

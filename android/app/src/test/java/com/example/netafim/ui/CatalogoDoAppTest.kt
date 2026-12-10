@@ -116,6 +116,36 @@ class CatalogoDoAppTest {
     }
 
     @Test
+    fun `pedido sem conta nao cancela o ciclo que esta rodando`() = runBlocking {
+        val liberar = CompletableDeferred<Unit>()
+        var chamadas = 0
+        var usuario: Int? = 1
+        val coordenador = object : CoordenadorDeSincronizacao {
+            override suspend fun sincronizar(): ResultadoDoCiclo {
+                chamadas++
+                liberar.await()
+                return ResultadoDoCiclo.Concluido(0, 0)
+            }
+            override suspend fun resincronizarTudo(motivo: MotivoDaResincronizacaoCompleta) = sincronizar()
+        }
+        val escopo = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val sincronizacao = SincronizacaoDoApp({ coordenador }, escopo, usuarioAtual = { usuario })
+        sincronizacao.trocarDeSessao(1)
+        withTimeout(2_000) { while (chamadas == 0) yield() }
+
+        // Como um aviso de rede que chega enquanto a sessão não está disponível.
+        usuario = null
+        sincronizacao.sincronizar()
+        assertEquals(EstadoDaSincronizacao.Sincronizando, sincronizacao.estado.value)
+
+        // Se o ciclo da conta 1 tivesse sido cancelado, o estado voltaria a NuncaRodou e nunca chegaria a Terminou.
+        liberar.complete(Unit)
+        withTimeout(2_000) { sincronizacao.estado.first { it is EstadoDaSincronizacao.Terminou } }
+        assertEquals(1, chamadas)
+        escopo.cancel()
+    }
+
+    @Test
     fun `sem conta logada o botao sincronizar nao faz nada`() {
         var chamadas = 0
         val sincronizacao = SincronizacaoDoApp(
