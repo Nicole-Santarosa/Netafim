@@ -83,6 +83,10 @@ A tela de detalhe só mostra os botões que a API aceitaria (a API continua deci
 
 Lista, cadastro, ativar e desativar dos domínios aceitos para a Netafim e para cada distribuidor (RF02, RF03 e RN02). O domínio é validado no aparelho (formato, sem `@`, em minúsculas) e de novo no servidor; domínio de distribuidor exige escolher o distribuidor. Atalho na tela inicial, só para o Netafim Admin. **Não há exclusão**: o servidor não oferece `DELETE` (o `app_django` só tem `select`, `insert` e `update` na tabela); o domínio se desativa, o que já impede novas aprovações com ele. Uma versão anterior deste PR tinha o botão "Excluir"; ele foi retirado depois que o teste no aparelho, contra o banco real, devolveu 500 (`permission denied`).
 
+### 2.3.3 Clientes e fazendas
+
+Atalho "Clientes e fazendas" na tela inicial, para quem tem perfil. A lista mostra os clientes que a pessoa enxerga (Netafim: todos; distribuidor: a carteira; cliente: a própria empresa), com busca sem acento. Tocar em um cliente abre as fazendas dele (`GET propriedades?id_cliente=`). Quem tem `abrir_atendimento` cadastra, altera e exclui; os demais só consultam. Nome e localização são obrigatórios; latitude e longitude são opcionais, mas vão juntas (aceitam vírgula e são arredondadas em 6 casas). O cliente da fazenda não muda depois de cadastrada. A exclusão é lógica no servidor; atendimentos que já apontam para a fazenda continuam como estão. O número BR fica no atendimento (`numero_projeto_br`), não na fazenda (confirmado pela Nicole em 10/12). As culturas da fazenda (`propriedade_cultura`) ainda não aparecem na tela.
+
 ### 2.4 Permissões por perfil (RF05)
 
 `aprovar_cadastro` e `definir_perfil` ficam **travadas** no Netafim Admin (a API também recusa com `permissao_essencial`). A mudança vale já na próxima requisição de cada pessoa com o perfil; o app atualiza o perfil de quem está logado.

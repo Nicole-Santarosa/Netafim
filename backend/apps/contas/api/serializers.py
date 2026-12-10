@@ -12,6 +12,7 @@ from ..models import (
     DominioEmailCorporativo,
     Perfil,
     Permissao,
+    Propriedade,
     Usuario,
 )
 from ..servicos import titular
@@ -165,6 +166,76 @@ class ClienteSerializer(serializers.ModelSerializer):
             "data_atualizacao",
         ]
         read_only_fields = ["id_cliente", "data_criacao", "data_atualizacao"]
+
+
+class PropriedadeSerializer(serializers.ModelSerializer):
+    """
+    Fazenda de um cliente. ``id_cliente`` só aceita clientes que quem chama enxerga (a view
+    passa a lista em ``context["clientes"]``) e não muda depois de criada: o atendimento aponta
+    para a fazenda com o cliente junto (FK composta). Latitude e longitude são opcionais, mas
+    andam juntas, como no
+    CHECK ``ck_propriedade_coord`` do banco.
+    """
+
+    id_cliente = serializers.PrimaryKeyRelatedField(
+        source="cliente", queryset=Cliente.objects.none()
+    )
+    latitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-90,
+        max_value=90,
+        allow_null=True,
+        required=False,
+        coerce_to_string=False,
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-180,
+        max_value=180,
+        allow_null=True,
+        required=False,
+        coerce_to_string=False,
+    )
+
+    class Meta:
+        model = Propriedade
+        fields = [
+            "id_propriedade",
+            "id_cliente",
+            "nome_fazenda",
+            "localizacao",
+            "latitude",
+            "longitude",
+            "data_criacao",
+            "data_atualizacao",
+        ]
+        read_only_fields = ["id_propriedade", "data_criacao", "data_atualizacao"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        clientes = self.context.get("clientes")
+        if clientes is not None:
+            self.fields["id_cliente"].queryset = clientes
+
+    def validate(self, attrs):
+        instancia = self.instance
+        if (
+            instancia is not None
+            and "cliente" in attrs
+            and attrs["cliente"].pk != instancia.cliente_id
+        ):
+            raise serializers.ValidationError(
+                {"id_cliente": "O cliente da fazenda não muda depois de cadastrada."}
+            )
+        latitude = attrs.get("latitude", getattr(instancia, "latitude", None))
+        longitude = attrs.get("longitude", getattr(instancia, "longitude", None))
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError(
+                {"latitude": "Informe latitude e longitude juntas, ou nenhuma das duas."}
+            )
+        return attrs
 
 
 class DominioSerializer(serializers.ModelSerializer):
