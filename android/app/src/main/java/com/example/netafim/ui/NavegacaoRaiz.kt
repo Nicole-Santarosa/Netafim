@@ -1,11 +1,22 @@
 package com.example.netafim.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import com.example.netafim.atendimento.ui.RotasAtendimento
+import com.example.netafim.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,6 +26,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.netafim.BuildConfig
+import com.example.netafim.PersistenciaGrafo
+import com.example.netafim.atendimento.ui.rotaInicialDoAtendimento
+import com.example.netafim.atendimento.ui.telasAtendimento
 import com.example.netafim.acesso.AcessoGrafo
 import com.example.netafim.acesso.ui.RotasAcesso
 import com.example.netafim.acesso.ui.grafoAcesso
@@ -36,10 +50,37 @@ import com.example.netafim.notificacoes.ui.telaNotificacoes
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
     const val INICIO = "inicio"
+    const val SINCRONIZAR = "sincronizar"
+}
+
+/** Peças do app que ligam o acesso às telas de atendimento e à sincronização. Criadas uma vez por processo. */
+internal object AtendimentoNoApp {
+    private val escopo = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Sessão do acesso no formato do :core:modelo, para as telas de atendimento. */
+    val sessao: SessaoDoAtendimento by lazy { SessaoDoAtendimento(AcessoGrafo.repositorio.sessao, escopo) }
+
+    /** Catálogo de culturas do formulário de abertura, trazido do servidor. */
+    private val catalogo: CatalogoDoApp by lazy {
+        CatalogoDoApp(AcessoGrafo.retrofitAutenticado, PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoCulturas)
+    }
+
+    /** Ciclo PUSH/PULL do coordenador, um por vez, seguido da atualização do catálogo. */
+    val sincronizacao: SincronizacaoDoApp by lazy {
+        SincronizacaoDoApp(
+            coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao },
+            escopo = escopo,
+            usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
+            depoisDoCiclo = { catalogo.atualizar() },
+        )
+    }
 }
 
 @Composable
@@ -58,9 +99,45 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         }
     }
 
+    // Sincroniza sozinho ao entrar (login ou app aberto já logado). Ao sair ou trocar de conta, o ciclo da conta
+    // anterior é cancelado antes (ver SincronizacaoDoApp.trocarDeSessao).
+    val idDoUsuario = sessao?.usuario?.id
+    LaunchedEffect(idDoUsuario) {
+        AtendimentoNoApp.sincronizacao.trocarDeSessao(idDoUsuario)
+    }
+
+    val usuarioDoAtendimento by AtendimentoNoApp.sessao.usuario.collectAsStateWithLifecycle()
+    val rotaAtual = entrada?.destination?.route
+    val abas = usuarioDoAtendimento?.let { abasPara(it) }.orEmpty()
+    val mostrarBarra = abas.isNotEmpty() && rotaAtual in rotasComBarraInferior
+    val mostrarBotaoDeAbrir = usuarioDoAtendimento?.let { mostraBotaoDeAbrir(it, rotaAtual) } ?: false
+
+    Scaffold(
+        // Cada tela cuida das barras do sistema; o Scaffold só reserva o espaço da barra de baixo.
+        contentWindowInsets = WindowInsets(0),
+        floatingActionButton = {
+            if (mostrarBotaoDeAbrir) {
+                FloatingActionButton(onClick = { navController.navigate(RotasAtendimento.ABRIR) }) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.abrir_atendimento_botao))
+                }
+            }
+        },
+        bottomBar = {
+            if (mostrarBarra) {
+                BarraInferiorNetafim(abas = abas, rotaAtual = rotaAtual) { aba ->
+                    navController.navigate(aba.rota) {
+                        popUpTo(RotasApp.INICIO) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+        },
+    ) { espaco ->
     NavHost(
         navController = navController,
         startDestination = if (iniciarLogado) RotasApp.INICIO else RotasAcesso.GRAFO,
+        modifier = Modifier.padding(espaco),
     ) {
         grafoAcesso(navController) {
             navController.navigate(RotasApp.INICIO) {
@@ -75,6 +152,21 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
         telaNotificacoes()
+        telasAtendimento(
+            navController = navController,
+            repositorio = PersistenciaGrafo.repositorioAtendimento,
+            sessao = AtendimentoNoApp.sessao,
+        )
+        composable(RotasApp.SINCRONIZAR) {
+            val estado by AtendimentoNoApp.sincronizacao.estado.collectAsStateWithLifecycle()
+            val naoLidas by NotificacoesGrafo.repositorio.naoLidas.collectAsStateWithLifecycle()
+            SincronizarTela(
+                estado = estado,
+                aoSincronizar = AtendimentoNoApp.sincronizacao::sincronizar,
+                naoLidas = naoLidas ?: 0,
+                aoTocarNoSino = { navController.navigate(RotasNotificacoes.NOTIFICACOES) { launchSingleTop = true } },
+            )
+        }
         // Registra a tela do relatório de resolução no grafo do app.
         // TEMPORÁRIO: lista fictícia só para testar a tela em debug; a lista oficial virá da
         // fonte ainda a definir no #57, e em release a lista segue vazia.
@@ -134,7 +226,11 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                         )
                     }
                 } else null,
+                aoAbrirAtendimentos = usuarioDoAtendimento?.let { atual ->
+                    { navController.navigate(rotaInicialDoAtendimento(atual)) }
+                },
             )
         }
+    }
     }
 }

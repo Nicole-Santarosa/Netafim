@@ -89,6 +89,8 @@ dependencies {
     implementation(project(":feature:atendimento"))
     implementation(project(":feature:notificacoes"))
     implementation(project(":feature:relatorio"))
+    // Cabeçalho comum (tela Sincronizar).
+    implementation(project(":core:ui"))
 
     // Contratos compartilhados usados pela persistência e pela fila de sincronização.
     implementation(project(":core:modelo"))
