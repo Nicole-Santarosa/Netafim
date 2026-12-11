@@ -52,12 +52,11 @@ tags:
 - name: sync
   description: >-
     Sincronização com o aplicativo (pull e push). As duas rotas são
-    independentes: quem orquestra o ciclo (ordem de push e pull) é o app,
-    decisão do grupo ainda pendente. As duas rotas estão na branch
-    rafael-atendimentos-models, com 355 testes passando, sem merge na main. O
-    módulo de acesso já está na main (PR #7), mas esta branch ainda não foi
-    rebaseada, então os testes usam force_authenticate e não há teste com JWT
-    real. Veja docs/api/sync.md.
+    independentes: quem orquestra o ciclo (push antes de pull) é o
+    coordenador do app, em android/core/sincronizacao. As duas rotas e o
+    módulo de acesso (apps/contas) estão na main. Os testes das rotas usam
+    force_authenticate e ainda não há teste com JWT real. Veja
+    docs/api/sync.md.
 security:
 - jwtAuth: []
 paths:
@@ -369,9 +368,10 @@ paths:
 
         Limitação conhecida: os eventos de histórico reagendado, reclassificado e
         editado_pos_finalizacao não avançam o sync_seq do atendimento, então só
-        chegam no pull quando o atendimento mudar por outro motivo. Proposta
-        pendente (não implementada, depende de migração): subir só o sync_seq do
-        atendimento nesses três eventos, sem somar na versao.
+        chegam no pull quando o atendimento mudar por outro motivo. A correção
+        decidida é a coluna sync_seq em historico_atendimento, com a mesma
+        seq_sync e um único cursor global (migração 019, arquivo na main, não
+        aplicada). Não implementada: o pull ainda não usa a coluna.
       parameters:
       - in: query
         name: desde
@@ -434,8 +434,8 @@ paths:
         nunca soma a versao duas vezes (UPDATE com WHERE versao), mas o reenvio
         de uma atualização cuja resposta se perdeu volta como conflito_de_versao
         falso, porque o servidor não guarda as operações já processadas (a
-        tabela de operações, migração 020, está em desenvolvimento na branch do
-        Douglas, sem PR aberto, e não existe nesta versão). O registro_servidor
+        tabela de operações, migração 020, tem arquivo na main, não foi
+        aplicada e não é usada pelo push). O registro_servidor
         do conflito deixa o app perceber que a atualização já foi aplicada.
 
         Duplicado: se o UUID da criação já existe, o servidor relê o atendimento.

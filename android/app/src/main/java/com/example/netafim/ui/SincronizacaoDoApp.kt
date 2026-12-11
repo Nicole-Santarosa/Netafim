@@ -26,7 +26,7 @@ sealed interface EstadoDaSincronizacao {
 }
 
 /**
- * Dispara o ciclo PUSH/PULL do coordenador da Nicole, depois atualiza os catálogos, e guarda o estado para as telas.
+ * Dispara o ciclo PUSH/PULL do coordenador do ciclo, depois atualiza os catálogos, e guarda o estado para as telas.
  *
  * Cada ciclo pertence à conta que o pediu ([usuarioAtual] no momento do pedido). Um pedido da mesma conta enquanto
  * um ciclo dela roda é ignorado, porque o que está rodando já vai trazer o mesmo resultado. Ao sair da conta
@@ -48,9 +48,18 @@ class SincronizacaoDoApp(
     private val _estado = MutableStateFlow<EstadoDaSincronizacao>(EstadoDaSincronizacao.NuncaRodou)
     val estado: StateFlow<EstadoDaSincronizacao> = _estado.asStateFlow()
 
-    /** Pedido da tela Sincronizar: roda um ciclo para a conta logada agora. Sem conta logada, não faz nada. */
+    /**
+     * Pedido de um ciclo para a conta logada agora (botão da tela Sincronizar ou volta da conexão).
+     *
+     * Sem conta logada, não faz nada: não chama [trocarDeSessao] e não cancela o ciclo que estiver rodando. O pedido
+     * sem conta pode vir da rede antes de a sessão ser restaurada na abertura do app, e nesse caso não há o que
+     * sincronizar nem o que cancelar. Quem cancela o ciclo quando a pessoa sai da conta é [trocarDeSessao] com null,
+     * chamado pela navegação. Com conta, segue para [trocarDeSessao], que ignora o pedido se já houver um ciclo
+     * desta mesma conta rodando.
+     */
     fun sincronizar() {
-        trocarDeSessao(usuarioAtual())
+        val idDoUsuario = usuarioAtual() ?: return
+        trocarDeSessao(idDoUsuario)
     }
 
     /**
