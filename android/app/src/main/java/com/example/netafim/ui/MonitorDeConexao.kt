@@ -31,19 +31,27 @@ class MonitorDeConexao(
         val conectividade = contexto.getSystemService(ConnectivityManager::class.java)
 
         // O estado de agora entra como ponto de partida do gatilho, para o aviso que o Android manda logo depois do
-        // registro (que só repete este mesmo estado) não contar como uma volta da conexão.
-        val capacidadesAtuais = conectividade.activeNetwork?.let { conectividade.getNetworkCapabilities(it) }
-        val gatilho = GatilhoDeConexao(temInternet(capacidadesAtuais), aoVoltarAConexao)
+        // registro (que só repete este mesmo estado) não contar como uma volta da conexão. A rede padrão é lida uma
+        // vez só e usada tanto para as capacidades quanto como rede inicial do gatilho: duas leituras poderiam
+        // pegar redes diferentes se a troca acontecesse entre elas.
+        val redeInicial = conectividade.activeNetwork
+        val capacidadesAtuais = redeInicial?.let { conectividade.getNetworkCapabilities(it) }
+        val gatilho = GatilhoDeConexao(temInternet(capacidadesAtuais), redeInicial, aoVoltarAConexao)
 
         // Os avisos chegam numa thread do sistema. Nada pesado roda aqui: o callback só atualiza o gatilho, e o
         // gatilho, quando dispara, só pede o ciclo, que roda no escopo de corrotinas da sincronização.
         conectividade.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capacidades: NetworkCapabilities) {
-                gatilho.atualizar(temInternet(capacidades))
+                gatilho.atualizar(network, temInternet(capacidades))
             }
 
+            // A perda vai para o gatilho com a rede que caiu, sem consultar o sistema aqui. Numa troca de rede o
+            // aviso da perda da rede antiga pode chegar depois do aviso da nova, e só o gatilho sabe qual delas é a
+            // atual; ele ignora a perda de uma rede que já deixou de ser a padrão. Consultar o activeNetwork neste
+            // ponto também não ajudaria, porque o estado do sistema pode já estar à frente dos avisos que ainda
+            // estão na fila.
             override fun onLost(network: Network) {
-                gatilho.atualizar(false)
+                gatilho.perdeu(network)
             }
         })
     }

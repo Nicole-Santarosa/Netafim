@@ -10,7 +10,7 @@ Estado em 10/12/2026:
 
 - `GET /api/v1/sync/pull` e `POST /api/v1/sync/push` estão na main, implementados e testados em PostgreSQL. Os testes das rotas usam `force_authenticate` e ainda não há teste com JWT real.
 - O cliente Android e o coordenador do ciclo estão em `android/core/sincronizacao`, implementados e testados (111 testes no módulo). Estão ligados no app em `PersistenciaGrafo.kt`, e quem dispara o ciclo é a `SincronizacaoDoApp` (`AtendimentoNoApp`, em `NavegacaoRaiz.kt`) (seção 4.3).
-- O ciclo é disparado ao entrar no app ou trocar de conta, pelo botão da tela Sincronizar e quando a conexão com a internet volta (RNF06, `MonitorDeConexao`). A resincronização completa continua sem gatilho no app.
+- O ciclo é disparado ao entrar no app ou trocar de conta, pelo botão da tela Sincronizar e quando a conexão com a internet volta (RNF06, `MonitorDeConexao`). A perda de uma rede que já não é a padrão, como na troca de Wi-Fi para dados, é ignorada. A resincronização completa continua sem gatilho no app.
 - As migrações 019 (`sync_seq` no histórico) e 020 (`sync_operacao`) têm arquivo na main e não foram aplicadas. O pull não usa a coluna da 019. O push não usa a tabela da 020 e não devolve `operacao_reutilizada`.
 
 A seção "Pontos em aberto" separa o que foi decidido (19/11/2026) do que segue pendente. O restante descreve o que o código faz hoje. Os estados usados no texto são: decidido ou aprovado (combinado, sem código, salvo quando o texto disser implementado), implementado (está no código, com o commit), validado (conferido em teste ou banco, com onde e quando) e pendente (o que ainda falta escrever, revisar, aplicar ou implementar). "Depende de validação" marca o que aguarda a análise do responsável pelo banco. Onde o texto diz "proposta", é algo que ainda não foi decidido nem implementado. O `pull_atendimentos` atual olha só o `sync_seq` do atendimento.
@@ -407,7 +407,7 @@ Peças do app em volta do coordenador (`android/app/src/main/java/com/example/ne
 |---|---|
 | `ui/SincronizacaoDoApp.kt` | roda um ciclo por vez, por conta, guarda o estado para a tela Sincronizar e chama o catálogo depois de cada ciclo. Criada em `AtendimentoNoApp` (`ui/NavegacaoRaiz.kt`) |
 | `ui/CatalogoDoApp.kt` | busca `GET /culturas` e substitui o catálogo de culturas do aparelho |
-| `ui/MonitorDeConexao.kt` | escuta a rede padrão e pede um ciclo quando a internet volta. Iniciado em `NetafimApp.kt`; a regra de quando disparar fica em `ui/GatilhoDeConexao.kt` |
+| `ui/MonitorDeConexao.kt` | escuta a rede padrão e pede um ciclo quando a internet volta. Iniciado em `NetafimApp.kt`; a regra de quando disparar fica em `ui/GatilhoDeConexao.kt`, que ignora a perda de uma rede que já não é a padrão (troca de Wi-Fi para dados) |
 
 Quem dispara o ciclo:
 
