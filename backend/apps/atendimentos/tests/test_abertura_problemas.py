@@ -22,6 +22,7 @@ from apps.atendimentos.serializers import (
     AberturaAtendimentoSerializer,
 )
 from apps.atendimentos.sincronizacao import pull_atendimentos
+from apps.atendimentos.tests.test_rls_perfis import criar_usuario_do_perfil
 from apps.atendimentos.tests.test_sincronizacao_pull import (  # noqa: F401
     criar_organizacao,
     org,
@@ -147,6 +148,47 @@ def test_digital_farming_grava_problema_do_proprio_motivo(org, entrar_como):
     assert resposta.status_code == 201, resposta.data
     assert linhas_gravadas(corpo["id_atendimento"]) == {
         (id_plataforma, itens[0]["id_subcategoria"])
+    }
+
+
+# Gravação por perfil. Quem grava atendimento_problema é a conexão da API, sob o RLS de quem está
+# abrindo, então um perfil sem permissão nessa tabela receberia 403 e o atendimento seria desfeito.
+# Os usuários de distribuidor abrem com problemas em test_distribuidor_origem.py.
+
+
+@pytest.mark.parametrize("perfil", ["Cliente Admin", "Cliente Usuário"])
+def test_perfil_de_cliente_grava_os_problemas(org, conexao_admin, entrar_como, perfil):
+    # Prova que o INSERT em atendimento_problema passa pelo RLS para os dois perfis de cliente.
+    id_usuario = criar_usuario_do_perfil(
+        conexao_admin, perfil, "cliente", id_cliente=org["id_cliente"]
+    )
+    cliente = como(entrar_como, id_usuario)
+    corpo = corpo_valido(org)
+
+    resposta = postar(cliente, corpo)
+
+    assert resposta.status_code == 201, resposta.data
+    assert linhas_gravadas(corpo["id_atendimento"]) == {
+        (p["id_categoria"], p["id_subcategoria"]) for p in corpo["problemas"]
+    }
+
+
+def test_netafim_admin_grava_os_problemas_na_origem_netafim(org, entrar_como):
+    # Prova que o INSERT em atendimento_problema passa pelo RLS para o Netafim Admin, que abre sem
+    # ser solicitante de nenhum cliente.
+    cliente = como(entrar_como, org["admin"])
+    corpo = corpo_valido(
+        org, origem="netafim", area_setor="comercial", nome_produtor="João da Silva"
+    )
+    # O corpo padrão é de cliente final; na origem Netafim esses três campos não vão.
+    for chave in ("id_cliente", "id_distribuidor_origem", "nome_fazenda_informado"):
+        del corpo[chave]
+
+    resposta = postar(cliente, corpo)
+
+    assert resposta.status_code == 201, resposta.data
+    assert linhas_gravadas(corpo["id_atendimento"]) == {
+        (p["id_categoria"], p["id_subcategoria"]) for p in corpo["problemas"]
     }
 
 
