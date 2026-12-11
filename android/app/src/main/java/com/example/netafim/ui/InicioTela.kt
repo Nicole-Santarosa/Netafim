@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -67,6 +68,8 @@ fun InicioTela(
     aoAbrirNotificacoes: () -> Unit = {},
     aoAbrirRelatorioExemplo: ((String) -> Unit)? = null,
     aoAbrirAtendimentos: (() -> Unit)? = null,
+    podeVerFazendas: Boolean = false,
+    aoAbrirFazendas: () -> Unit = {},
 ) {
     val descricaoPerfil = stringResource(R.string.inicio_meu_perfil)
     val primeiroNome = nome.trim().substringBefore(' ')
@@ -101,7 +104,7 @@ fun InicioTela(
             Spacer(Modifier.height(esc(24)))
         }
 
-        if (podeGerenciarUsuarios || podeAprovarCadastros || podeGerenciarPermissoes || podeAtenderPedidosLgpd || podeGerenciarDominios) {
+        if (podeGerenciarUsuarios || podeAprovarCadastros || podeGerenciarPermissoes || podeAtenderPedidosLgpd || podeGerenciarDominios || podeVerFazendas) {
             TituloDeGrupo(stringResource(R.string.inicio_atalhos_titulo))
             Spacer(Modifier.height(esc(8)))
             Column(verticalArrangement = Arrangement.spacedBy(esc(12))) {
@@ -119,6 +122,14 @@ fun InicioTela(
                         titulo = stringResource(R.string.inicio_permissoes),
                         descricao = stringResource(R.string.inicio_permissoes_descricao),
                         aoClicar = aoAbrirPermissoes,
+                    )
+                }
+                if (podeVerFazendas) {
+                    AtalhoEmCartao(
+                        icone = Icons.Outlined.Place,
+                        titulo = stringResource(R.string.inicio_fazendas),
+                        descricao = stringResource(R.string.inicio_fazendas_descricao),
+                        aoClicar = aoAbrirFazendas,
                     )
                 }
                 if (podeGerenciarDominios) {

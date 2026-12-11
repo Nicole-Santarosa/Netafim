@@ -1164,6 +1164,145 @@ paths:
           description: Pesquisa não encontrada ou fora do seu escopo.
         '409':
           description: A pesquisa já foi respondida.
+  /api/v1/propriedades:
+    get:
+      operationId: v1_propriedades_list
+      description: |-
+        Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+        quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+        A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+      parameters:
+      - in: query
+        name: id_cliente
+        schema:
+          type: integer
+        description: Só as fazendas deste cliente
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      tags:
+      - organizacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPropriedadeList'
+          description: ''
+    post:
+      operationId: v1_propriedades_create
+      description: |-
+        Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+        quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+        A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+      tags:
+      - organizacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropriedadeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PropriedadeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PropriedadeRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Propriedade'
+          description: ''
+  /api/v1/propriedades/{id_propriedade}:
+    get:
+      operationId: v1_propriedades_retrieve
+      description: |-
+        Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+        quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+        A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+      parameters:
+      - in: path
+        name: id_propriedade
+        schema:
+          type: string
+          pattern: ^\d+$
+        required: true
+      tags:
+      - organizacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Propriedade'
+          description: ''
+    patch:
+      operationId: v1_propriedades_partial_update
+      description: |-
+        Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+        quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+        A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+      parameters:
+      - in: path
+        name: id_propriedade
+        schema:
+          type: string
+          pattern: ^\d+$
+        required: true
+      tags:
+      - organizacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPropriedadeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPropriedadeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPropriedadeRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Propriedade'
+          description: ''
+    delete:
+      operationId: v1_propriedades_destroy
+      description: |-
+        Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+        quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+        A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+      parameters:
+      - in: path
+        name: id_propriedade
+        schema:
+          type: string
+          pattern: ^\d+$
+        required: true
+      tags:
+      - organizacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/solicitacoes-lgpd:
     get:
       operationId: v1_solicitacoes_lgpd_list
@@ -2511,6 +2650,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PesquisaSatisfacao'
+    PaginatedPropriedadeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Propriedade'
     PaginatedUsuarioList:
       type: object
       required:
@@ -2608,6 +2770,37 @@ components:
           nullable: true
         ativo:
           type: boolean
+    PatchedPropriedadeRequest:
+      type: object
+      description: |-
+        Fazenda de um cliente. ``id_cliente`` só aceita clientes que quem chama enxerga (a view
+        passa a lista em ``context["clientes"]``) e não muda depois de criada: o atendimento aponta
+        para a fazenda com o cliente junto (FK composta). Latitude e longitude são opcionais, mas
+        andam juntas, como no
+        CHECK ``ck_propriedade_coord`` do banco.
+      properties:
+        id_cliente:
+          type: integer
+        nome_fazenda:
+          type: string
+          minLength: 1
+          maxLength: 150
+        localizacao:
+          type: string
+          minLength: 1
+          maxLength: 200
+        latitude:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+          nullable: true
     Perfil:
       type: object
       properties:
@@ -2786,6 +2979,88 @@ components:
       - nota_geral
       - perguntas
       - respostas
+    Propriedade:
+      type: object
+      description: |-
+        Fazenda de um cliente. ``id_cliente`` só aceita clientes que quem chama enxerga (a view
+        passa a lista em ``context["clientes"]``) e não muda depois de criada: o atendimento aponta
+        para a fazenda com o cliente junto (FK composta). Latitude e longitude são opcionais, mas
+        andam juntas, como no
+        CHECK ``ck_propriedade_coord`` do banco.
+      properties:
+        id_propriedade:
+          type: integer
+          readOnly: true
+        id_cliente:
+          type: integer
+        nome_fazenda:
+          type: string
+          maxLength: 150
+        localizacao:
+          type: string
+          maxLength: 200
+        latitude:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+          nullable: true
+        data_criacao:
+          type: string
+          format: date-time
+          readOnly: true
+        data_atualizacao:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - data_atualizacao
+      - data_criacao
+      - id_cliente
+      - id_propriedade
+      - localizacao
+      - nome_fazenda
+    PropriedadeRequest:
+      type: object
+      description: |-
+        Fazenda de um cliente. ``id_cliente`` só aceita clientes que quem chama enxerga (a view
+        passa a lista em ``context["clientes"]``) e não muda depois de criada: o atendimento aponta
+        para a fazenda com o cliente junto (FK composta). Latitude e longitude são opcionais, mas
+        andam juntas, como no
+        CHECK ``ck_propriedade_coord`` do banco.
+      properties:
+        id_cliente:
+          type: integer
+        nome_fazenda:
+          type: string
+          minLength: 1
+          maxLength: 150
+        localizacao:
+          type: string
+          minLength: 1
+          maxLength: 200
+        latitude:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+          nullable: true
+      required:
+      - id_cliente
+      - localizacao
+      - nome_fazenda
     ReagendarRequest:
       type: object
       properties:

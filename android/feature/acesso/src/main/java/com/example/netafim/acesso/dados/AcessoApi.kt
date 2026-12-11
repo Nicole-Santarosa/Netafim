@@ -1,5 +1,6 @@
 package com.example.netafim.acesso.dados
 
+import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -160,4 +161,17 @@ interface AcessoApi {
 
     @GET("clientes")
     suspend fun clientes(@Query("page") pagina: Int): PaginaDto<ClienteDto>
+
+    @GET("propriedades")
+    suspend fun propriedades(@Query("id_cliente") idCliente: Int, @Query("page") pagina: Int): PaginaDto<PropriedadeDto>
+
+    /** Corpo montado à mão: a alteração precisa mandar `null` de verdade para apagar as coordenadas (o Json do app omite nulos). */
+    @POST("propriedades")
+    suspend fun criarPropriedade(@Body corpo: JsonObject): PropriedadeDto
+
+    @PATCH("propriedades/{id}")
+    suspend fun alterarPropriedade(@Path("id") id: Int, @Body corpo: JsonObject): PropriedadeDto
+
+    @DELETE("propriedades/{id}")
+    suspend fun excluirPropriedade(@Path("id") id: Int)
 }

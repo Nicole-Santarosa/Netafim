@@ -11,6 +11,7 @@ import com.example.netafim.acesso.dados.Rede
 import com.example.netafim.acesso.dados.RepositorioAcessoRemoto
 import com.example.netafim.acesso.dados.RepositorioCadastrosRemoto
 import com.example.netafim.acesso.dados.RepositorioDominiosRemoto
+import com.example.netafim.acesso.dados.RepositorioFazendasRemoto
 import com.example.netafim.acesso.dados.RepositorioFilaPrivacidadeRemoto
 import com.example.netafim.acesso.dados.RepositorioPerfisRemoto
 import com.example.netafim.acesso.dados.RepositorioPrivacidadeRemoto
@@ -18,6 +19,7 @@ import com.example.netafim.acesso.dados.RepositorioUsuariosRemoto
 import com.example.netafim.acesso.dominio.RepositorioAcesso
 import com.example.netafim.acesso.dominio.RepositorioCadastros
 import com.example.netafim.acesso.dominio.RepositorioDominios
+import com.example.netafim.acesso.dominio.RepositorioFazendas
 import com.example.netafim.acesso.dominio.RepositorioFilaPrivacidade
 import com.example.netafim.acesso.dominio.RepositorioPerfis
 import com.example.netafim.acesso.dominio.RepositorioPrivacidade
@@ -53,6 +55,7 @@ object AcessoGrafo {
     private lateinit var usuariosRemoto: RepositorioUsuariosRemoto
     private lateinit var perfisRemoto: RepositorioPerfisRemoto
     private lateinit var dominiosRemoto: RepositorioDominiosRemoto
+    private lateinit var fazendasRemoto: RepositorioFazendasRemoto
     private lateinit var privacidadeRemoto: RepositorioPrivacidadeRemoto
     private lateinit var filaPrivacidadeRemoto: RepositorioFilaPrivacidadeRemoto
 
@@ -74,6 +77,9 @@ object AcessoGrafo {
 
     /** Domínios de e-mail corporativos, para o Netafim Admin. */
     val repositorioDominios: RepositorioDominios get() = dominiosRemoto
+
+    /** Clientes e fazendas: consulta para quem enxerga o cliente; cadastro para quem tem abrir_atendimento. */
+    val repositorioFazendas: RepositorioFazendas get() = fazendasRemoto
 
     /** Direitos do titular (LGPD): pedidos e cópia dos próprios dados, para qualquer usuário logado. */
     val repositorioPrivacidade: RepositorioPrivacidade get() = privacidadeRemoto
@@ -111,6 +117,7 @@ object AcessoGrafo {
         usuariosRemoto = RepositorioUsuariosRemoto(api = autenticada, json = rede.json)
         perfisRemoto = RepositorioPerfisRemoto(api = autenticada, json = rede.json)
         dominiosRemoto = RepositorioDominiosRemoto(api = autenticada, json = rede.json)
+        fazendasRemoto = RepositorioFazendasRemoto(api = autenticada, json = rede.json)
         privacidadeRemoto = RepositorioPrivacidadeRemoto(api = autenticada, json = rede.json)
         filaPrivacidadeRemoto = RepositorioFilaPrivacidadeRemoto(api = autenticada, json = rede.json)
         tokens.alvo = repositorioRemoto
