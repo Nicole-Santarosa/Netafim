@@ -17,6 +17,8 @@ enum class TipoDeOrganizacao {
 // - ehAdmin vem do nível do perfil (por exemplo Netafim Admin, Distribuidor Admin, Cliente Admin), e não de
 //   uma permissão avulsa.
 // - permissoes guarda os códigos de permissão do perfil, como vêm do servidor (por exemplo "abrir_atendimento").
+// - telefone é o do cadastro da conta, como vem do servidor (/auth/me). É nulo quando o cadastro não tem
+//   telefone. A abertura usa como contato do solicitante; sem telefone, o formulário pede o contato.
 // O adaptador que monta este objeto a partir da sessão do módulo de acesso será escrito depois, fora desta peça.
 data class UsuarioDaSessao(
     val id: Int,
@@ -25,6 +27,7 @@ data class UsuarioDaSessao(
     val idDaOrganizacao: Int?,
     val ehAdmin: Boolean,
     val permissoes: Set<String>,
+    val telefone: String? = null,
 ) {
     // Diz se o perfil tem a permissão pelo código exato. Códigos que o app não conhece simplesmente não casam.
     fun temPermissao(codigo: String): Boolean = codigo in permissoes
