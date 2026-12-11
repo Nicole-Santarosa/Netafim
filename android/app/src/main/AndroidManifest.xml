@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Permite ler o estado da conexão e ser avisado quando ela muda, para sincronizar quando a internet volta.
+         Sem ela, o registro do aviso de rede lança SecurityException ao abrir o app. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- allowBackup=false: tokens e dados de campo não vão para o backup na nuvem. -->
     <!-- Launcher assets use density-aware mipmap resources for standard and round icons. -->
