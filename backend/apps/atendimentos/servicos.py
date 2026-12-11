@@ -2,7 +2,7 @@ from django.db import transaction
 from rest_framework.exceptions import NotFound
 
 from apps.atendimentos.excecoes import ConflitoDeVersao, SemPermissaoParaAlterar
-from apps.atendimentos.models import Atendimento, AtendimentoCultura
+from apps.atendimentos.models import Atendimento, AtendimentoCultura, AtendimentoProblema
 
 # Colunas que quem abre o atendimento pode informar. Qualquer chave fora desta
 # lista é descartada antes do INSERT. Ficam de fora, por grupo:
@@ -70,7 +70,9 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     capturados aqui: o tradutor de apps/core/erros.py converte em HTTP.
 
     A chave opcional "culturas" (lista de ids) não é coluna do atendimento:
-    cada id vira uma linha de atendimento_cultura, gravada junto com ele.
+    cada id vira uma linha de atendimento_cultura, gravada junto com ele. Do
+    mesmo jeito, cada item da chave opcional "problemas" ({id_categoria,
+    id_subcategoria}) vira uma linha de atendimento_problema.
     """
     # Mantém só as colunas permitidas; o resto (status, numero_protocolo etc.)
     # é ignorado em silêncio.
@@ -82,8 +84,11 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     # Os ids de cultura chegam separados das colunas (não estão em
     # COLUNAS_ACEITAS_NA_ABERTURA). Sem a chave, nenhum vínculo é gravado.
     ids_cultura = dados.get("culturas") or []
+    # Os problemas também chegam à parte. Lista ausente ou vazia não grava nada
+    # (é o caso dos motivos sem catálogo de problemas).
+    problemas = dados.get("problemas") or []
 
-    # O atendimento e os vínculos entram juntos: se algum vínculo falhar, o
+    # O atendimento e os vínculos (culturas e problemas) entram juntos: se algum vínculo falhar, o
     # atomic desfaz também o INSERT do atendimento. Dentro de uma requisição
     # (ATOMIC_REQUESTS) isto vira um savepoint; chamado fora dela, garante o
     # mesmo tudo ou nada.
@@ -102,6 +107,26 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
                         id_atendimento=atendimento.id_atendimento, id_cultura=id_cultura
                     )
                     for id_cultura in ids_cultura
+                ]
+            )
+
+        # Um INSERT só para todos os problemas. sync_seq, data_criacao e
+        # data_atualizacao não são informados: o gatilho fn_sync_meta e os
+        # valores padrão do banco preenchem. O gatilho fn_atend_problema_antes
+        # confere de novo se a categoria é do motivo do atendimento, e o RLS
+        # deixa o próprio solicitante gravar (app_atendimento_operavel), como
+        # nas culturas.
+        if problemas:
+            AtendimentoProblema.objects.bulk_create(
+                [
+                    AtendimentoProblema(
+                        id_atendimento=atendimento.id_atendimento,
+                        id_categoria=problema["id_categoria"],
+                        # O serializer sempre preenche a chave (nulo quando não vem); o get só
+                        # protege quem chamar o serviço direto com um item sem subitem.
+                        id_subcategoria=problema.get("id_subcategoria"),
+                    )
+                    for problema in problemas
                 ]
             )
 

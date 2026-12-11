@@ -50,6 +50,7 @@ CAMPOS_DO_DETALHE = {
     "data_criacao",
     "data_atualizacao",
     "culturas",
+    "problemas",
 }  # mais a chave "historico", que a view acrescenta
 
 

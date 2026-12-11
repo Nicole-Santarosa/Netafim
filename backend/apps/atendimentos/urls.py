@@ -1,6 +1,11 @@
 from django.urls import path
 
-from apps.atendimentos.views import AtendimentosView, CulturasView, DetalheAtendimentoView
+from apps.atendimentos.views import (
+    AtendimentosView,
+    CulturasView,
+    DetalheAtendimentoView,
+    ProblemasView,
+)
 from apps.atendimentos.views_sync import PullView, PushView
 
 urlpatterns = [
@@ -11,4 +16,5 @@ urlpatterns = [
     path("atendimentos", AtendimentosView.as_view()),
     path("atendimentos/<uuid:id_atendimento>", DetalheAtendimentoView.as_view()),
     path("culturas", CulturasView.as_view()),
+    path("problemas", ProblemasView.as_view()),
 ]

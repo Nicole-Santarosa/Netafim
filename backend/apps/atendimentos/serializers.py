@@ -1,16 +1,22 @@
 from collections import Counter
 
 from django.db import connection
+from django.db.models import F, OuterRef, Subquery
 from rest_framework import serializers
 
 from apps.atendimentos.models import (
     Atendimento,
     AtendimentoCultura,
+    AtendimentoProblema,
     Cultura,
     DestinadoA,
     HistoricoAtendimento,
+    Motivo,
+    ProblemaCategoria,
+    ProblemaSubcategoria,
     SituacaoProjeto,
     Status,
+    TipoVenda,
 )
 from apps.atendimentos.servicos import COLUNAS_ALTERAVEIS
 
@@ -32,8 +38,10 @@ from apps.atendimentos.servicos import COLUNAS_ALTERAVEIS
 # fica sem distribuidor de origem, direto na fila do Netafim Admin. O banco já
 # aceita o campo nulo.
 #
-# Além das colunas, aceita a lista opcional culturas (ids de cultura), que não é
-# coluna do atendimento: o serviço grava cada id em atendimento_cultura.
+# Além das colunas, aceita a lista culturas (ids de cultura) e a lista
+# problemas (categoria e subitem do catálogo), que não são colunas do
+# atendimento: o serviço grava cada cultura em atendimento_cultura e cada
+# problema em atendimento_problema.
 #
 # Chaves que não estão em fields (status, numero_protocolo, id_solicitante,
 # snapshots etc.) são simplesmente ignoradas pelo DRF e não chegam ao
@@ -67,6 +75,46 @@ OBRIGATORIOS_POR_ORIGEM = {
     "netafim": ("area_setor", "nome_produtor", "cidade"),
 }
 
+# Regras por motivo, também só da API (o banco aceita os campos nulos). Vêm do
+# formulário de solicitação: quem relata um defeito (pós-venda e Digital
+# Farming) escolhe o problema no catálogo e descreve o que acontece; quem tira
+# uma dúvida descreve a dúvida; quem pede entrega técnica ou treinamento diz a
+# necessidade. Os campos de texto ficam no mesmo formato de
+# OBRIGATORIOS_POR_ORIGEM e são conferidos no validate, junto com os da origem.
+OBRIGATORIOS_POR_MOTIVO = {
+    "pos_venda": ("descricao_problema",),
+    "digital_farming": ("descricao_problema",),
+    "duvidas": ("descricao_problema",),
+    "entrega_tecnica": ("necessidade",),
+    "treinamento": ("necessidade",),
+}
+
+# Motivos que têm catálogo de problemas. São os mesmos valores que o CHECK de
+# problema_categoria.aplicavel_a aceita: nos outros motivos não existe
+# categoria nenhuma para escolher.
+MOTIVOS_COM_PROBLEMA = (Motivo.POS_VENDA, Motivo.DIGITAL_FARMING)
+
+# Teto da lista de problemas de um atendimento. O catálogo inteiro de um motivo
+# tem menos de 50 combinações, e ninguém relata tudo de uma vez; o teto só
+# impede que um pedido malformado faça a API validar e gravar milhares de itens.
+LIMITE_DE_PROBLEMAS = 30
+
+MENSAGEM_BR_SO_EM_PROJETO = "O Nº do projeto só se aplica ao tipo de venda Projeto."
+
+
+class ProblemaDaAberturaSerializer(serializers.Serializer):
+    """Um item da lista problemas da abertura: a categoria e, quando a
+    categoria tem subitens, o subitem escolhido. A conferência contra o
+    catálogo (existe, está ativo, é do motivo certo) fica no
+    AberturaAtendimentoSerializer, que vê a lista inteira e consulta o banco
+    uma vez só para todos os itens."""
+
+    id_categoria = serializers.IntegerField()
+    # Nulo quando a categoria não tem subitens (Chave de partida, por exemplo).
+    # A chave ausente vale como nulo, para o aplicativo não precisar mandar
+    # "id_subcategoria": null nesses casos.
+    id_subcategoria = serializers.IntegerField(required=False, allow_null=True, default=None)
+
 
 class AberturaAtendimentoSerializer(serializers.ModelSerializer):
     # Ids das culturas do atendimento. O formulário pede ao menos uma cultura em
@@ -75,6 +123,24 @@ class AberturaAtendimentoSerializer(serializers.ModelSerializer):
     # validação de cada id fica em validate_culturas.
     culturas = serializers.ListField(
         child=serializers.IntegerField(), required=True, allow_empty=False
+    )
+
+    # Problemas relatados, cada um gravado como uma linha de
+    # atendimento_problema. Não é coluna do atendimento, como as culturas. A
+    # lista é opcional aqui porque depende do motivo: obrigatória em pós-venda e
+    # Digital Farming, ausente ou vazia nos outros. Essa regra e a conferência
+    # contra o catálogo ficam em _erros_dos_problemas, chamado pelo validate,
+    # porque precisam do motivo e o DRF não chama validate_<campo> quando o
+    # campo vem omitido.
+    problemas = serializers.ListField(
+        child=ProblemaDaAberturaSerializer(),
+        required=False,
+        allow_empty=True,
+        max_length=LIMITE_DE_PROBLEMAS,
+        error_messages={
+            "max_length": f"Informe no máximo {LIMITE_DE_PROBLEMAS} problemas.",
+            "not_a_list": "Informe a lista de problemas.",
+        },
     )
 
     class Meta:
@@ -103,6 +169,7 @@ class AberturaAtendimentoSerializer(serializers.ModelSerializer):
             "qtd_participantes_prevista",
             "data_abertura",
             "culturas",
+            "problemas",
         )
         # Os campos de lista fixa (origem, motivo, area_setor etc.) viram
         # ChoiceField sozinhos, porque o model usa TextChoices. Obrigatórios
@@ -218,6 +285,127 @@ class AberturaAtendimentoSerializer(serializers.ModelSerializer):
             erros["id_cliente"] = MENSAGEM_CLIENTE_DA_CARTEIRA
         return erros
 
+    def _erros_do_motivo(self, dados):
+        """Campos de texto obrigatórios por motivo (OBRIGATORIOS_POR_MOTIVO) e
+        a regra do Nº do projeto. Devolve um dicionário campo -> mensagem,
+        vazio quando está tudo certo.
+
+        O numero_projeto_br continua opcional em todas as origens e motivos,
+        mas só faz sentido em venda de projeto: o BR é o número do projeto na
+        Netafim, e venda regular não tem projeto. Com venda_regular e o campo
+        preenchido, o mais provável é sobra de uma troca de tipo de venda no
+        formulário, então recusar é melhor que gravar um número sem sentido.
+        """
+        motivo = dados.get("motivo")
+        erros = {}
+        for campo in OBRIGATORIOS_POR_MOTIVO.get(motivo, ()):
+            valor = dados.get(campo)
+            # Mesmo critério das regras por origem: ausente, nulo e vazio
+            # contam igual, e "só espaços" já chega aqui como "".
+            if valor is None or valor == "":
+                erros[campo] = f"Obrigatório quando o motivo é {motivo}."
+
+        if dados.get("tipo_venda") == TipoVenda.VENDA_REGULAR and dados.get("numero_projeto_br"):
+            erros["numero_projeto_br"] = MENSAGEM_BR_SO_EM_PROJETO
+        return erros
+
+    def _erros_dos_problemas(self, dados):
+        """Confere a lista problemas contra o motivo e o catálogo. Devolve um
+        dicionário {"problemas": [mensagens]} ou vazio quando está tudo certo.
+
+        As regras, na ordem em que são avaliadas:
+
+        1. Em pós-venda e Digital Farming a lista é obrigatória e precisa de ao
+        menos um item. Nos outros motivos não há catálogo, então a lista tem
+        de vir ausente ou vazia.
+        2. Nenhum par (categoria, subitem) se repete. O banco também barraria
+        pelo índice ux_atend_problema, mas com 409, que o aplicativo lê como
+        atendimento duplicado; por isso a repetição é barrada aqui.
+        3. Cada categoria existe, está ativa, não foi excluída e vale para o
+        motivo do atendimento. O gatilho fn_atend_problema_antes também confere
+        o motivo, mas responde 422 genérico; aqui o erro aponta o campo.
+        4. O subitem, quando vem, é um subitem ativo da própria categoria. Se a
+        categoria tem subitens ativos, escolher um é obrigatório; se não tem,
+        o subitem precisa vir nulo.
+
+        Todas as categorias e subitens citados são lidos com duas consultas,
+        qualquer que seja o tamanho da lista: uma para as categorias e outra
+        para os subitens ativos dessas categorias. A segunda responde às duas
+        perguntas da regra 4 (o subitem pertence e está ativo? a categoria tem
+        algum?) sem consulta por item. As duas passam pelo RLS, que libera o
+        catálogo a qualquer usuário ativo.
+        """
+        motivo = dados.get("motivo")
+        problemas = dados.get("problemas") or []
+
+        if motivo not in MOTIVOS_COM_PROBLEMA:
+            if problemas:
+                return {
+                    "problemas": [
+                        "Problemas só se aplicam aos motivos pos_venda e digital_farming."
+                    ]
+                }
+            return {}
+        if not problemas:
+            return {"problemas": [f"Informe ao menos um problema quando o motivo é {motivo}."]}
+
+        mensagens = []
+
+        pares = [(item["id_categoria"], item["id_subcategoria"]) for item in problemas]
+        repetidos = sorted(
+            {par for par in pares if pares.count(par) > 1}, key=lambda p: (p[0], p[1] or 0)
+        )
+        for id_categoria, id_subcategoria in repetidos:
+            mensagens.append(
+                f"Problema repetido na lista: categoria {id_categoria}, subitem {id_subcategoria}."
+            )
+
+        ids_categoria = {id_categoria for id_categoria, _ in pares}
+        categorias = {
+            categoria.id_categoria: categoria
+            for categoria in ProblemaCategoria.objects.filter(
+                id_categoria__in=ids_categoria, ativa=True, deletado_em__isnull=True
+            )
+        }
+        # Subitens ativos de cada categoria citada, agrupados por categoria.
+        subitens_ativos = {}
+        for id_categoria, id_subcategoria in ProblemaSubcategoria.objects.filter(
+            id_categoria__in=ids_categoria, ativa=True, deletado_em__isnull=True
+        ).values_list("id_categoria", "id_subcategoria"):
+            subitens_ativos.setdefault(id_categoria, set()).add(id_subcategoria)
+
+        # Cada par é avaliado uma vez só, na ordem em que apareceu, para a
+        # mesma mensagem não sair duas vezes quando o item está repetido.
+        for id_categoria, id_subcategoria in dict.fromkeys(pares):
+            categoria = categorias.get(id_categoria)
+            if categoria is None:
+                mensagens.append(f"Categoria inexistente ou fora de uso: {id_categoria}.")
+                continue
+            if categoria.aplicavel_a != motivo:
+                mensagens.append(
+                    f"A categoria {id_categoria} ({categoria.nome}) não se aplica ao motivo "
+                    f"{motivo}."
+                )
+                continue
+            subitens = subitens_ativos.get(id_categoria, set())
+            if id_subcategoria is None:
+                if subitens:
+                    mensagens.append(
+                        f"Escolha o subitem da categoria {id_categoria} ({categoria.nome})."
+                    )
+            elif not subitens:
+                mensagens.append(
+                    f"A categoria {id_categoria} ({categoria.nome}) não tem subitens; "
+                    "envie id_subcategoria nulo."
+                )
+            elif id_subcategoria not in subitens:
+                mensagens.append(
+                    f"O subitem {id_subcategoria} não pertence à categoria {id_categoria} "
+                    "ou está fora de uso."
+                )
+
+        return {"problemas": mensagens} if mensagens else {}
+
     def validate_culturas(self, ids):
         """Recusa ids repetidos e ids de cultura inexistente ou excluída, com o
         erro apontando o campo culturas. Lista ausente ou vazia já foi barrada
@@ -259,11 +447,11 @@ class AberturaAtendimentoSerializer(serializers.ModelSerializer):
         return motivo
 
     def validate(self, dados):
-        """Campos obrigatórios conforme a origem. Dois deles (id_cliente no
-        cliente final e area_setor na Netafim) espelham CHECKs do banco; os
-        outros são regra do formulário, só da API. Junto todos os que faltam
-        numa resposta só, cada um apontando o campo, para o aplicativo marcar
-        tudo de uma vez.
+        """Campos obrigatórios conforme a origem e o motivo, mais a lista de
+        problemas. Dois deles (id_cliente no cliente final e area_setor na
+        Netafim) espelham CHECKs do banco; os outros são regra do formulário,
+        só da API. Junto todos os erros numa resposta só, cada um apontando o
+        campo, para o aplicativo marcar tudo de uma vez.
         """
         origem = dados.get("origem")
         faltando = {}
@@ -279,6 +467,12 @@ class AberturaAtendimentoSerializer(serializers.ModelSerializer):
         # num validate_<campo>, porque o DRF não chama esse método quando o
         # campo vem omitido.
         faltando.update(self._erros_do_distribuidor(dados))
+        # Regras por motivo (texto obrigatório e Nº do projeto) e a lista de
+        # problemas entram na mesma resposta. Nenhuma delas usa um campo das
+        # regras de origem nem do distribuidor, então uma não apaga o erro da
+        # outra.
+        faltando.update(self._erros_do_motivo(dados))
+        faltando.update(self._erros_dos_problemas(dados))
         if faltando:
             raise serializers.ValidationError(faltando)
         return dados
@@ -345,6 +539,9 @@ class AtendimentoDetalheSerializer(serializers.ModelSerializer):
 
     # Culturas ligadas ao atendimento, como lista de {id_cultura, nome}.
     culturas = serializers.SerializerMethodField()
+    # Problemas relatados, como lista de {id_categoria, categoria,
+    # id_subcategoria, subcategoria}. Montada por problemas_por_atendimento.
+    problemas = serializers.SerializerMethodField()
 
     class Meta:
         model = Atendimento
@@ -390,8 +587,16 @@ class AtendimentoDetalheSerializer(serializers.ModelSerializer):
             "data_criacao",
             "data_atualizacao",
             "culturas",
+            "problemas",
         )
         read_only_fields = fields
+
+    def get_problemas(self, atendimento):
+        # Uma consulta só, pela mesma função que o pull usa para a página
+        # inteira, para os dois formatos não divergirem.
+        return problemas_por_atendimento([atendimento.id_atendimento]).get(
+            atendimento.id_atendimento, []
+        )
 
     def get_culturas(self, atendimento):
         # Uma consulta só: os vínculos do atendimento entram como subconsulta
@@ -418,6 +623,92 @@ class CulturaSerializer(serializers.ModelSerializer):
         model = Cultura
         fields = ("id_cultura", "nome")
         read_only_fields = fields
+
+
+def problemas_por_atendimento(ids_atendimento):
+    """Problemas de vários atendimentos numa consulta só, agrupados por
+    atendimento, no formato [{id_categoria, categoria, id_subcategoria,
+    subcategoria}]. Usada pelo detalhe (com um id) e pelo pull (com a página
+    inteira), para não haver uma consulta por atendimento.
+
+    Só entram as linhas de atendimento_problema não excluídas. O nome da
+    categoria e do subitem vem do catálogo mesmo que a categoria tenha sido
+    desligada ou excluída depois: o atendimento continua mostrando o que foi
+    relatado na época, e o catálogo nunca apaga linha de verdade. A ordem é a
+    do formulário: ordem da categoria, depois a do subitem (categoria sem
+    subitem vem antes dos subitens), com nome e id para desempatar.
+
+    Atendimento sem problema não aparece no dicionário; quem chama usa lista
+    vazia. O RLS de atendimento_problema libera as linhas a quem vê o
+    atendimento, então não há filtro de usuário aqui.
+
+    Limitação: o gatilho de atendimento_problema sobe o sync_seq só da própria
+    linha, não o do atendimento. Um problema incluído ou removido depois da
+    abertura (reclassificação) não faz o atendimento descer de novo pelo pull;
+    só chega ao aparelho quando o atendimento mudar por outro motivo, ou pelo
+    GET do detalhe, que lê a tabela na hora. Na abertura não há esse problema,
+    porque as linhas nascem na mesma transação do atendimento.
+    """
+    if not ids_atendimento:
+        return {}
+    categoria = ProblemaCategoria.objects.filter(id_categoria=OuterRef("id_categoria"))
+    subitem = ProblemaSubcategoria.objects.filter(id_subcategoria=OuterRef("id_subcategoria"))
+    linhas = (
+        AtendimentoProblema.objects.filter(
+            id_atendimento__in=ids_atendimento, deletado_em__isnull=True
+        )
+        .annotate(
+            categoria=Subquery(categoria.values("nome")[:1]),
+            ordem_categoria=Subquery(categoria.values("ordem")[:1]),
+            subcategoria=Subquery(subitem.values("descricao")[:1]),
+            ordem_subcategoria=Subquery(subitem.values("ordem")[:1]),
+        )
+        .order_by(
+            "id_atendimento",
+            "ordem_categoria",
+            "categoria",
+            "id_categoria",
+            # Sem subitem, a ordem vem nula; o PostgreSQL põe nulo por último
+            # na ordem crescente, então pedimos nulos primeiro de propósito.
+            F("ordem_subcategoria").asc(nulls_first=True),
+            "subcategoria",
+            "id_subcategoria",
+        )
+        .values("id_atendimento", "id_categoria", "categoria", "id_subcategoria", "subcategoria")
+    )
+    problemas = {}
+    for linha in linhas:
+        id_atendimento = linha.pop("id_atendimento")
+        problemas.setdefault(id_atendimento, []).append(linha)
+    return problemas
+
+
+class ProblemaSubcategoriaCatalogoSerializer(serializers.ModelSerializer):
+    """Um subitem do catálogo de problemas, dentro da categoria: só leitura."""
+
+    class Meta:
+        model = ProblemaSubcategoria
+        fields = ("id_subcategoria", "descricao", "ordem")
+        read_only_fields = fields
+
+
+class ProblemaCategoriaCatalogoSerializer(serializers.ModelSerializer):
+    """Uma categoria do catálogo de problemas com os subitens dela, para o
+    formulário de abertura: só leitura. Os subitens não são buscados aqui (seria
+    uma consulta por categoria): a view entrega cada categoria já com a lista
+    pronta em subcategorias_ativas."""
+
+    subcategorias = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProblemaCategoria
+        fields = ("id_categoria", "nome", "aplicavel_a", "ordem", "subcategorias")
+        read_only_fields = fields
+
+    def get_subcategorias(self, categoria):
+        return ProblemaSubcategoriaCatalogoSerializer(
+            categoria.subcategorias_ativas, many=True
+        ).data
 
 
 class HistoricoAtendimentoSerializer(serializers.ModelSerializer):

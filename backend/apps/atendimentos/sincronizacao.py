@@ -39,6 +39,7 @@ from apps.atendimentos.models import (
 from apps.atendimentos.serializers import (
     AtendimentoDetalheSerializer,
     HistoricoAtendimentoSerializer,
+    problemas_por_atendimento,
 )
 
 LIMITE_PADRAO = 200
@@ -61,6 +62,11 @@ class _RegistroDoPull(AtendimentoDetalheSerializer):
     então o sync_seq dele não sobe. Por isso esses eventos só chegam no pull
     quando o atendimento mudar por outro motivo. O app também os recebe quando
     abre o detalhe online (GET), que sempre lê o histórico direto da tabela.
+
+    A mesma limitação vale para os problemas: incluir ou remover uma linha de
+    atendimento_problema depois da abertura sobe só o sync_seq dela, não o do
+    atendimento, então a mudança não desce sozinha pelo pull. Na abertura não
+    há esse problema, porque as linhas nascem na mesma transação.
     """
 
     historico = serializers.SerializerMethodField()
@@ -70,6 +76,12 @@ class _RegistroDoPull(AtendimentoDetalheSerializer):
 
     def get_culturas(self, atendimento):
         return self.context["culturas"].get(atendimento.id_atendimento, [])
+
+    def get_problemas(self, atendimento):
+        # Mesmo formato do detalhe. Problema incluído ou removido depois da
+        # abertura não sobe o sync_seq do atendimento e por isso não desce
+        # sozinho por aqui (ver problemas_por_atendimento).
+        return self.context["problemas"].get(atendimento.id_atendimento, [])
 
     def get_historico(self, atendimento):
         # Mesmo serializer do GET do detalhe, para o formato ser idêntico.
@@ -99,10 +111,11 @@ def pull_atendimentos(desde=0, limite=LIMITE_PADRAO):
           "tem_mais": false,
         }
 
-    No máximo três consultas ao banco, qualquer que seja o tamanho da página:
-    uma para os atendimentos, outra para as culturas e outra para o histórico
-    dos que não foram removidos (as duas últimas não acontecem se a página só
-    tiver tombstones ou vier vazia). O tombstone não leva histórico.
+    No máximo quatro consultas ao banco, qualquer que seja o tamanho da página:
+    uma para os atendimentos e uma para cada lista dos que não foram removidos
+    (culturas, problemas e histórico). As três últimas não acontecem se a
+    página só tiver tombstones ou vier vazia. O tombstone não leva histórico,
+    culturas nem problemas.
     """
     _validar_inteiro("desde", desde, minimo=0)
     _validar_inteiro("limite", limite, minimo=1, maximo=LIMITE_MAXIMO)
@@ -118,6 +131,7 @@ def pull_atendimentos(desde=0, limite=LIMITE_PADRAO):
     ids_ativos = [a.id_atendimento for a in ativos]
     contexto = {
         "culturas": _culturas_por_atendimento(ids_ativos),
+        "problemas": problemas_por_atendimento(ids_ativos),
         "historico": _historico_por_atendimento(ids_ativos),
     }
     registros = _RegistroDoPull(ativos, many=True, context=contexto).data
