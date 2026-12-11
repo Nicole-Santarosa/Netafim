@@ -19,11 +19,12 @@ class NavegacaoDoAtendimentoTest {
         nivel: String = "usuario",
         idOrganizacao: Int? = null,
         permissoes: Set<String> = emptySet(),
+        telefone: String? = null,
     ) = Usuario(
         id = 7,
         nome = "Pessoa Teste",
         email = "pessoa@exemplo.com",
-        telefone = null,
+        telefone = telefone,
         situacao = "ativo",
         perfil = tipo?.let { Perfil(id = 1, nome = "Perfil", tipoOrganizacao = it, nivel = nivel) },
         organizacao = tipo?.let { Organizacao(tipo = it, id = idOrganizacao, nome = "Org") },
@@ -46,6 +47,18 @@ class NavegacaoDoAtendimentoTest {
         assertEquals(TipoDeOrganizacao.NETAFIM, convertido.tipoDeOrganizacao)
         assertNull(convertido.idDaOrganizacao)
         assertTrue(convertido.ehAdmin)
+    }
+
+    @Test
+    fun `telefone do cadastro vai para a sessao do atendimento`() {
+        val convertido = usuario("cliente", idOrganizacao = 2, telefone = "+5516988880000").paraUsuarioDaSessao()!!
+        assertEquals("+5516988880000", convertido.telefone)
+    }
+
+    @Test
+    fun `cadastro sem telefone ou com telefone em branco fica sem telefone na sessao`() {
+        assertNull(usuario("cliente", idOrganizacao = 2).paraUsuarioDaSessao()!!.telefone)
+        assertNull(usuario("cliente", idOrganizacao = 2, telefone = "   ").paraUsuarioDaSessao()!!.telefone)
     }
 
     @Test

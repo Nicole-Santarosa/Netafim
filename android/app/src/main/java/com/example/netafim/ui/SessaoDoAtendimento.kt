@@ -32,6 +32,8 @@ internal fun Usuario.paraUsuarioDaSessao(): UsuarioDaSessao? {
         idDaOrganizacao = if (tipo == TipoDeOrganizacao.NETAFIM) null else organizacao?.id,
         ehAdmin = perfil?.ehAdmin == true,
         permissoes = permissoes,
+        // Telefone em branco conta como sem telefone, para a abertura pedir o contato.
+        telefone = telefone?.trim()?.takeIf { it.isNotEmpty() },
     )
 }
 
