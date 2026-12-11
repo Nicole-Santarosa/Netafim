@@ -126,4 +126,92 @@ class SolicitacaoDeAberturaTest {
             AreaDoSetor.entries.map { it.codigo },
         )
     }
+
+
+    // Campos novos (Nº do projeto, descrição e problemas). Os testes usam copy sobre a solicitação padrão: o copy
+    // passa pelo construtor, então o init roda de novo com os valores trocados.
+
+    @Test
+    fun camposNovosTemValorPadraoESolicitacaoAntigaContinuaValida() {
+        // Prova que o contrato é aditivo: quem monta a solicitação sem os campos novos continua compilando e
+        // recebe os três vazios.
+        val pedido = solicitacao()
+        assertEquals("", pedido.numeroProjetoBr)
+        assertEquals("", pedido.descricao)
+        assertEquals(emptyList<ProblemaDaSolicitacao>(), pedido.problemas)
+    }
+
+    @Test
+    fun numeroDoProjetoComTipoProjetoEAceito() {
+        // Prova o caso válido do BR: venda de projeto com o número preenchido.
+        val pedido = solicitacao(tipoVenda = TipoVenda.PROJETO).copy(numeroProjetoBr = "BR-12345")
+        assertEquals("BR-12345", pedido.numeroProjetoBr)
+    }
+
+    @Test
+    fun numeroDoProjetoComVendaRegularERecusado() {
+        // Prova que o modelo espelha a regra da API: o BR só se aplica ao tipo de venda Projeto.
+        val erro = assertThrows(IllegalArgumentException::class.java) {
+            solicitacao(tipoVenda = TipoVenda.VENDA_REGULAR).copy(numeroProjetoBr = "BR-12345")
+        }
+        assertEquals("O Nº do projeto só se aplica ao tipo de venda Projeto.", erro.message)
+    }
+
+    @Test
+    fun numeroDoProjetoSoComEspacosEAceitoComVendaRegular() {
+        // Prova que texto só com espaços conta como não informado, e por isso não esbarra na regra do BR.
+        val pedido = solicitacao(tipoVenda = TipoVenda.VENDA_REGULAR).copy(numeroProjetoBr = "   ")
+        assertEquals(TipoVenda.VENDA_REGULAR, pedido.tipoVenda)
+    }
+
+    @Test
+    fun problemasEmMotivoSemCatalogoSaoRecusados() {
+        // Prova que só pós-venda e Digital Farming aceitam problemas, em todos os outros motivos de abertura.
+        val motivosSemCatalogo = listOf(
+            MotivoAtendimento.DUVIDAS,
+            MotivoAtendimento.ENTREGA_TECNICA,
+            MotivoAtendimento.TREINAMENTO,
+            MotivoAtendimento.PROGRAMACAO_FEIRAS,
+        )
+        for (motivo in motivosSemCatalogo) {
+            val erro = assertThrows(IllegalArgumentException::class.java) {
+                solicitacao(motivo = motivo).copy(problemas = listOf(ProblemaDaSolicitacao(1, 2)))
+            }
+            assertEquals("Problemas só se aplicam aos motivos Pós-venda e Digital Farming.", erro.message)
+        }
+    }
+
+    @Test
+    fun problemasEmPosVendaSaoAceitosInclusiveComSubitemNulo() {
+        // Prova o caso válido: um problema com subitem e outro de categoria sem subitem (subitem nulo).
+        val problemas = listOf(ProblemaDaSolicitacao(1, 2), ProblemaDaSolicitacao(4, null))
+        val pedido = solicitacao(motivo = MotivoAtendimento.POS_VENDA).copy(problemas = problemas)
+        assertEquals(problemas, pedido.problemas)
+    }
+
+    @Test
+    fun problemasEmDigitalFarmingSaoAceitos() {
+        // Prova que o segundo motivo com catálogo também aceita a lista.
+        val pedido = solicitacao(motivo = MotivoAtendimento.DIGITAL_FARMING)
+            .copy(problemas = listOf(ProblemaDaSolicitacao(7, null)))
+        assertEquals(1, pedido.problemas.size)
+    }
+
+    @Test
+    fun parDeProblemaRepetidoERecusado() {
+        // Prova que o mesmo par (categoria, subitem) não pode aparecer duas vezes, como no índice único do banco.
+        val erro = assertThrows(IllegalArgumentException::class.java) {
+            solicitacao().copy(
+                problemas = listOf(ProblemaDaSolicitacao(1, 2), ProblemaDaSolicitacao(4, null), ProblemaDaSolicitacao(1, 2)),
+            )
+        }
+        assertEquals("Os problemas da solicitação não podem se repetir.", erro.message)
+    }
+
+    @Test
+    fun mesmaCategoriaComSubitensDiferentesNaoERepeticao() {
+        // Prova que a unicidade é do par, não da categoria: dois subitens da mesma categoria são válidos.
+        val pedido = solicitacao().copy(problemas = listOf(ProblemaDaSolicitacao(1, 2), ProblemaDaSolicitacao(1, 3)))
+        assertEquals(2, pedido.problemas.size)
+    }
 }
