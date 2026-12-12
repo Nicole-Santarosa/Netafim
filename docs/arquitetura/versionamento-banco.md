@@ -133,7 +133,7 @@ A tabela abaixo reproduz o **último estado documentado** na Documentação Téc
 | 016 | Auditoria de domínio de e-mail registrada como aplicada em 21/11, PR #33; conferir ambiente se necessário. | Manter a ressalva documental. |
 | 017–018 | Registro/revogação de notificações; aplicação compartilhada não confirmada. | Confirmar antes de qualquer ação. |
 | 019 | `sync_seq` em histórico validado localmente em PostgreSQL 16 em 26/11; branch Douglas, sem PR e não aplicado no banco real segundo a fonte. | Não tratar como migration central aplicada. |
-| 020 | Idempotência central `sync_operacao` em desenvolvimento na branch Douglas, sem PR/validação/aplicação comprovada no estado conhecido. | Continua sem comprovação de aplicação. |
+| 020 | Idempotência central `sync_operacao` em desenvolvimento na branch Douglas, sem PR/validação/aplicação comprovada. | Continua sem comprovação de aplicação. |
 | 021 | Policy WITH CHECK de INSERT no PR #44 draft/review, não aplicada no estado registrado. | Não declarar aplicada. |
 | 022 | `data_conclusao` no PR #50 draft, não aplicada no estado registrado. | Não declarar aplicada. |
 | 023 | Pseudonimização registrada como aplicada no Supabase em 29/11; hash/rollback precisam de confirmação. | Preservar a ressalva de hash/rollback. |
@@ -148,17 +148,13 @@ Não crie nem aplique uma migration apenas porque seu número aparece nesta tabe
 
 O Room tem versionamento próprio, independente da numeração das migrations PostgreSQL. Não use os números SQL para nomear ou ordenar migrations Room.
 
-Conforme a implementação da Pessoa 4:
+Conforme o Plano da Pessoa 4 e a Documentação Técnica de 11/12/2026:
 
-- A versão atual do Room é **8**;
-- A migração **7 → 8** foi implementada;
-- A migração contempla a evolução da persistência local do aplicativo, incluindo as estruturas do catálogo local de problemas;
-- A atualização preserva os dados existentes, sem apagar e recriar o banco;
-- A migração foi validada por testes instrumentados no Android.
-
-Na validação registrada em 13/12/2026, a execução de `:app:connectedDebugAndroidTest` foi concluída com sucesso no dispositivo Moto G60, Android 12: **118 testes executados, 0 falhas e 0 testes ignorados**.
-
-O catálogo local de problemas mantém categorias e subcategorias, com associação entre elas e ordenação preservada. A consulta das categorias considera o motivo do atendimento, enquanto a consulta das subcategorias considera a categoria selecionada. A atualização do catálogo é transacional e uma resposta vazia não deve apagar o catálogo anteriormente armazenado.
+- a versão Room identificada no código examinado é **7**;
+- a migração **7 → 8** está planejada para o catálogo local de problemas e a classificação de operações antigas incompatíveis; a fonte consultada não comprova que ela já esteja implementada;
+- a migration deve preservar atendimentos, payloads, fila/operações e dados locais existentes; não se deve apagar e recriar o banco;
+- a alteração exige atualizar o schema exportado e testar a migração instrumentada;
+- operações antigas incompatíveis devem ser classificadas com estado de erro e diagnóstico, preservando atendimento, payload, operação e UUID. A migration não deve inventar respostas nem reenviar automaticamente esses casos.
 
 Toda mudança futura no schema Room requer incrementar a versão, implementar uma migration compatível e testar a atualização a partir das versões suportadas. A versão corrente deve ser confirmada no código da branch antes de abrir uma nova migration.
 
@@ -166,7 +162,7 @@ Toda mudança futura no schema Room requer incrementar a versão, implementar um
 
 O contrato vigente de sincronização é `docs/api/sync.md`, que descreve as rotas `GET /api/v1/sync/pull` e `POST /api/v1/sync/push`, e informa que ambas estão implementadas e testadas contra PostgreSQL local. A documentação técnica registra que as rotas estão na `main` desde 05/12/2026.
 
-Não use a proposta histórica `contrato-sincronizacao-proposta.md` como contrato de implementação quando divergir de `sync.md`. A própria Documentação Técnica de 11/12 classifica essa proposta como referência histórica, substituída nas partes divergentes pelo contrato vigente.
+Não use a proposta histórica `contrato-sincronizacao-proposta.md` como contrato de implementação quando divergir de `sync.md). A própria Documentação Técnica de 11/12 classifica essa proposta como referência histórica, substituída nas partes divergentes pelo contrato vigente.
 
 Pontos de versionamento relacionados à sincronização:
 - A migration 019 (`sync_seq` em `historico_atendimento`) está documentada como validada localmente, mas não aplicada no banco real no estado conhecido.
