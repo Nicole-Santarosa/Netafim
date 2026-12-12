@@ -5,6 +5,8 @@ import java.time.Instant
 // Dados para abrir um atendimento. Os tipos são os mesmos do formulário de abertura do app: texto não
 // informado fica vazio (o repositório não envia campo vazio), as escolhas de lista vão como ids e a área ou
 // setor vai como enum (nula fora da origem Netafim).
+// Os três últimos campos (numeroProjetoBr, descricao e problemas) têm valor padrão para quem já monta a
+// solicitação sem eles continuar compilando e valendo como antes.
 data class SolicitacaoDeAbertura(
     // UUID gerado pelo aparelho. Reenviar o mesmo id não duplica o atendimento.
     val id: String,
@@ -28,6 +30,17 @@ data class SolicitacaoDeAbertura(
     val culturas: Set<Int>,
     // Relógio do aparelho no momento da abertura.
     val abertoEm: Instant,
+    // Nº do projeto (BR). Vazio significa não informado. Só vale com o tipo de venda Projeto: a API recusa o
+    // número com Venda regular (o init abaixo espelha a regra).
+    val numeroProjetoBr: String = "",
+    // Texto livre do formulário; vazio significa não informado. Guarda o descritivo do problema ou da dúvida nos
+    // motivos pos_venda, digital_farming e duvidas, e a necessidade nos motivos entrega_tecnica e treinamento.
+    // O modelo tem um campo só porque o formulário mostra um campo só; quem monta o payload escolhe a chave pelo
+    // motivo (descricao_problema ou necessidade).
+    val descricao: String = "",
+    // Problemas escolhidos no catálogo. Só vale nos motivos pos_venda e digital_farming, que são os que têm
+    // catálogo; nos outros fica vazia. Cada par (categoria, subitem) aparece uma vez só.
+    val problemas: List<ProblemaDaSolicitacao> = emptyList(),
 ) {
     // O app nunca cria um atendimento com um valor que ele mesmo não entende: DESCONHECIDO só existe para
     // registros que vieram do servidor.
@@ -47,5 +60,25 @@ data class SolicitacaoDeAbertura(
         if (origem == OrigemAtendimento.DISTRIBUIDOR) {
             require(idDistribuidorOrigem != null) { "A origem Distribuidor exige o idDistribuidorOrigem." }
         }
+        // Daqui para baixo, só a forma dos campos novos. Se eles são obrigatórios para o motivo é regra da
+        // validação do formulário e do repositório, não do modelo: uma solicitação sem descrição ainda é
+        // estruturalmente válida.
+        // Mesma regra da API: o Nº do projeto só faz sentido em venda de projeto. Texto só com espaços conta como
+        // não informado, porque é assim que o payload trata (não envia o campo).
+        if (numeroProjetoBr.isNotBlank()) {
+            require(tipoVenda == TipoVenda.PROJETO) { "O Nº do projeto só se aplica ao tipo de venda Projeto." }
+        }
+        // Só pós-venda e Digital Farming têm catálogo de problemas; nos outros motivos a API recusa a lista.
+        if (problemas.isNotEmpty()) {
+            require(motivo == MotivoAtendimento.POS_VENDA || motivo == MotivoAtendimento.DIGITAL_FARMING) {
+                "Problemas só se aplicam aos motivos Pós-venda e Digital Farming."
+            }
+        }
+        // O banco tem índice único por atendimento, categoria e subitem; um par repetido seria recusado.
+        require(problemas.size == problemas.toSet().size) { "Os problemas da solicitação não podem se repetir." }
     }
 }
+
+// Um problema escolhido na abertura: a categoria do catálogo e, quando a categoria tem subitens, o subitem.
+// idSubcategoria nulo significa que a categoria não tem subitem.
+data class ProblemaDaSolicitacao(val idCategoria: Int, val idSubcategoria: Int?)

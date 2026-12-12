@@ -70,3 +70,28 @@ Continuam valendo:
 - **Distribuidor e Netafim:** sem "Nome da Fazenda".
 - O motivo define os campos seguintes (seção 3).
 - O app não deve depender só da validação da tela: a API é quem decide.
+
+## 5. Campos novos da solicitação
+
+O modelo compartilhado do app (`:core:modelo`) já define os tipos para o tipo de venda vir primeiro, o Nº do projeto (BR), o problema por categoria e subitem e a descrição. É um acréscimo: os campos novos têm valor padrão e quem já monta a solicitação continua valendo. Tela, banco local e repositório ainda não usam esses campos.
+
+Campos novos de `SolicitacaoDeAbertura` (vazio significa não informado):
+
+| Campo | Tipo | Padrão | Uso |
+|---|---|---|---|
+| `numeroProjetoBr` | `String` | `""` | Nº do projeto (BR). Só vale com tipo de venda Projeto. |
+| `descricao` | `String` | `""` | Descritivo do problema ou da dúvida (`pos_venda`, `digital_farming`, `duvidas`) ou a necessidade (`entrega_tecnica`, `treinamento`). Quem monta o payload escolhe a chave pelo motivo: `descricao_problema` ou `necessidade`. |
+| `problemas` | `List<ProblemaDaSolicitacao>` | lista vazia | Problemas escolhidos no catálogo. Só vale em `pos_venda` e `digital_farming`. |
+
+`ProblemaDaSolicitacao(idCategoria: Int, idSubcategoria: Int?)`: um problema da abertura. `idSubcategoria` nulo quando a categoria não tem subitem.
+
+Tipos do catálogo de problemas (`GET /api/v1/problemas`), em `Catalogos.kt`:
+
+- `CategoriaDeProblema(id, nome, aplicavelA: MotivoAtendimento, subcategorias: List<SubcategoriaDeProblema>)`. `aplicavelA` só pode ser `POS_VENDA` ou `DIGITAL_FARMING`; `subcategorias` vazia significa que a categoria não tem subitem.
+- `SubcategoriaDeProblema(id, descricao)`.
+- As listas chegam da API já ordenadas e essa ordem deve ser preservada.
+
+Regras do `init` (só a forma dos dados, com `require`; se um campo é obrigatório para o motivo é regra da validação do formulário e do repositório):
+
+- `SolicitacaoDeAbertura`: `numeroProjetoBr` preenchido (não só espaços) exige tipo de venda `PROJETO`; `problemas` não vazia exige motivo `POS_VENDA` ou `DIGITAL_FARMING`; nenhum par (categoria, subitem) repetido.
+- `CategoriaDeProblema`: recusa `aplicavelA` fora de `POS_VENDA` e `DIGITAL_FARMING`, inclusive `DESCONHECIDO`.
