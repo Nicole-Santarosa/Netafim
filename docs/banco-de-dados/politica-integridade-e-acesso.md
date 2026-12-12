@@ -1,89 +1,115 @@
-# Política de integridade e acesso — Netafim
+# Política de integridade e acesso: Netafim
 
-> **Fonte principal:** `MER e DER.pdf`, páginas 19–23 e Anexo B (página 48), complementado pela documentação técnica.
+> **Fontes:** `MER e DER.pdf` (páginas 19 a 23 e Anexo B, página 48) e o código da `main`: base `infra/db/base/001_schema_inicial.sql` e migrações em `infra/db/migracoes/`.
 >
-> **Objetivo:** registrar as regras de integridade, estados de atendimento, visibilidade por perfil, proteção de relatórios, arquivos e auditoria previstos no modelo de dados.
+> **Objetivo:** registrar as regras de integridade, os estados do atendimento, a visibilidade por perfil, a proteção de relatórios, arquivos e auditoria, e onde cada regra está no banco.
+>
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`.
 
 ## 1. Princípios
 
-O modelo prevê que regras essenciais sejam garantidas no PostgreSQL, além das validações feitas pela API Django REST Framework. Assim, uma escrita feita por API, script de manutenção ou painel não deve conseguir violar as regras protegidas por constraints e gatilhos.
+As regras essenciais ficam no PostgreSQL, além das validações da API Django REST Framework. Uma escrita pela API não consegue violar as regras protegidas por CHECK, FK, índice único e gatilho. Uma escrita pelo SQL Editor também não, salvo nas travas que só valem para a sessão da API (`fn_usuario_protege`).
 
-A visibilidade dos dados é aplicada por Row Level Security (RLS) no banco e também pela API.
+A visibilidade é aplicada por Row Level Security (RLS) no banco e também pela API. A API conecta como `app_django`, sem `BYPASSRLS`, e informa o usuário logado em `app.current_user_id` a cada transação.
 
-> Este documento descreve o que o MER/DER especifica. A existência efetiva de cada constraint, trigger, policy RLS ou função deve ser confirmada nos scripts SQL aplicados e no ambiente.
+Estados usados neste texto:
+- **na base**: está em `001_schema_inicial.sql`, que já está aplicada no Supabase (`infra/db/README.md`).
+- **aplicada** ou **não aplicada**: migração com arquivo na `main`, com o estado no Supabase conforme `infra/db/README.md` e a tabela "Estado das migrações" de `docs/modulos/acesso.md`.
+- **previsto**: está no MER/DER, sem código conferido aqui.
 
 ## 2. Regras de integridade do banco
 
-| Regra | Tabela(s) | Mecanismo descrito |
+Salvo indicação, tudo nesta tabela está na base.
+
+| Regra | Tabela(s) | Mecanismo |
 |---|---|---|
-| Um vínculo organizacional por usuário | USUARIO | CHECK impede `id_cliente` e `id_distribuidor` simultâneos; `tipo_organizacao` deve corresponder ao vínculo |
-| Aprovação de cadastro | USUARIO, DOMINIO_EMAIL_CORPORATIVO | CHECK: usuário ativo exige `id_perfil` e `tipo_organizacao`; gatilho exige domínio corporativo ativo para Netafim/Distribuidor |
-| Atendimento de cliente final | ATENDIMENTO | CHECK: `origem = cliente_final` exige `id_cliente` |
-| Atendimento da Netafim | ATENDIMENTO | CHECK: `origem = netafim` exige `area_setor` de lista permitida |
-| Destinação a distribuidor | ATENDIMENTO | CHECK: `destinado_a = distribuidor` exige `id_distribuidor` |
+| Um vínculo organizacional por usuário | USUARIO | CHECK `ck_usuario_organizacao`: tipo de organização coerente com `id_cliente` ou `id_distribuidor`, nunca os dois |
+| Perfil coerente com a organização | USUARIO, PERFIL | FK composta `fk_usuario_perfil (id_perfil, tipo_organizacao)` |
+| Aprovação de cadastro | USUARIO, DOMINIO_EMAIL_CORPORATIVO | CHECK `ck_usuario_ativo_completo`: ativo exige perfil e organização. Gatilho `fn_usuario_antes`: Netafim e distribuidor exigem domínio de e-mail ativo |
+| Campos sensíveis do usuário | USUARIO | Gatilho `fn_usuario_protege`, só na sessão do `app_django`: perfil, organização e aprovação só pelo Netafim Admin; contadores de login só por `fn_registrar_login` |
+| Último Netafim Admin ativo | USUARIO | Gatilho `trg_usuario_ultimo_admin`, migração 024 (**não aplicada**). Até lá a regra vale só na API |
+| Atendimento de cliente final | ATENDIMENTO | CHECK `ck_atend_cliente_final`: `origem = cliente_final` exige `id_cliente` |
+| Atendimento da Netafim | ATENDIMENTO | CHECK `ck_atend_area_netafim`: `origem = netafim` exige `area_setor`, de lista fechada |
+| Destinação a distribuidor | ATENDIMENTO | CHECK `ck_atend_destino`: `destinado_a = distribuidor` exige `id_distribuidor` |
 | Propriedade pertence ao cliente | ATENDIMENTO, PROPRIEDADE | FK composta `(id_propriedade, id_cliente)` e CHECK que exige cliente quando há propriedade |
-| Protocolo | ATENDIMENTO | Gatilho gera `OS-####`, ignora valor enviado e impede alteração posterior |
-| Transições de status | ATENDIMENTO | Gatilho permite apenas transições definidas na máquina de estados |
-| Encerramento | ATENDIMENTO, PESQUISA_SATISFACAO | `encerrado` exige data de encerramento e pesquisa respondida; `encerrado_sem_avaliacao` só após vencer prazo |
-| Autoria do histórico | HISTORICO_ATENDIMENTO | CHECK condiciona `id_usuario_responsavel` a `origem_evento`; gatilho bloqueia UPDATE/DELETE |
-| Um agendamento ativo | AGENDAMENTO | Índice único parcial por `id_atendimento` onde status = ativo |
-| Categoria/subcategoria coerentes | ATENDIMENTO_PROBLEMA, PROBLEMA_SUBCATEGORIA | FK composta, índice único para combinação e gatilho de compatibilidade com motivo |
-| Referência do envio | ENVIO_COMUNICACAO | CHECK exige exatamente uma FK entre agendamento e PDF, coerente com o tipo |
-| Especialista responsável | RELATORIO_ESPECIALISTA | Índice único parcial permite no máximo um responsável; constraint trigger adiado exige pelo menos um na finalização |
-| Finalização de relatório | RELATORIO_ATENDIMENTO | Gatilho valida campos exigidos pelo motivo, responsável, evidências e assinaturas |
-| Edição após finalização | RELATORIO_ATENDIMENTO, RELATORIO_VERSAO | Somente Administrador Netafim pode editar; versão anterior é copiada para RELATORIO_VERSAO |
-| Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho valida que é o responsável |
-| Integridade da assinatura | ASSINATURA | Banco calcula versão e hash; UNIQUE por atendimento, tipo de assinante e versão |
-| Evidências | EVIDENCIA | CHECK de tipo, origem, etapa, tamanho e formato; download só após varredura limpa |
-| Respostas únicas | RESPOSTA_SATISFACAO, RESPOSTA_PERGUNTA_FORMULARIO | UNIQUE por pesquisa/pergunta e atendimento/pergunta |
+| Protocolo | ATENDIMENTO | Gatilho gera `OS-####`, ignora o valor enviado e impede alteração |
+| Transições de status | ATENDIMENTO | Gatilho `fn_atendimento_antes` (versão da migração 013) permite só as transições da seção 3 |
+| Encerramento | ATENDIMENTO, PESQUISA_SATISFACAO | `encerrado` exige pesquisa respondida; `encerrado_sem_avaliacao` só depois do prazo e sem resposta; CHECK exige data de encerramento |
+| Data de conclusão | ATENDIMENTO | Hoje o gatilho só preenche quando vazia. A migração 022 (**não aplicada**) grava o relógio do servidor e impede mudança depois |
+| Autoria do histórico | HISTORICO_ATENDIMENTO | CHECK condiciona `id_usuario_responsavel` a `origem_evento`; gatilhos recusam UPDATE, DELETE e TRUNCATE |
+| Um agendamento ativo | AGENDAMENTO | Índice único parcial por `id_atendimento` onde status = ativo; o gatilho cancela o ativo anterior |
+| Categoria e subcategoria coerentes | ATENDIMENTO_PROBLEMA, PROBLEMA_SUBCATEGORIA | FK composta, índice único da combinação e gatilho que confere a categoria com o motivo |
+| Referência do envio | ENVIO_COMUNICACAO | CHECK exige exatamente uma FK, agendamento ou PDF, coerente com o tipo |
+| Especialista responsável | RELATORIO_ESPECIALISTA | Índice único parcial: no máximo um responsável. Constraint trigger adiado: pelo menos um no relatório finalizado |
+| Finalização de relatório | RELATORIO_ATENDIMENTO | `fn_valida_finalizacao`: campos exigidos pelo motivo, responsável, evidências e assinaturas do conteúdo atual |
+| Edição após finalização | RELATORIO_ATENDIMENTO, RELATORIO_VERSAO | Só o Netafim Admin edita o conteúdo; a versão anterior vai para RELATORIO_VERSAO, que é somente inserção |
+| Exclusão de relatório finalizado, evidências e assinaturas depois da finalização | RELATORIO_ATENDIMENTO, EVIDENCIA, ASSINATURA | Migração 026 (**não aplicada**): só Netafim Admin ou sistema |
+| Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho exige que seja o responsável. A 026 (**não aplicada**) exige também que ele mesmo grave |
+| Integridade da assinatura | ASSINATURA | O banco calcula versão e hash e recusa alteração do que foi assinado. Índice único parcial por atendimento, tipo de assinante e versão |
+| Evidências | EVIDENCIA | CHECK de etapa, tipo, origem, tamanho, MIME, hash e formato da `storage_key` |
+| Respostas únicas | RESPOSTA_SATISFACAO, RESPOSTA_PERGUNTA_FORMULARIO | UNIQUE por pesquisa e pergunta, e por atendimento e pergunta |
 | Uma avaliação por atendimento | PESQUISA_SATISFACAO, AVALIACAO_FORMULARIO | UNIQUE em `id_atendimento` |
-| Perguntas configuráveis | PERGUNTA_FORMULARIO, PERGUNTA_SATISFACAO | UNIQUE de código/versão, índice parcial para versão ativa e limite de cinco perguntas de satisfação ativas |
-| Sessões e convites | TOKEN_ACESSO | Funções do serviço de login emitem, rotacionam e revogam; token armazenado como hash |
-| Auditoria | LOG_AUDITORIA | Banco grava por função de auditoria; cadeia SHA-256 e âncora externa periódica |
-| Sincronização | Tabelas com `sync_seq` | Gatilho atribui sequência global e atualiza `data_atualizacao`; exclusão lógica propaga tombstone |
-| Domínios fechados | Colunas enumeradas | CHECK em campos com listas fechadas, como status, origem, motivo e tipos |
-| Arquivos privados | EVIDENCIA, ASSINATURA, RELATORIO_PDF | Banco guarda `storage_key` e hash, não URL; link é gerado sob demanda |
-| Visibilidade | Tabelas de atendimento | RLS conforme perfil, organização, vínculo e autoria |
+| Perguntas configuráveis | PERGUNTA_FORMULARIO, PERGUNTA_SATISFACAO | Formulário: UNIQUE de código e versão e índice parcial da versão ativa. Satisfação: gatilho limita a cinco perguntas ativas |
+| Sessões e convites | TOKEN_ACESSO | Sem privilégio nem policy para a API; só `fn_emitir_token`, `fn_rotacionar_token`, `fn_revogar_token` e `fn_revogar_tokens_usuario` (migração 001, aplicada). Token guardado como hash |
+| Auditoria | LOG_AUDITORIA | Gravação só por `fn_audit`; cadeia SHA-256; somente inserção |
+| Sincronização | Tabelas com `sync_seq` | Gatilho `fn_sync_meta` atribui sequência global (`seq_sync`) e atualiza `data_atualizacao`, ignorando o valor enviado. O tombstone de registro excluído é montado pela API (`docs/api/sync.md`) |
+| Domínios fechados | Colunas enumeradas | CHECK em campos de lista fechada, como status, origem, motivo e tipos |
+| Arquivos privados | EVIDENCIA, ASSINATURA, RELATORIO_PDF | O banco guarda `storage_key` e hash, não URL. Link gerado sob demanda: **previsto** |
+| Visibilidade | Tabelas de atendimento | RLS conforme a seção 4 |
 
 ## 3. Máquina de estados do atendimento
 
-O banco deve recusar transições não previstas. Toda mudança de status gera evento em HISTORICO_ATENDIMENTO.
+O banco recusa transições fora desta tabela (`fn_atendimento_antes`). Toda mudança de status gera evento `status_alterado` em HISTORICO_ATENDIMENTO (`fn_atendimento_depois`).
 
-| Estado atual | Significado | Próximos estados previstos | Evento/condição |
+| Estado atual | Significado | Próximos estados | Quem e o que exige |
 |---|---|---|---|
-| `aberto` | Pedido registrado; protocolo e alerta gerados | `destinado`, `cancelado` | Netafim Admin destina |
-| `destinado` | Definido se Netafim ou distribuidor atende; técnico alocado quando aplicável | `agendado`, `cancelado` | Registro do agendamento |
-| `agendado` | Data marcada e comunicada | `em_atendimento`, `cancelado` | Técnico inicia atendimento |
-| `em_atendimento` | Visita em execução, com ou sem internet | `resolvido`, `cancelado` | Relatório finalizado com assinaturas exigidas |
-| `resolvido` | Relatório finalizado; aguardando avaliação | `encerrado`, `encerrado_sem_avaliacao` | Resposta da pesquisa ou vencimento do prazo |
-| `encerrado` | Ciclo concluído após avaliação | Estado final | Sistema recebe pesquisa respondida |
-| `encerrado_sem_avaliacao` | Encerrado automaticamente após prazo sem resposta | Estado final | Processo automático |
-| `cancelado` | Interrompido antes da resolução | Estado final | Netafim Admin |
+| `aberto` | Pedido registrado; protocolo gerado | `destinado`, `cancelado` | Só o Netafim Admin destina |
+| `destinado` | Definido se Netafim ou distribuidor atende | `agendado`, `cancelado` | Exige um agendamento ativo |
+| `agendado` | Data marcada | `em_atendimento`, `cancelado` | Só o técnico responsável, o Netafim Admin ou o Distribuidor Admin do distribuidor de destino inicia (migração 008, aplicada em 14/11/2026) |
+| `em_atendimento` | Visita em execução | `resolvido`, `cancelado` | Exige o relatório finalizado |
+| `resolvido` | Aguardando avaliação | `encerrado`, `encerrado_sem_avaliacao` | Ver abaixo |
+| `encerrado` | Ciclo concluído com avaliação | Estado final | Exige a pesquisa respondida |
+| `encerrado_sem_avaliacao` | Encerrado sem resposta no prazo | Estado final | Só depois do prazo e sem resposta |
+| `cancelado` | Interrompido antes da resolução | Estado final | Só o Netafim Admin ou o sistema |
 
 Regras complementares:
 
-- Reagendamento não altera o estado do atendimento: cria novo AGENDAMENTO e evento `reagendado`.
-- Edição administrativa de relatório finalizado não reabre atendimento.
-- O modelo registra proposta de prazo de sete dias para avaliação sem resposta, mas o prazo depende de confirmação da Netafim.
+- `cancelado`, `encerrado` e `encerrado_sem_avaliacao` só pelo Netafim Admin ou pelo sistema (`app.acao_sistema`). Em estado final, outros perfis não alteram mais o atendimento.
+- Quando a pesquisa é respondida, o gatilho `fn_pesquisa_depois` passa o atendimento `resolvido` para `encerrado`, como ação do sistema.
+- Hoje `fn_registrar_resposta_pesquisa` não confere quem responde nem o prazo. A migração 022 (**não aplicada**) passa a aceitar só o solicitante logado, com `responder_atendimento`, em atendimento resolvido e dentro do prazo.
+- Prazo da avaliação: `fn_prazo_avaliacao_dias()` devolve 7 dias na base. A migração 012 (**não aplicada**) muda para 30 dias. O mesmo prazo vale para a passagem manual a `encerrado_sem_avaliacao`.
+- Não há encerramento automático agendado: o job foi dispensado pelo grupo (`infra/db/README.md`). A função `fn_encerrar_atendimentos_vencidos()` continua na base, com EXECUTE para `app_django`; a retirada desse EXECUTE está prevista para uma migração 025, sem arquivo na `main`.
+- Reagendamento não muda o status: o novo agendamento ativo cancela o anterior e gera o evento `reagendado`.
+- Depois da abertura, só o Netafim Admin ou o sistema muda a situação do projeto (migração 013, aplicada em 14/11/2026).
+- Edição administrativa de relatório finalizado não reabre o atendimento.
 
 ## 4. Matriz de visibilidade dos atendimentos
 
-A regra é aplicada por RLS e pela API, considerando perfil, organização, vínculo e autoria.
+A regra está em `app_atendimento_visivel_linha` (na base). A policy `atendimento_select` a chama com as colunas da própria linha. As tabelas filhas usam `app_atendimento_visivel` sobre o atendimento ao qual pertencem.
 
-| Perfil | Escopo de atendimentos visíveis |
+| Perfil | Atendimentos visíveis |
 |---|---|
-| Netafim Admin | Todos os atendimentos da plataforma |
-| Netafim Usuário | Atendimentos que abriu e os atribuídos a ele |
-| Distribuidor Admin | Atendimentos destinados ao seu distribuidor, de clientes da sua região/carteira e aqueles em que seu distribuidor é a origem |
-| Distribuidor Usuário | Atendimentos que abriu e os atribuídos a ele |
-| Cliente Admin | Todos os atendimentos da sua empresa |
-| Cliente Usuário | Somente os atendimentos que abriu |
+| Netafim Admin | Todos |
+| Netafim Usuário | Os que abriu e aqueles em que é o técnico responsável |
+| Distribuidor Admin | Os destinados ao seu distribuidor (`id_distribuidor`), os que têm o seu distribuidor como origem (`id_distribuidor_origem`) e os de clientes da sua carteira (`cliente.id_distribuidor`) |
+| Distribuidor Usuário | Os que abriu e aqueles em que é o técnico responsável |
+| Cliente Admin | Todos da própria empresa (`id_cliente`) |
+| Cliente Usuário | Somente os que abriu |
 
-Observação: o escopo do Distribuidor Usuário foi ajustado no modelo para incluir os atendimentos atribuídos a ele, pois precisa consultar os chamados que deve atender.
+Observações:
+
+- Sem usuário logado, ou com conta que não está ativa, nada é visível.
+- A visibilidade usa tipo de organização e nível do perfil, não os códigos `consultar_*` da matriz da seção 5.
+- O Distribuidor Admin não enxerga um atendimento só por tê-lo aberto: precisa da origem, do destino ou do cliente da carteira. O cabeçalho da migração 021 registra esse efeito: sem origem e sem cliente, a abertura feita por ele recebe 403.
+- **Alteração** (`app_atendimento_operavel`): perfis de Netafim e de distribuidor alteram o que enxergam; perfis de cliente, só o que abriram.
+- **Abertura** (policy `atendimento_insert`): exige `abrir_atendimento`, o solicitante é o usuário logado e o usuário de cliente só abre para a própria empresa. A migração 021 (**não aplicada**) acrescenta, para distribuidor, `id_distribuidor_origem` igual ao próprio e cliente nulo ou da carteira.
+- Configuração e catálogos: qualquer usuário ativo lê; só o Netafim Admin altera.
+- Auditoria, pedidos do titular, incidentes e domínios de e-mail: só o Netafim Admin. Com a migração 005 (aplicada em 08/11/2026), `app_django` nem lê `log_auditoria`.
+- Notificações: cada usuário vê e marca só as suas.
 
 ## 5. Permissões funcionais
 
-A matriz abaixo reproduz o Anexo B do MER/DER.
+A matriz abaixo é a do Anexo B do MER/DER e é a carga inicial da base (`perfil_permissao`, em `04_dados_iniciais`). O Netafim Admin pode mudá-la pela API (`PUT perfis/{id}/permissoes`), então o estado atual no Supabase pode ser diferente. Ele não foi conferido aqui.
 
 | Permissão | Netafim Admin | Netafim Usuário | Distribuidor Admin | Distribuidor Usuário | Cliente Admin | Cliente Usuário |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -105,114 +131,121 @@ A matriz abaixo reproduz o Anexo B do MER/DER.
 | Reclassificar atendimento | ✔ | – | – | – | – | – |
 | Editar atendimento finalizado | ✔ | – | – | – | – | – |
 
-\* Distribuidor Admin pode vincular técnicos do próprio distribuidor.
+\* O Distribuidor Admin só vincula técnicos do próprio distribuidor (gatilho `fn_atendimento_antes`).
 
-† O alcance da permissão de responder para perfis de cliente está marcado como pendência de confirmação no MER/DER.
+† O alcance de "Responder atendimento" para perfis de cliente continua pendente de confirmação com a Netafim (pendência 7 do MER/DER).
 
-A permissão de encerrar atendimento foi ajustada: somente Netafim Admin e processo automático encerram o ciclo.
+Encerrar e cancelar, no banco, não dependem desta matriz: o gatilho exige Netafim Admin ou ação do sistema.
 
 ## 6. Cadastro e autenticação
 
-- Todo novo usuário nasce com situação `pendente`, sem perfil e sem organização.
-- O Netafim Admin aprova o usuário e define o vínculo organizacional e o perfil.
-- A aprovação é da pessoa (USUARIO), não da organização CLIENTE/DISTRIBUIDOR.
-- Usuários Netafim e Distribuidor dependem de domínio corporativo ativo.
-- Cliente final passa por validação manual da Netafim.
-- Senhas são armazenadas como hash gerenciado pelo Django; não devem ser recuperáveis pela API.
-- Tokens são armazenados somente como hash SHA-256.
-- Tokens podem ser revogados quando a conta é bloqueada/inativada ou o aparelho é revogado.
-- MFA é previsto como opção; segredo não fica na tabela USUARIO.
+- Autocadastro nasce `pendente`, sem perfil, sem organização e sem aprovação gravada (policy `usuario_insert_cadastro`).
+- O Netafim Admin aprova e define a organização e o perfil. A aprovação é da pessoa (USUARIO), não da organização.
+- Admin de distribuidor ou de cliente cria usuário só na própria organização. No Supabase, a policy `usuario_insert_admin` também exige usuário pendente e de nível Usuário (migração 002, aplicada em 18/11/2026). O arquivo da 002 não está na `main` e a base ainda traz a versão antiga da policy.
+- Usuários de Netafim e de distribuidor dependem de domínio corporativo ativo. Alterações em `dominio_email_corporativo` vão para a auditoria (migração 016, aplicada em 21/11/2026).
+- Senhas guardadas como hash do Django. Com as migrações 004 e 005 (aplicadas em 08/11/2026), a conexão comum da API não lê o hash: só o papel `app_auth`, por função.
+- Tokens guardados só como hash SHA-256.
+- Tokens revogados pelo banco quando a conta fica inativa, bloqueada, recusada ou excluída, e quando o aparelho é revogado.
+- MFA opcional (migração 007, aplicada em 08/11/2026): o segredo fica em `usuario_mfa`, fora de USUARIO, sem privilégio para `app_django`.
+- Detalhes do fluxo em `docs/modulos/acesso.md`.
 
 ## 7. Proteção de relatórios e assinaturas
 
-- Relatório nasce em `rascunho`.
-- A finalização valida os campos obrigatórios definidos em MOTIVO_CAMPO_RELATORIO.
-- A finalização exige especialista responsável, evidências e assinaturas requeridas.
-- Depois de finalizado, somente Administrador Netafim pode editar.
-- Antes da edição, a versão anterior é preservada em RELATORIO_VERSAO.
-- A assinatura preserva a versão e o hash do conteúdo assinado.
-- O especialista que assina deve ser o responsável registrado em RELATORIO_ESPECIALISTA.
-- O modelo registra a decisão de manter assinaturas anteriores após edição administrativa; a exigência de nova assinatura após edição consta como ponto a confirmar.
+Na base:
+- Relatório finalizado não volta a rascunho.
+- A finalização valida os campos obrigatórios de MOTIVO_CAMPO_RELATORIO, o especialista responsável, as evidências e as assinaturas do conteúdo atual.
+- Depois de finalizado, só o Netafim Admin edita o conteúdo e os especialistas. Antes da edição, a versão anterior vai para RELATORIO_VERSAO.
+- A assinatura guarda a versão e o hash do conteúdo assinado, calculados pelo banco.
+- O especialista que assina precisa ser o responsável em RELATORIO_ESPECIALISTA.
+- Assinaturas anteriores ficam depois de uma edição administrativa. Se a edição exige nova assinatura continua pendente (pendência 8 do MER/DER).
+
+Migração 026 (**não aplicada**):
+- exclusão lógica de relatório finalizado só pelo Netafim Admin ou pelo sistema;
+- com o relatório finalizado, evidência nova, mudança de conteúdo da evidência e assinatura nova ou excluída só pelo Netafim Admin ou pelo sistema;
+- assinatura do especialista gravada só por ele mesmo.
 
 ## 8. Evidências e armazenamento de arquivos
 
-- Fotos e vídeos devem ser capturados pela câmera do aplicativo, conforme regra do modelo.
-- Documento extra só é aceito em PDF e na etapa `anexo_extra`.
-- O tamanho previsto é de 1 byte a 1 GiB.
-- O banco guarda chave opaca (`storage_key`) e hash, não URL pública.
-- O arquivo só deve ser liberado para download quando `varredura_status = limpo`.
-- Fotos, vídeos, assinaturas e PDFs ficam em Object Storage privado, separado do banco.
-- A origem de captura registrada no banco é uma declaração do aplicativo; o servidor não consegue provar essa origem apenas pelo metadado.
+Na base (CHECK de EVIDENCIA):
+- Foto e vídeo só com origem `camera_app`. Documento só como anexo, em PDF e na etapa `anexo_extra`.
+- Tamanho de 1 byte a 1 GiB, lista fechada de MIME e hash SHA-256 do arquivo.
+- O banco guarda a chave opaca (`storage_key`) e o hash, não URL. A chave não aceita `..` nem barra inicial.
+- A origem de captura é declarada pelo aplicativo. O servidor não consegue prová-la pelo metadado.
+
+**Previsto**, sem código conferido:
+- liberar download só com `varredura_status = limpo`;
+- fotos, vídeos, assinaturas e PDFs em Object Storage privado, separado do banco.
 
 ## 9. Auditoria
 
-LOG_AUDITORIA registra eventos como:
+LOG_AUDITORIA aceita as ações do CHECK `ck_audit_acao`, entre elas:
 
-- Login bem-sucedido e falho.
-- Logout, bloqueio e alteração de senha.
-- MFA alterado.
-- Cadastro solicitado, aprovado ou recusado.
-- Situação, perfil ou permissões alteradas.
-- Acesso negado.
-- Relatório editado após finalização ou baixado.
-- Evidência baixada e dados exportados.
-- Dispositivo revogado e limpeza remota.
-- Dados anonimizados.
-- Solicitação de titular e incidente registrado.
-- Configuração alterada.
+- login com sucesso e com falha, logout, bloqueio e troca de senha;
+- MFA alterado;
+- cadastro solicitado, aprovado ou recusado;
+- situação, perfil ou permissões alteradas;
+- acesso negado;
+- relatório editado após a finalização ou baixado;
+- evidência baixada e dados exportados;
+- aparelho revogado e limpeza remota;
+- dados anonimizados;
+- pedido de titular e incidente registrado;
+- configuração alterada.
 
-A trilha é encadeada por SHA-256. Uma âncora externa periódica é necessária para detectar remoção dos eventos mais recentes. A aplicação não deve gravar diretamente na tabela; o banco registra por função própria.
+A trilha é encadeada por SHA-256 e somente inserção. A API não grava direto na tabela: o banco grava por gatilhos e funções, e a API chama `fn_audit`. `detalhes` não aceita e-mail nem chaves de segredo. Uma âncora externa periódica (`fn_ancora_auditoria`) é necessária para detectar a remoção dos eventos mais recentes; a exportação dela não está implementada. Quem grava cada evento está em `docs/modulos/acesso.md`.
 
 ## 10. LGPD e retenção: propostas e decisões pendentes
 
-O MER/DER ressalta que o modelo não substitui validação jurídica. Os itens abaixo ainda dependem de decisão da Netafim, jurídico ou DPO:
+O MER/DER ressalta que o modelo não substitui validação jurídica. Dependem de decisão da Netafim, do jurídico ou do DPO:
 
-- Base legal adequada para cada finalidade.
+- Base legal para cada finalidade.
 - Prazo definitivo de retenção e descarte.
-- Identificação do encarregado/DPO.
+- Identificação do encarregado (DPO).
 - Política de segurança e homologação corporativa.
 - Contratos com provedores e região de hospedagem dos dados.
 - Uso de coordenadas GPS e consentimento correspondente.
-- Fluxo operacional de acesso e portabilidade.
 - Uso exclusivo de dados fictícios em desenvolvimento e homologação.
 
-Prazos de retenção indicados no MER/DER são propostas de trabalho, não prazos aprovados:
+Já implementado: pedidos do titular (migração 010), anonimização de usuário (migrações 011 e 023, aplicadas) e de cliente (`fn_anonimizar_cliente`, na base). Detalhes em `docs/modulos/acesso.md`.
 
-| Dados | Prazo proposto | Status |
+Prazos de retenção do MER/DER são propostas de trabalho, não prazos aprovados:
+
+| Dados | Prazo proposto | Situação no banco |
 |---|---|---|
-| LOG_AUDITORIA | 5 anos | A validar |
-| ATENDIMENTO, relatórios, evidências e assinaturas | 5 anos | A validar |
-| SOLICITACAO_TITULAR e INCIDENTE_SEGURANCA | 5 anos após conclusão | A validar |
-| TOKEN_ACESSO | 30 dias após expirar/revogar | Proposta de expurgo automático |
-| SYNC_CONFLITO | 1 ano após resolução | Proposta de expurgo automático |
-| DISPOSITIVO revogado | Enquanto houver auditoria que o referencie | Sem expurgo enquanto houver FK |
-| NOTIFICACAO | 90 dias após leitura | Proposta de expurgo automático |
+| LOG_AUDITORIA | 5 anos | A validar. Sem expurgo |
+| ATENDIMENTO, relatórios, evidências e assinaturas | 5 anos | A validar. Sem expurgo |
+| SOLICITACAO_TITULAR e INCIDENTE_SEGURANCA | 5 anos após conclusão | A validar. Sem expurgo |
+| TOKEN_ACESSO | 30 dias após expirar ou ser revogado | Em `fn_expurgo_manutencao` |
+| SYNC_CONFLITO | 1 ano após resolução | Em `fn_expurgo_manutencao` |
+| DISPOSITIVO revogado | Enquanto houver auditoria que o referencie | Sem expurgo |
+| NOTIFICACAO | 90 dias após leitura | Em `fn_expurgo_manutencao`, contando da criação (aproximação) |
+
+Não foi conferido se `fn_expurgo_manutencao` está agendada no Supabase.
 
 ## 11. Pendências registradas no MER/DER
 
-1. Prazo de espera pela avaliação: proposta de sete dias, configurável.
+1. Prazo de espera pela avaliação: a proposta era 7 dias. A migração 012 (**não aplicada**) adota 30 dias, conforme a decisão de 18/11/2026 registrada no cabeçalho dela.
 2. Retenção de dados: proposta de cinco anos, a validar.
 3. Confirmar uso de prioridade e prazos em dias.
 4. Confirmar uso de coordenadas GPS.
 5. Confirmar se Programação de Feiras permanece como motivo de solicitação.
-6. Confirmar categoria “Avaliação de sistema” em Pós-venda.
-7. Confirmar alcance da permissão “Responder atendimento” para perfis de cliente.
+6. Confirmar a categoria "Avaliação de sistema" em Pós-venda (na base, continua comentada).
+7. Confirmar o alcance de "Responder atendimento" para perfis de cliente.
 8. Confirmar se edição administrativa após assinatura exige nova assinatura.
 9. Definir base legal, DPO, política corporativa, localização dos dados e dados de teste.
 
+Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos itens 3, 4, 5 e 9 não foi conferido nesta revisão.
+
 ## 12. Checklist de validação técnica
 
-Antes de considerar esta política implementada, verificar:
+- [x] CHECK, FKs simples e compostas e índices únicos da tabela da seção 2 existem na base.
+- [x] Gatilhos de transição de status e de finalização existem na base.
+- [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
+- [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
+- [ ] Migrações 012, 021, 022, 024 e 026 aplicadas no Supabase.
+- [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
+- [x] Histórico e auditoria somente inserção.
+- [ ] Arquivos privados não servidos sem autorização e sem varredura limpa.
+- [ ] Testes cobrindo isolamento entre organizações, estados, relatórios finalizados e concorrência, rodados contra o estado real do Supabase. Os testes do backend usam a base e **todas** as migrações da pasta, inclusive as não aplicadas (`infra/db/README.md`).
 
-- [ ] CHECK constraints do modelo existem nos scripts aplicados.
-- [ ] FKs simples e compostas estão criadas.
-- [ ] Índices UNIQUE e índices únicos parciais estão criados.
-- [ ] Gatilhos de transição de status e finalização estão ativos.
-- [ ] RLS está habilitada nas tabelas pertinentes.
-- [ ] Policies cobrem os seis perfis e os escopos organizacionais.
-- [ ] A API aplica permissões coerentes com a política do banco.
-- [ ] Histórico e auditoria não permitem alteração indevida.
-- [ ] Arquivos privados não são servidos sem autorização e varredura limpa.
-- [ ] Testes automatizados cobrem isolamento entre organizações, estados, relatórios finalizados e concorrência.
-
-> A presença de uma regra neste documento significa que ela está especificada no MER/DER. Não significa, isoladamente, que já foi implementada ou testada no banco em produção.
+> Uma regra marcada como "na base" ou "aplicada" está no banco do grupo. Uma regra marcada como "não aplicada" tem arquivo na `main`, mas ainda não vale no Supabase. Uma regra "prevista" está só no MER/DER.
