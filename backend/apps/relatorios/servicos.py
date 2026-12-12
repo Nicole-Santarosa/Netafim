@@ -20,11 +20,13 @@ from django.core.files import File
 from django.db import connection
 from rest_framework.exceptions import NotFound, ValidationError
 
+from apps.contas.constantes import TipoOrganizacao
 from apps.relatorios import armazenamento
 from apps.relatorios.excecoes import (
     ArquivoGrandeDemais,
     ConflitoDeVersao,
     Duplicado,
+    SemPermissao,
     TipoDeArquivoDiferente,
 )
 
@@ -167,7 +169,36 @@ def obter_relatorio(id_atendimento) -> dict:
 
 
 # --------------------------------------------------------------------------- relatório
-def _trocar_especialistas(relatorio: dict, novos: list[dict]) -> None:
+def _tecnico_do_atendimento(id_atendimento) -> int | None:
+    return _uma(
+        "select id_tecnico_responsavel from atendimento where id_atendimento = %s",
+        id_atendimento,
+    )["id_tecnico_responsavel"]
+
+
+def _conferir_responsavel(id_atendimento, responsavel: int | None, usuario) -> None:
+    """Regra do contrato (seção Especialista responsável) para um responsável NOVO no rascunho.
+
+    É o técnico do atendimento; sem técnico, o próprio usuário autenticado, e só de Netafim ou
+    distribuidor. O banco não confere isso, então a API confere antes de gravar.
+    """
+    if responsavel is None:
+        raise SemPermissao("O especialista responsável pode ser trocado, mas não removido.")
+    tecnico = _tecnico_do_atendimento(id_atendimento)
+    if tecnico is not None:
+        if responsavel != tecnico:
+            raise SemPermissao("O responsável precisa ser o técnico do atendimento.")
+    elif responsavel != usuario.pk or usuario.tipo_organizacao not in (
+        TipoOrganizacao.NETAFIM,
+        TipoOrganizacao.DISTRIBUIDOR,
+    ):
+        raise SemPermissao(
+            "Sem técnico no atendimento, o responsável é você mesmo, se for da Netafim ou de"
+            " um distribuidor."
+        )
+
+
+def _trocar_especialistas(relatorio: dict, novos: list[dict], usuario) -> None:
     """Substitui a lista de especialistas (o PUT manda a lista inteira).
 
     Primeiro tira quem saiu e rebaixa o responsável antigo, depois grava a lista nova: o índice
@@ -183,6 +214,10 @@ def _trocar_especialistas(relatorio: dict, novos: list[dict]) -> None:
 
     responsavel_antigo = next((u for u, p in atuais.items() if p == "responsavel"), None)
     responsavel_novo = next((u for u, p in desejados.items() if p == "responsavel"), None)
+    # Depois de finalizado quem decide são os gatilhos do banco (só o Netafim Admin altera).
+    # Reenviar o responsável já gravado não é escolher um novo.
+    if relatorio["status"] != "finalizado" and responsavel_novo != responsavel_antigo:
+        _conferir_responsavel(relatorio["id_atendimento"], responsavel_novo, usuario)
 
     with connection.cursor() as cursor:
         for id_usuario, papel in atuais.items():
@@ -215,7 +250,7 @@ def _trocar_especialistas(relatorio: dict, novos: list[dict]) -> None:
             )
 
 
-def salvar_relatorio(id_atendimento, dados: dict, id_usuario: int) -> tuple[dict, bool]:
+def salvar_relatorio(id_atendimento, dados: dict, usuario) -> tuple[dict, bool]:
     """Cria (``True`` no segundo valor) ou atualiza o rascunho. Idempotente pelo id_relatorio."""
     _exigir_atendimento_visivel(id_atendimento)
     atual = _relatorio_do_atendimento(id_atendimento, bloquear=True)
@@ -223,7 +258,7 @@ def salvar_relatorio(id_atendimento, dados: dict, id_usuario: int) -> tuple[dict
 
     if atual is None:
         colunas = ["id_relatorio", "id_atendimento", "id_preenchido_por", "sync_seq", *campos]
-        valores = [dados["id_relatorio"], id_atendimento, id_usuario, 0, *campos.values()]
+        valores = [dados["id_relatorio"], id_atendimento, usuario.pk, 0, *campos.values()]
         with connection.cursor() as cursor:
             # Um id_relatorio que já é de outro atendimento cai no 23505 da chave primária, que
             # o tratador central (apps/core/erros.py) responde como 409 duplicado.
@@ -234,7 +269,7 @@ def salvar_relatorio(id_atendimento, dados: dict, id_usuario: int) -> tuple[dict
             )
         criado = _relatorio_do_atendimento(id_atendimento)
         if "especialistas" in dados:
-            _trocar_especialistas(criado, dados["especialistas"])
+            _trocar_especialistas(criado, dados["especialistas"], usuario)
         return _completo(criado), True
 
     if str(atual["id_relatorio"]) != str(dados["id_relatorio"]):
@@ -253,7 +288,7 @@ def salvar_relatorio(id_atendimento, dados: dict, id_usuario: int) -> tuple[dict
                 [*mudou.values(), atual["id_relatorio"]],
             )
     if "especialistas" in dados:
-        _trocar_especialistas(atual, dados["especialistas"])
+        _trocar_especialistas(atual, dados["especialistas"], usuario)
     return _completo(_relatorio_do_atendimento(id_atendimento)), False
 
 
@@ -438,6 +473,13 @@ def registrar_assinatura(
         ):
             return _sem_id_atendimento(existente), False
         raise Duplicado("Já existe uma assinatura com este id_assinatura e dados diferentes.")
+
+    # O técnico pode ter mudado sem o relatório ser atualizado: o responsável antigo, ainda
+    # gravado, não assina mais. Sem técnico, o gatilho do banco confere o responsável gravado.
+    if dados["tipo_assinante"] == "especialista":
+        tecnico = _tecnico_do_atendimento(id_atendimento)
+        if tecnico is not None and tecnico != id_usuario:
+            raise SemPermissao("Só o técnico do atendimento assina como especialista.")
 
     desenho = dados["forma_assinatura"] == "desenho"
     if desenho:

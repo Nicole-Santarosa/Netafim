@@ -14,6 +14,13 @@ class ErroRegra(APIException):
         self.detail = {"codigo": codigo, "detail": detail, **extra}
 
 
+class SemPermissao(ErroRegra):
+    status_code = status.HTTP_403_FORBIDDEN
+
+    def __init__(self, detail: str):
+        super().__init__("sem_permissao", detail)
+
+
 class Duplicado(ErroRegra):
     def __init__(self, detail: str):
         super().__init__("duplicado", detail)

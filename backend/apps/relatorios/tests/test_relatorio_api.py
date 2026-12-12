@@ -67,6 +67,18 @@ def enviar_arquivo(api, id_evidencia, conteudo, mime="image/jpeg"):
     )
 
 
+def trocar_tecnico(banco_sql, id_atendimento, tecnico):
+    """Vincula outro técnico ao atendimento direto no banco, sem mexer no relatório."""
+    banco_sql.executar("begin")
+    banco_sql.executar("set local app.acao_sistema = 'on'")
+    banco_sql.executar(
+        "update atendimento set id_tecnico_responsavel = %s where id_atendimento = %s",
+        tecnico.pk,
+        id_atendimento,
+    )
+    banco_sql.executar("commit")
+
+
 # ------------------------------------------------------------------------- fluxo completo
 def test_fluxo_completo_ate_finalizar(
     como, tecnico, atendimento, banco_sql, _armazenamento_temporario
@@ -209,6 +221,7 @@ def test_troca_de_tecnico_rebaixa_o_antigo_e_exclui_a_assinatura_dele(
     api = como(tecnico)
     criado = criar_relatorio(api, atendimento, tecnico)
     assert assinar(api, atendimento, "especialista")[0].status_code == 201
+    trocar_tecnico(banco_sql, atendimento, outro_tecnico)
 
     trocado = api.put(
         url_relatorio(atendimento),
@@ -249,8 +262,8 @@ def test_so_o_responsavel_assina_como_especialista(como, tecnico, netafim_admin,
 
     resposta, _ = assinar(como(netafim_admin), atendimento, "especialista")
 
-    assert resposta.status_code == 422
-    assert resposta.data["codigo"] == "regra_de_negocio"
+    assert resposta.status_code == 403
+    assert resposta.data["codigo"] == "sem_permissao"
 
 
 # ------------------------------------------------------------------------- evidências

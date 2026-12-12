@@ -50,7 +50,7 @@ class RelatorioView(APIView):
         entrada = RelatorioEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
         relatorio, criado = servicos.salvar_relatorio(
-            id_atendimento, entrada.validated_data, request.user.pk
+            id_atendimento, entrada.validated_data, request.user
         )
         return Response(RelatorioSerializer(relatorio).data, status=_criado_ou_ok(criado))
 
