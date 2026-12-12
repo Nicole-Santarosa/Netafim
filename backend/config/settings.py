@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.notificacoes",
     "apps.agendamentos",
     "apps.satisfacao",
+    "apps.relatorios",
     "drf_spectacular",
     "apps.contas",
 ]
@@ -197,6 +198,12 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Arquivos das evidências e das assinaturas (apps/relatorios/armazenamento.py). Pasta local até o
+# grupo escolher o Object Storage (ADR-004); o banco guarda só a storage_key, nunca o caminho.
+ARMAZENAMENTO_ARQUIVOS_DIR = Path(
+    env("ARMAZENAMENTO_ARQUIVOS_DIR", default=str(BASE_DIR / "armazenamento"))
+)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
