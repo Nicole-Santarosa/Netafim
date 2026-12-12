@@ -48,6 +48,7 @@ import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 import com.example.netafim.notificacoes.ui.telaNotificacoes
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
+import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
 import kotlinx.coroutines.CoroutineScope
@@ -180,6 +181,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
             } else {
                 emptyList()
             },
+            usuarioLogado = { sessao?.usuario?.let { UsuarioDoRelatorio(it.id, it.nome) } },
         )
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
@@ -222,6 +224,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                                 numeroOs = "OS-EXEMPLO-0001",
                                 dataConclusao = "2026-12-04",
                                 motivoCodigo = motivoCodigo,
+                                idTecnicoResponsavel = usuario?.id?.toString().orEmpty(),
                             )
                         )
                     }

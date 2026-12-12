@@ -27,6 +27,7 @@ import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
+import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
@@ -44,8 +45,15 @@ fun RelatorioRota(
     dataConclusao: String = "",
     motivoCodigo: String = "",
     // Tipos de treinamento entregues por quem usa o módulo; o módulo não define nenhum.
-    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList()
+    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
+    usuarioLogado: UsuarioDoRelatorio? = null,
+    // Técnico atribuído ao atendimento; vazio quando não há nenhum.
+    idTecnicoResponsavel: String = ""
 ) {
+    LaunchedEffect(usuarioLogado, idTecnicoResponsavel) {
+        viewModel.definirUsuario(usuarioLogado, idTecnicoResponsavel)
+    }
+
     // Repassa a lista ao ViewModel sempre que ela mudar.
     LaunchedEffect(opcoesTipoTreinamento) {
         viewModel.definirOpcoesTipoTreinamento(opcoesTipoTreinamento)
@@ -226,6 +234,8 @@ fun RelatorioRota(
                     EtapaRelatorio.ASSINATURA -> AssinaturaEtapa(
                         assinaturaEspecialista = rascunho.assinaturaEspecialista,
                         assinaturaCliente = rascunho.assinaturaCliente,
+                        nomeEspecialista = state.usuarioLogado?.nome.orEmpty(),
+                        podeAssinarComoEspecialista = state.podeAssinarComoEspecialista,
                         onExportarAssinaturaEspecialista = onExportarAssinaturaEspecialista,
                         onLimparAssinaturaEspecialista = viewModel::limparAssinaturaEspecialista,
                         onExportarAssinaturaCliente = onExportarAssinaturaCliente,

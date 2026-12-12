@@ -13,6 +13,7 @@ import com.example.netafim.feature.relatorio.model.OrigemCapturaEvidencia
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import com.example.netafim.feature.relatorio.model.TipoEvidencia
+import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.ui.RelatorioViewModel
 import java.io.File
 import java.io.IOException
@@ -46,7 +47,10 @@ class RelatorioViewModelTest {
         RelatorioViewModel(
             repositorio = repo,
             escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
-        )
+        ).apply { definirUsuario(usuarioResponsavel, "") }
+
+    // Usuário logado dos testes; sem técnico atribuído, é o especialista responsável.
+    private val usuarioResponsavel = UsuarioDoRelatorio(1, "Ana Souza")
 
     // Instante fixo usado como relógio nos testes da data e hora da assinatura.
     private val instanteFixo: Instant = Instant.parse("2026-12-04T13:05:00Z")
@@ -56,7 +60,7 @@ class RelatorioViewModelTest {
             repositorio = repo,
             escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
             relogio = { instanteFixo }
-        )
+        ).apply { definirUsuario(usuarioResponsavel, "") }
 
     private class FakeRelatorioRepositorio : RelatorioRepositorio {
         var modo: Modo = Modo.SUCESSO
@@ -720,6 +724,8 @@ class RelatorioViewModelTest {
         val assEsp = criarArquivoValido("esp_sem_nome.png")
         val assCli = criarArquivoValido("cli_sem_nome.png")
 
+        // O nome do especialista vem do usuário logado.
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), "")
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
         assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
         assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
@@ -728,6 +734,7 @@ class RelatorioViewModelTest {
         assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
         assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
 
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  Ana Souza "), "")
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  Ana Souza ")
         assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
         assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
@@ -755,6 +762,7 @@ class RelatorioViewModelTest {
         val assEsp = criarArquivoValido("esp_recusada.png")
         val assCli = criarArquivoValido("cli_recusada.png")
 
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), "")
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
         vm.confirmarAssinaturaCliente(assCli.absolutePath, "")
 
@@ -795,6 +803,65 @@ class RelatorioViewModelTest {
         assertEquals(FormaAssinatura.DESENHO, vm.uiState.value.rascunho.assinaturaEspecialista.forma)
         assertEquals(FormaAssinatura.DESENHO, vm.uiState.value.rascunho.assinaturaCliente.forma)
         assertEquals("desenho", vm.uiState.value.rascunho.assinaturaEspecialista.forma.codigoBanco)
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Especialista responsável: só o técnico atribuído ao atendimento assina (sem técnico,
+    // o usuário logado), e sempre com o próprio nome.
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun nomeDoEspecialistaConfirmadoEODoUsuarioLogado() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_logado.png")
+        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "7")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Outro Nome")
+
+        assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertEquals("Bruno Reis", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
+    }
+
+    @Test
+    fun quemNaoEOResponsavelNaoConfirmaAssinaturaDoEspecialista() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_outro.png")
+        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "8")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Bruno Reis")
+
+        assertFalse(vm.uiState.value.podeAssinarComoEspecialista)
+        assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertNull(vm.uiState.value.rascunho.assinaturaEspecialista.caminhoImagemLocal)
+        assertEquals("Só o especialista responsável pode assinar.", vm.uiState.value.mensagemErro)
+    }
+
+    @Test
+    fun quemNaoEOResponsavelNaoLimpaAssinaturaDoEspecialista() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_nao_limpa.png")
+        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "7")
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
+        val assinada = vm.uiState.value.rascunho.assinaturaEspecialista
+
+        vm.definirUsuario(UsuarioDoRelatorio(8, "Carla Dias"), "7")
+        vm.limparAssinaturaEspecialista()
+
+        assertTrue(assinada.confirmada)
+        assertEquals(assinada, vm.uiState.value.rascunho.assinaturaEspecialista)
+        assertEquals("Só o especialista responsável pode assinar.", vm.uiState.value.mensagemErro)
+    }
+
+    @Test
+    fun semTecnicoAtribuidoOUsuarioLogadoEOResponsavel() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_sem_tecnico.png")
+        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "")
+
+        assertTrue(vm.uiState.value.podeAssinarComoEspecialista)
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
+
+        assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
     }
 
     // ---------------------------------------------------------------------------------

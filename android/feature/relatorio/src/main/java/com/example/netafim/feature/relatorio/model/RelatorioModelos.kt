@@ -223,6 +223,15 @@ data class OpcaoTipoTreinamento(
     val nome: String
 )
 
+/**
+ * Usuário logado, como o módulo precisa dele. É entregue de fora, para o módulo não depender
+ * do módulo de acesso.
+ */
+data class UsuarioDoRelatorio(
+    val id: Int,
+    val nome: String
+)
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
@@ -266,5 +275,11 @@ data class RelatorioUiState(
     // propósito: os atualizarX, selecionarEtapa e voltarEtapa não mexem nele, então o aviso
     // continua na tela mesmo que o usuário edite outros campos. Só some quando um motivo
     // válido é definido (iniciarRelatorio com código válido ou atualizarMotivo).
-    val erroMotivo: String? = null
-)
+    val erroMotivo: String? = null,
+    val usuarioLogado: UsuarioDoRelatorio? = null,
+    // Id do especialista responsável (ver idDoResponsavel). Nulo quando não dá para saber quem é.
+    val idResponsavel: Int? = null
+) {
+    val podeAssinarComoEspecialista: Boolean
+        get() = usuarioLogado != null && usuarioLogado.id == idResponsavel
+}
