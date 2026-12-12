@@ -270,8 +270,9 @@ paths:
         `evidencias/{id_atendimento}/{id_evidencia}`, e devolve `status_upload` `pendente`. Os
         bytes do arquivo seguem em outra etapa, por `PUT /api/v1/evidencias/{id_evidencia}/arquivo`.
 
-        Limites de tamanho por tipo: foto até 20 MB, PDF até 20 MB e vídeo até 500 MB. Acima
-        disso, responde 400. Regras do banco:
+        Limites de tamanho por tipo: foto até 20 MB, PDF até 20 MB e vídeo até 500 MB. Um
+        `tamanho_bytes` declarado acima do limite do tipo é dado inválido nos metadados: responde
+        400 no campo `tamanho_bytes`, antes de qualquer arquivo ser enviado. Regras do banco:
         - foto e vídeo só da câmera do app (`origem_captura = camera_app`); documento só como
           anexo (`anexo`), na etapa `anexo_extra` e em PDF;
         - `mime_type` por tipo: foto `image/jpeg`, `image/png`, `image/webp`, `image/heic`; vídeo
@@ -336,17 +337,26 @@ paths:
         `image/webp`, `image/heic`; vídeo `video/mp4`, `video/quicktime`, `video/3gpp`;
         documento `application/pdf`.
 
-        O servidor confere o mime type, o tamanho e o SHA-256 contra os metadados.
+        O `Content-Type` é conferido contra o `mime_type` registrado (se diferir, 415). O tamanho
+        e o SHA-256 recebidos são conferidos contra os metadados.
         - Se bater, grava o arquivo na `storage_key`, marca `status_upload` como `enviado` e
           preenche `data_upload`.
         - Se não bater, responde 422 `arquivo_divergente`, soma 1 em `tentativas_upload`, marca
           `status_upload` como `erro` e não muda os metadados.
 
+        Sobre o tamanho: se os bytes recebidos de fato ultrapassarem o limite do tipo durante o
+        upload, responde 413. Se o tamanho recebido só for diferente do declarado, sem passar do
+        limite, responde 422 `arquivo_divergente`.
+
+        No 413 e no 415, o envio é recusado sem gravar nada: `status_upload` e
+        `tentativas_upload` não mudam.
+
         Reenviar é idempotente: repetir o envio de um arquivo igual ao já gravado responde 200
         com o mesmo registro. Não há envio em partes; o arquivo vai inteiro em cada tentativa.
 
         No aparelho, são até 5 tentativas automáticas, com espera de 1, 2, 4, 8 e 16 minutos.
-        Depois disso, só o reenvio manual.
+        Depois disso, só o reenvio manual. O 413 é erro definitivo daquele arquivo: não há nova
+        tentativa automática.
       requestBody:
         required: true
         content:
@@ -396,21 +406,28 @@ paths:
         '404':
           $ref: '#/components/responses/NaoEncontrado'
         '413':
-          description: O arquivo passa do limite do tipo (foto e PDF 20 MB, vídeo 500 MB).
+          description: >-
+            Os bytes recebidos de fato ultrapassam o limite do tipo durante o upload (foto e PDF
+            20 MB, vídeo 500 MB). O envio é recusado sem gravar nada; não muda `status_upload`
+            nem soma em `tentativas_upload`. O aparelho trata como erro definitivo daquele
+            arquivo, sem nova tentativa automática.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErroPadrao'
         '415':
-          description: '`Content-Type` diferente do `mime_type` registrado ou não aceito.'
+          description: >-
+            `Content-Type` diferente do `mime_type` registrado. Não muda `status_upload` nem soma
+            em `tentativas_upload`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErroPadrao'
         '422':
           description: >-
-            `arquivo_divergente` (mime, tamanho ou SHA-256 não batem com os metadados; soma 1 em
+            `arquivo_divergente` (tamanho recebido diferente do declarado ou SHA-256 diferente; soma 1 em
             `tentativas_upload` e marca `status_upload` como `erro`) ou outra regra de negócio.
+            Tamanho diferente do declarado, mas dentro do limite do tipo, cai aqui e não em 413.
           content:
             application/json:
               schema:
@@ -439,10 +456,15 @@ paths:
           a obrigatoriedade está **a confirmar com a Netafim** (pendência 8).
         - `forma_assinatura`: `desenho` (exige a imagem) ou `nome_digitado`.
 
-        O corpo é `multipart/form-data` com duas partes: `dados` (`AssinaturaEntrada`, em JSON) e
-        `imagem` (PNG de até 2 MB, obrigatória em `desenho`). A `storage_key` é gerada pelo
-        servidor no formato `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for
-        recusado, a imagem é descartada.
+        O corpo é `multipart/form-data` com duas partes:
+        - `dados`: texto JSON que o backend interpreta como `AssinaturaEntrada`. JSON inválido
+          responde 400 no campo `dados`.
+        - `imagem`: PNG de até 2 MB, obrigatória somente quando `forma_assinatura = desenho`. Em
+          `nome_digitado`, é ignorada.
+
+        A `storage_key` é gerada pelo servidor no formato
+        `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem
+        é descartada.
 
         O documento do assinante (CPF) não é coletado na v1.
       requestBody:
@@ -458,7 +480,9 @@ paths:
                 imagem:
                   type: string
                   format: binary
-                  description: PNG de até 2 MB. Obrigatória quando `forma_assinatura = desenho`.
+                  description: >-
+                    PNG de até 2 MB. Obrigatória somente quando `forma_assinatura = desenho`;
+                    ignorada em `nome_digitado`.
             encoding:
               dados:
                 contentType: application/json
@@ -724,7 +748,8 @@ components:
           maximum: 524288000
           description: >-
             Limite por tipo: foto e PDF até 20 MB (20971520), vídeo até 500 MB (524288000).
-            Acima do limite do tipo, 400.
+            Valor declarado acima do limite do tipo responde 400 no campo `tamanho_bytes`, antes
+            do envio do arquivo.
         hash_arquivo:
           type: string
           pattern: '^[0-9a-f]{64}$'
@@ -839,7 +864,7 @@ x-decisoes:
   - 'Especialista responsável: é o `id_tecnico_responsavel` do atendimento; sem técnico, é o usuário autenticado de Netafim ou distribuidor. Quem preenche fica em `id_preenchido_por`, mas só o responsável assina como especialista, com a própria conta. Na troca de técnico em rascunho, um único PUT faz o antigo virar `apoio` e o novo virar `responsavel`, e uma assinatura já feita pelo antigo é excluída logicamente. Depois de finalizado, só o Netafim Admin troca.'
   - 'Envio dos arquivos: primeiro os metadados, depois os bytes pela API (`PUT /api/v1/evidencias/{id_evidencia}/arquivo`).'
   - 'Evidência: o servidor gera a `storage_key` no registro (`evidencias/{id_atendimento}/{id_evidencia}`) e devolve `status_upload` `pendente`. Limites: foto até 20 MB, PDF até 20 MB e vídeo até 500 MB, com 400 se passar.'
-  - 'Validação do arquivo: o servidor confere mime, tamanho e SHA-256. Se bater, grava, marca `enviado` e preenche `data_upload`. Se não bater, 422 `arquivo_divergente`, soma 1 em `tentativas_upload`, marca `erro` e não muda os metadados. Reenviar é idempotente, sem envio em partes.'
+  - 'Validação do arquivo: o servidor confere tamanho e SHA-256 (`Content-Type` diferente do `mime_type` registrado é 415). Se bater, grava, marca `enviado` e preenche `data_upload`. Se não bater, 422 `arquivo_divergente`, soma 1 em `tentativas_upload`, marca `erro` e não muda os metadados. Reenviar é idempotente, sem envio em partes.'
   - 'Novas tentativas no aparelho: até 5 automáticas (1, 2, 4, 8 e 16 min) e depois só manual.'
   - 'Assinatura: `POST /assinaturas` é `multipart/form-data`, com a parte `dados` (`AssinaturaEntrada` em JSON) e a parte `imagem` (PNG até 2 MB, obrigatória em `desenho`). A `storage_key` é `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem é descartada.'
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
