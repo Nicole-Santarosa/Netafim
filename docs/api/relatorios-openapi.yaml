@@ -1,12 +1,33 @@
 openapi: 3.0.3
 info:
   title: API Netafim Pós-venda - Relatórios (PROPOSTA)
-  version: 0.1.0
+  version: 0.2.0
   description: |-
     **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
     contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
     As rotas e os campos saem do esquema do banco (`infra/db/base/001_schema_inicial.sql`) e das
-    regras já impostas por ele; o que não está decidido aparece em "Decisões em aberto" no fim.
+    regras já impostas por ele. As decisões tomadas estão em `x-decisoes` e o que ainda não está
+    decidido aparece em `x-decisoes-em-aberto`, no fim.
+
+    A versão 0.2.0 registra as decisões da Pessoa 3, dona do contrato e da implementação de
+    relatório, evidências, assinaturas e PDF. A API entra na v1.
+
+    Canal
+    - Relatório, evidência e assinatura usam rotas próprias, chamadas depois do push do
+      atendimento. Não entram no `/sync/push` nem no `/sync/pull`.
+
+    Especialista responsável
+    - É o `id_tecnico_responsavel` do atendimento. Se o atendimento não tem técnico, é o usuário
+      autenticado de Netafim ou distribuidor.
+    - Quem preenche o relatório fica em `id_preenchido_por`, mas só o responsável assina como
+      especialista, com a própria conta.
+    - Na troca de técnico em rascunho, um único PUT faz o antigo virar `apoio` e o novo virar
+      `responsavel`; uma assinatura já feita pelo antigo é excluída logicamente.
+    - Depois de finalizado, só o Administrador Netafim troca o especialista responsável.
+
+    Envio dos arquivos
+    - Primeiro os metadados (`POST /evidencias`, `POST /assinaturas`), depois os bytes pela API
+      (`PUT /evidencias/{id_evidencia}/arquivo`; a imagem da assinatura vai junto do registro).
 
     Mesmo padrão do contrato de atendimentos: base `/api/v1`, rotas sem barra final, JSON,
     autenticação JWT (`Authorization: Bearer <access>`, esquema `jwtAuth` declarado em
@@ -18,10 +39,11 @@ info:
       e a `versao_relatorio_assinada` e o `conteudo_hash` da assinatura. Se o app enviar esses
       campos, são ignorados.
     - `sync_seq` é só interno nesta versão: as tabelas do relatório têm a coluna, mas nenhuma
-      resposta deste contrato a devolve, porque a leitura incremental ficou para depois (veja
-      "Decisões em aberto"). Quando ela entrar, o campo passa a aparecer nas respostas.
+      resposta deste contrato a devolve, porque a leitura incremental fica fora da v1 (veja
+      `x-decisoes`). Quando ela entrar, o campo passa a aparecer nas respostas.
     - `id_preenchido_por` é sempre o usuário autenticado.
-    - A chave do arquivo no armazenamento (`storage_key`) é opaca e escolhida pelo servidor.
+    - A chave do arquivo no armazenamento (`storage_key`) é opaca para o aparelho e gerada pelo
+      servidor no registro.
     - O PDF do relatório é gerado pelo servidor, nunca pelo aparelho (decisão do grupo no #57):
       veja `GET /api/v1/atendimentos/{id_atendimento}/relatorio/pdf`.
 
@@ -86,7 +108,7 @@ tags:
 - name: relatorio
   description: Relatório de resolução do atendimento.
 - name: evidencias
-  description: Fotos, vídeos e anexos do relatório (metadados; o envio do arquivo está em aberto).
+  description: Fotos, vídeos e anexos do relatório (metadados e envio do arquivo).
 - name: assinaturas
   description: Assinaturas do especialista e do cliente.
 paths:
@@ -212,8 +234,8 @@ paths:
         Esta rota devolve os metadados do PDF da versão mais recente e um link temporário para
         baixar o arquivo. O link é pedido na hora em que o usuário toca em "Baixar PDF": não fica
         guardado no aparelho e não passa pela sincronização. Se ele expirar, basta chamar a rota de
-        novo. O tempo de validade do link depende da decisão sobre o armazenamento (veja "Decisões
-        em aberto").
+        novo. O tempo de validade do link depende da decisão sobre o armazenamento (veja
+        `x-decisoes-em-aberto`).
 
         - 404 se o atendimento não é visível, se não há relatório ou se o relatório ainda não foi
           finalizado.
@@ -244,13 +266,18 @@ paths:
       tags: [evidencias]
       summary: Registra os metadados de uma evidência (idempotente pelo id_evidencia)
       description: |-
-        Só os metadados. O envio do arquivo é outra etapa e **está em aberto** (veja "Decisões
-        em aberto"). Regras do banco:
+        Só os metadados. O servidor gera a `storage_key` no registro, no formato
+        `evidencias/{id_atendimento}/{id_evidencia}`, e devolve `status_upload` `pendente`. Os
+        bytes do arquivo seguem em outra etapa, por `PUT /api/v1/evidencias/{id_evidencia}/arquivo`.
+
+        Limites de tamanho por tipo: foto até 20 MB, PDF até 20 MB e vídeo até 500 MB. Um
+        `tamanho_bytes` declarado acima do limite do tipo é dado inválido nos metadados: responde
+        400 no campo `tamanho_bytes`, antes de qualquer arquivo ser enviado. Regras do banco:
         - foto e vídeo só da câmera do app (`origem_captura = camera_app`); documento só como
           anexo (`anexo`), na etapa `anexo_extra` e em PDF;
         - `mime_type` por tipo: foto `image/jpeg`, `image/png`, `image/webp`, `image/heic`; vídeo
           `video/mp4`, `video/quicktime`, `video/3gpp`; documento `application/pdf`;
-        - `tamanho_bytes` de 1 a 1073741824; `hash_arquivo` SHA-256 em hexadecimal minúsculo;
+        - `tamanho_bytes` de 1 até o limite do tipo (20 MB foto e PDF, 500 MB vídeo); `hash_arquivo` SHA-256 em hexadecimal minúsculo;
         - `latitude` e `longitude` juntas ou ausentes (opcionais).
 
         Repetir o mesmo id_evidencia com os mesmos dados responde 200 com o registro. O aparelho
@@ -297,6 +324,117 @@ paths:
                 $ref: '#/components/schemas/ErroRegra'
         '422':
           $ref: '#/components/responses/RegraDeNegocio'
+  /api/v1/evidencias/{id_evidencia}/arquivo:
+    parameters:
+    - $ref: '#/components/parameters/IdEvidencia'
+    put:
+      operationId: v1_evidencias_arquivo_update
+      tags: [evidencias]
+      summary: Envia os bytes do arquivo de uma evidência já registrada
+      description: |-
+        Recebe os bytes do arquivo no corpo, com `Content-Type` igual ao `mime_type` registrado
+        nos metadados. Vale para todos os mime types aceitos: foto `image/jpeg`, `image/png`,
+        `image/webp`, `image/heic`; vídeo `video/mp4`, `video/quicktime`, `video/3gpp`;
+        documento `application/pdf`.
+
+        O `Content-Type` é conferido contra o `mime_type` registrado (se diferir, 415). O tamanho
+        e o SHA-256 recebidos são conferidos contra os metadados.
+        - Se bater, grava o arquivo na `storage_key`, marca `status_upload` como `enviado` e
+          preenche `data_upload`.
+        - Se não bater, responde 422 `arquivo_divergente`, soma 1 em `tentativas_upload`, marca
+          `status_upload` como `erro` e não muda os metadados.
+
+        Sobre o tamanho: se os bytes recebidos de fato ultrapassarem o limite do tipo durante o
+        upload, responde 413. Se o tamanho recebido só for diferente do declarado, sem passar do
+        limite, responde 422 `arquivo_divergente`.
+
+        No 413 e no 415, o envio é recusado sem gravar nada: `status_upload` e
+        `tentativas_upload` não mudam.
+
+        Reenviar é idempotente: repetir o envio de um arquivo igual ao já gravado responde 200
+        com o mesmo registro. Não há envio em partes; o arquivo vai inteiro em cada tentativa.
+
+        No aparelho, são até 5 tentativas automáticas, com espera de 1, 2, 4, 8 e 16 minutos.
+        Depois disso, só o reenvio manual. O 413 é erro definitivo daquele arquivo: não há nova
+        tentativa automática.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/heic:
+            schema:
+              type: string
+              format: binary
+          video/mp4:
+            schema:
+              type: string
+              format: binary
+          video/quicktime:
+            schema:
+              type: string
+              format: binary
+          video/3gpp:
+            schema:
+              type: string
+              format: binary
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Arquivo conferido e gravado (ou já gravado igual).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidencia'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '413':
+          description: >-
+            Os bytes recebidos de fato ultrapassam o limite do tipo durante o upload (foto e PDF
+            20 MB, vídeo 500 MB). O envio é recusado sem gravar nada; não muda `status_upload`
+            nem soma em `tentativas_upload`. O aparelho trata como erro definitivo daquele
+            arquivo, sem nova tentativa automática.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroPadrao'
+        '415':
+          description: >-
+            `Content-Type` diferente do `mime_type` registrado. Não muda `status_upload` nem soma
+            em `tentativas_upload`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroPadrao'
+        '422':
+          description: >-
+            `arquivo_divergente` (tamanho recebido diferente do declarado ou SHA-256 diferente; soma 1 em
+            `tentativas_upload` e marca `status_upload` como `erro`) ou outra regra de negócio.
+            Tamanho diferente do declarado, mas dentro do limite do tipo, cai aqui e não em 413.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+              example:
+                codigo: arquivo_divergente
+                detail: O arquivo enviado não confere com os metadados da evidência.
   /api/v1/atendimentos/{id_atendimento}/assinaturas:
     parameters:
     - $ref: '#/components/parameters/IdAtendimento'
@@ -316,16 +454,40 @@ paths:
         - `cliente`: quem assina pelo cliente pode não ter conta (`id_usuario` fica vazio). O
           banco exige a assinatura do cliente em todos os motivos, menos Programação de Feiras;
           a obrigatoriedade está **a confirmar com a Netafim** (pendência 8).
-        - `forma_assinatura`: `desenho` (exige a imagem no armazenamento) ou `nome_digitado`.
+        - `forma_assinatura`: `desenho` (exige a imagem) ou `nome_digitado`.
 
-        O documento do assinante (CPF), quando informado, precisa ser cifrado pela aplicação
-        antes de gravar; **não está neste contrato** até a cifragem ser decidida.
+        O corpo é `multipart/form-data` com duas partes:
+        - `dados`: texto JSON que o backend interpreta como `AssinaturaEntrada`. JSON inválido
+          responde 400 no campo `dados`.
+        - `imagem`: PNG de até 2 MB, obrigatória somente quando `forma_assinatura = desenho`. Em
+          `nome_digitado`, é ignorada.
+
+        A `storage_key` é gerada pelo servidor no formato
+        `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem
+        é descartada.
+
+        O documento do assinante (CPF) não é coletado na v1.
       requestBody:
         required: true
         content:
-          application/json:
+          multipart/form-data:
             schema:
-              $ref: '#/components/schemas/AssinaturaEntrada'
+              type: object
+              required: [dados]
+              properties:
+                dados:
+                  $ref: '#/components/schemas/AssinaturaEntrada'
+                imagem:
+                  type: string
+                  format: binary
+                  description: >-
+                    PNG de até 2 MB. Obrigatória somente quando `forma_assinatura = desenho`;
+                    ignorada em `nome_digitado`.
+            encoding:
+              dados:
+                contentType: application/json
+              imagem:
+                contentType: image/png
       responses:
         '200':
           description: Já existia, igual.
@@ -362,6 +524,14 @@ components:
       name: id_atendimento
       required: true
       description: UUID do atendimento, gerado no aparelho.
+      schema:
+        type: string
+        format: uuid
+    IdEvidencia:
+      in: path
+      name: id_evidencia
+      required: true
+      description: UUID da evidência, gerado no aparelho.
       schema:
         type: string
         format: uuid
@@ -575,7 +745,11 @@ components:
         tamanho_bytes:
           type: integer
           minimum: 1
-          maximum: 1073741824
+          maximum: 524288000
+          description: >-
+            Limite por tipo: foto e PDF até 20 MB (20971520), vídeo até 500 MB (524288000).
+            Valor declarado acima do limite do tipo responde 400 no campo `tamanho_bytes`, antes
+            do envio do arquivo.
         hash_arquivo:
           type: string
           pattern: '^[0-9a-f]{64}$'
@@ -602,7 +776,9 @@ components:
         properties:
           storage_key:
             type: string
-            description: Chave opaca escolhida pelo servidor. Nunca é uma URL.
+            description: >-
+              Gerada pelo servidor no registro: `evidencias/{id_atendimento}/{id_evidencia}`.
+              Nunca é uma URL.
           status_upload:
             type: string
             enum: [pendente, enviado, erro]
@@ -679,15 +855,23 @@ components:
           storage_key:
             type: string
             nullable: true
-            description: Imagem do desenho, quando `forma_assinatura = desenho`.
+            description: >-
+              Imagem do desenho, quando `forma_assinatura = desenho`:
+              `assinaturas/{id_atendimento}/{id_assinatura}.png`.
+x-decisoes:
+  - 'Responsável: a Pessoa 3 é dona do contrato e da implementação de relatório, evidências, assinaturas e PDF. A API entra na v1.'
+  - 'Canal: relatório, evidência e assinatura usam rotas próprias, chamadas depois do push do atendimento, e não entram no `/sync/push` nem no `/sync/pull`.'
+  - 'Especialista responsável: é o `id_tecnico_responsavel` do atendimento; sem técnico, é o usuário autenticado de Netafim ou distribuidor. Quem preenche fica em `id_preenchido_por`, mas só o responsável assina como especialista, com a própria conta. Na troca de técnico em rascunho, um único PUT faz o antigo virar `apoio` e o novo virar `responsavel`, e uma assinatura já feita pelo antigo é excluída logicamente. Depois de finalizado, só o Netafim Admin troca.'
+  - 'Envio dos arquivos: primeiro os metadados, depois os bytes pela API (`PUT /api/v1/evidencias/{id_evidencia}/arquivo`).'
+  - 'Evidência: o servidor gera a `storage_key` no registro (`evidencias/{id_atendimento}/{id_evidencia}`) e devolve `status_upload` `pendente`. Limites: foto até 20 MB, PDF até 20 MB e vídeo até 500 MB, com 400 se passar.'
+  - 'Validação do arquivo: o servidor confere tamanho e SHA-256 (`Content-Type` diferente do `mime_type` registrado é 415). Se bater, grava, marca `enviado` e preenche `data_upload`. Se não bater, 422 `arquivo_divergente`, soma 1 em `tentativas_upload`, marca `erro` e não muda os metadados. Reenviar é idempotente, sem envio em partes.'
+  - 'Novas tentativas no aparelho: até 5 automáticas (1, 2, 4, 8 e 16 min) e depois só manual.'
+  - 'Assinatura: `POST /assinaturas` é `multipart/form-data`, com a parte `dados` (`AssinaturaEntrada` em JSON) e a parte `imagem` (PNG até 2 MB, obrigatória em `desenho`). A `storage_key` é `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem é descartada.'
+  - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
 x-decisoes-em-aberto:
-  - 'Responsável pela API dos relatórios e se ela entra na v1 (o contrato de sincronização v1 só trata `atendimento`).'
-  - 'Envio do arquivo da evidência e da imagem da assinatura. Precisa estar definido ANTES da implementação, porque os metadados (estas rotas) e o arquivo andam separados. Falta definir: (1) canal: proxy pela API ou URL pré-assinada do armazenamento; (2) geração da `storage_key` pelo servidor, que continua opaca e nunca vira URL, e quando ela é atribuída (no registro dos metadados ou no início do envio); (3) validação do arquivo recebido contra o `hash_arquivo` SHA-256 e o `tamanho_bytes` registrados, com o que acontece se não bater (`status_upload = erro`, sem trocar os metadados); (4) falhas e novas tentativas: quando sobe `tentativas_upload`, limite de tentativas e retomada de envio interrompido; (5) antivírus (`varredura_status`) e se arquivo `infectado` é apagado ou só bloqueado; (6) limites de tamanho por tipo e as restrições do armazenamento escolhido. O mesmo vale para a imagem da assinatura em `desenho`.'
-  - 'PDF: decidido que o servidor gera depois da finalização e entrega por link temporário (rota `GET /relatorio/pdf`). Falta definir o armazenamento, o tempo de validade do link e se a geração é síncrona na finalização ou em segundo plano (o 409 `pdf_em_geracao` cobre o segundo caso).'
-  - 'Como o app informa os tipos de treinamento (`atendimento_tipo_treinamento`): o contrato de atendimentos não tem esse campo, e o banco exige pelo menos um para finalizar Treinamento.'
-  - 'Como o app informa o tipo do atendimento (`online`/`presencial`), que fica no atendimento e não no relatório.'
-  - 'Cifragem do documento (CPF) do assinante.'
-  - 'Pendência 7 do MER: alcance de "Responder atendimento" para os perfis de cliente.'
-  - 'Pendência 8 do MER: assinatura do cliente; a edição depois da assinatura exige nova assinatura?'
-  - 'Canal: relatório, evidência e assinatura usam estas rotas próprias, chamadas depois do push de atendimentos, ou entram como entidades no `POST /sync/push` e `GET /sync/pull`? Se ficarem para a v2, o aparelho não consegue levar um atendimento a `resolvido` na v1.'
-  - 'Leitura incremental: hoje só existe `GET /atendimentos/{id}/relatorio`. As tabelas do relatório têm `sync_seq`, mas nesta versão ele é só interno (não aparece em nenhuma resposta). O relatório precisa chegar a outros aparelhos (por exemplo o do Netafim Admin) sem uma chamada por atendimento? Se sim, a leitura incremental entra numa versão seguinte, e o `sync_seq` passa a ser devolvido.'
+  - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
+  - 'PDF gerado em segundo plano: link de 15 min proposto, a confirmar.'
+  - 'Tipos de treinamento (`atendimento_tipo_treinamento`) e atendimento online/presencial: vão para o contrato do Rafael.'
+  - 'CPF do assinante: não é coletado na v1.'
+  - 'Pendência 7 do MER, com a Netafim: alcance de "Responder atendimento" para os perfis de cliente.'
+  - 'Pendência 8 do MER, com a Netafim: assinatura do cliente; a edição depois da assinatura exige nova assinatura?'
