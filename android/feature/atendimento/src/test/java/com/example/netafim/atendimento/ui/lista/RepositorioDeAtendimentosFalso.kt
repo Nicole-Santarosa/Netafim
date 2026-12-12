@@ -4,6 +4,8 @@ import com.example.netafim.core.modelo.AlteracaoDeAtendimento
 import com.example.netafim.core.modelo.Atendimento
 import com.example.netafim.core.modelo.AtendimentoRepository
 import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.FiltroDeAtendimentos
 import com.example.netafim.core.modelo.ItemDeAtendimento
@@ -53,6 +55,8 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
     private val atendimento = MutableStateFlow<Atendimento?>(null)
     private val culturas = MutableStateFlow<List<Cultura>>(emptyList())
     private val distribuidores = MutableStateFlow<List<Distribuidor>>(emptyList())
+    private val categoriasDeProblema = MutableStateFlow<List<CategoriaDeProblema>>(emptyList())
+    private val aberturaParaCorrecao = MutableStateFlow<DadosParaCorrigirAbertura?>(null)
 
     // Define o atendimento que o detalhe vai encontrar (nulo = não existe). Emite de novo ao mudar.
     fun definirAtendimento(novo: Atendimento?) {
@@ -123,7 +127,17 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
         return resultadoDaAlteracao
     }
 
+    override fun observarAberturaParaCorrecao(id: String): Flow<DadosParaCorrigirAbertura?> = aberturaParaCorrecao
+
+    override suspend fun completarDescricaoEProblemasDaAbertura(
+        id: String,
+        descricao: String,
+        problemas: List<com.example.netafim.core.modelo.ProblemaDaSolicitacao>?,
+    ): ResultadoDaAcao = ResultadoDaAcao.Sucesso
+
     override fun observarCulturas(): Flow<List<Cultura>> = culturas
 
     override fun observarDistribuidores(): Flow<List<Distribuidor>> = distribuidores
+
+    override fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>> = categoriasDeProblema
 }

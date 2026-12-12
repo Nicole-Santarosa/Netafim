@@ -1,11 +1,15 @@
 package com.example.netafim.ui
 
 import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.http.GET
@@ -14,6 +18,24 @@ import retrofit2.http.GET
 internal interface CatalogoApi {
     @GET("culturas")
     suspend fun culturas(): ResponseBody
+
+    @GET("problemas")
+    suspend fun problemas(): ResponseBody
+}
+
+/** Atualiza o catálogo de problemas da abertura a partir do contrato GET /api/v1/problemas. */
+class CatalogoDeProblemasDoApp(
+    private val buscarProblemas: suspend () -> String,
+    private val gravarProblemas: suspend (List<CategoriaDeProblema>) -> Unit,
+) {
+    constructor(retrofit: Retrofit, gravarProblemas: suspend (List<CategoriaDeProblema>) -> Unit) : this(
+        buscarProblemas = { retrofit.create(CatalogoApi::class.java).problemas().use { it.string() } },
+        gravarProblemas = gravarProblemas,
+    )
+
+    suspend fun atualizar() {
+        gravarProblemas(lerProblemas(buscarProblemas()))
+    }
 }
 
 /**
@@ -47,5 +69,35 @@ internal fun lerCulturas(json: String): List<Cultura> {
         val id = objeto["id_cultura"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
         val nome = objeto["nome"]?.jsonPrimitive?.takeIf { it.isString }?.content?.trim().orEmpty()
         if (id > 0 && nome.isNotEmpty()) Cultura(id, nome) else null
+    }
+}
+
+/** Lê as categorias do GET /problemas preservando a ordem recebida pelo app. */
+internal fun lerProblemas(json: String): List<CategoriaDeProblema> {
+    val lista = Json.parseToJsonElement(json) as? JsonArray
+        ?: throw IllegalArgumentException("A resposta de /problemas não é uma lista.")
+    return lista.mapNotNull { item ->
+        val objeto = item as? JsonObject ?: return@mapNotNull null
+        val id = objeto["id_categoria"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+        val nome = objeto["nome"]?.jsonPrimitive?.takeIf { it.isString }?.content?.trim().orEmpty()
+        val codigoMotivo = objeto["aplicavel_a"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val motivo = MotivoAtendimento.entries.firstOrNull { it.codigo == codigoMotivo }
+            ?.takeIf { it == MotivoAtendimento.POS_VENDA || it == MotivoAtendimento.DIGITAL_FARMING }
+            ?: return@mapNotNull null
+        val subcategoriasJson = objeto["subcategorias"] as? JsonArray ?: return@mapNotNull null
+        if (id <= 0 || nome.isEmpty()) return@mapNotNull null
+        val subcategorias = subcategoriasJson.mapNotNull { subcategoriaItem ->
+            val subcategoria = subcategoriaItem as? JsonObject ?: return@mapNotNull null
+            val subcategoriaId = subcategoria["id_subcategoria"]?.jsonPrimitive?.intOrNull
+                ?: return@mapNotNull null
+            val descricao = subcategoria["descricao"]?.jsonPrimitive?.takeIf { it.isString }
+                ?.content?.trim().orEmpty()
+            if (subcategoriaId > 0 && descricao.isNotEmpty()) {
+                SubcategoriaDeProblema(subcategoriaId, descricao)
+            } else {
+                null
+            }
+        }
+        CategoriaDeProblema(id, nome, motivo, subcategorias)
     }
 }

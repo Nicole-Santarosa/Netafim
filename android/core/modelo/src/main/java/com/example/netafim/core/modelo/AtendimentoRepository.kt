@@ -47,9 +47,22 @@ interface AtendimentoRepository {
      */
     suspend fun alterarAtendimento(id: String, alteracao: AlteracaoDeAtendimento): ResultadoDaAcao
 
+    /** Dados da operação original, quando uma abertura local pode ser corrigida explicitamente. */
+    fun observarAberturaParaCorrecao(id: String): Flow<DadosParaCorrigirAbertura?>
+
+    /** Completa a criação local existente e reativa a mesma operação em uma transação. */
+    suspend fun completarDescricaoEProblemasDaAbertura(
+        id: String,
+        descricao: String,
+        problemas: List<ProblemaDaSolicitacao>? = null,
+    ): ResultadoDaAcao
+
     /** Acompanha o catálogo de culturas guardado no aparelho. */
     fun observarCulturas(): Flow<List<Cultura>>
 
     /** Acompanha o catálogo de distribuidores guardado no aparelho, só os ativos. */
     fun observarDistribuidores(): Flow<List<Distribuidor>>
+
+    /** Acompanha as categorias de problema guardadas localmente, na ordem recebida da API. */
+    fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>>
 }

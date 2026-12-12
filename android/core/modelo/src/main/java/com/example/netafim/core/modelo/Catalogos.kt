@@ -30,3 +30,11 @@ data class CategoriaDeProblema(
         }
     }
 }
+
+/** Conteúdo recuperável de uma abertura incompatível, montado a partir da operação local original. */
+data class DadosParaCorrigirAbertura(
+    val motivo: MotivoAtendimento,
+    val descricao: String,
+    val problemas: List<ProblemaDaSolicitacao>,
+    val diagnostico: String,
+)

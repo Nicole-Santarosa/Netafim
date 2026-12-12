@@ -12,6 +12,7 @@ import com.example.netafim.core.modelo.ItemDeAtendimento
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.Mudanca
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SituacaoDeSincronizacao
 import com.example.netafim.core.modelo.StatusAtendimento
@@ -446,6 +447,151 @@ class PersistenciaP4Test {
             SyncOperationStatus.REJEITADA,
             database.syncOperationDao().buscarPorId(1, idOperacao)!!.estado,
         )
+    }
+
+    @Test
+    fun completarDescricaoEProblemasReativaOperacaoOriginalEmUmaTransacao() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val payloadOriginal = """{"id_atendimento":"$id","motivo":"digital_farming","tipo_venda":"projeto"}"""
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = 1,
+                idAtendimento = id,
+                dadosJson = """{"id_atendimento":"$id","motivo":"digital_farming"}""",
+                origemRegistro = OrigemRegistro.LOCAL,
+                // A migração muda apenas o estado da operação; o snapshot pode continuar pendente.
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            )
+        )
+        database.syncOperationDao().inserir(
+            SyncOperationEntity(
+                idOperacao = idOperacao,
+                usuarioDonoId = 1,
+                entidade = "atendimento",
+                id = id,
+                tipo = "criar",
+                versaoBase = null,
+                campos = payloadOriginal,
+                feitoEm = "2026-12-01T10:00:00Z",
+                tentativas = 3,
+                estado = SyncOperationStatus.ERRO,
+                idAtendimento = null,
+                codigoErro = "abertura_incompativel",
+                mensagemErro = "Abertura incompatível com o contrato atual: descricao_problema, problemas",
+                detalhesErroJson = """{"descricao_problema":"Obrigatório.","problemas":"Obrigatório."}""",
+                dataUltimoErro = 1_795_000_000_000L,
+            )
+        )
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val dadosParaCorrecao = repository.observarAberturaParaCorrecao(id).first()
+        assertEquals(MotivoAtendimento.DIGITAL_FARMING, dadosParaCorrecao?.motivo)
+        assertEquals("", dadosParaCorrecao?.descricao)
+        assertTrue(dadosParaCorrecao?.diagnostico?.contains("problemas") == true)
+
+        val resultado = repository.completarDescricaoEProblemasDaAbertura(
+            id = id,
+            descricao = "Falha de conectividade",
+            problemas = listOf(ProblemaDaSolicitacao(idCategoria = 12, idSubcategoria = 34)),
+        )
+
+        assertEquals(ResultadoDaAcao.Sucesso, resultado)
+        val operacao = database.syncOperationDao().buscarPorId(1, idOperacao)!!
+        assertEquals(idOperacao, operacao.idOperacao)
+        assertEquals(id, operacao.id)
+        assertEquals(null, operacao.idAtendimento)
+        assertEquals(SyncOperationStatus.PENDENTE, operacao.estado)
+        assertEquals(3, operacao.tentativas)
+        assertEquals(null, operacao.codigoErro)
+        assertEquals(null, operacao.mensagemErro)
+        assertEquals(null, operacao.detalhesErroJson)
+        assertEquals(null, operacao.httpStatus)
+        assertEquals(null, operacao.dataUltimoErro)
+        val payloadCorrigido = org.json.JSONObject(operacao.campos)
+        assertEquals("Falha de conectividade", payloadCorrigido.getString("descricao_problema"))
+        assertEquals(12, payloadCorrigido.getJSONArray("problemas").getJSONObject(0).getInt("id_categoria"))
+        assertEquals(34, payloadCorrigido.getJSONArray("problemas").getJSONObject(0).getInt("id_subcategoria"))
+        assertEquals("projeto", payloadCorrigido.getString("tipo_venda"))
+        assertEquals(1, database.syncOperationDao().contarOperacoesDoAtendimento(1, id))
+
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        assertEquals(SyncStatus.PENDENTE_ENVIO, atendimento.statusLocal)
+        val snapshot = org.json.JSONObject(atendimento.dadosJson)
+        assertEquals("Falha de conectividade", snapshot.getString("descricao_problema"))
+        assertEquals(12, snapshot.getJSONArray("problemas").getJSONObject(0).getInt("id_categoria"))
+    }
+
+    @Test
+    fun completarDescricaoNaoReativaErroDeOutroTipo() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        criarCriacaoSemTipoVenda(
+            usuarioDonoId = 1,
+            idAtendimento = id,
+            idOperacao = idOperacao,
+            detalhesErroJson = """{"tipo_venda":"Informe o tipo de venda."}""",
+        )
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val resultado = repository.completarDescricaoEProblemasDaAbertura(
+            id = id,
+            descricao = "Descrição",
+        )
+
+        assertTrue(resultado is ResultadoDaAcao.RegraRecusada)
+        assertEquals(SyncOperationStatus.REJEITADA, database.syncOperationDao().buscarPorId(1, idOperacao)!!.estado)
+        assertEquals(1, database.syncOperationDao().contarOperacoesDoAtendimento(1, id))
+    }
+
+    @Test
+    fun payloadDeAberturaUsaCamposDoContratoAtual() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            ResultadoDaAcao.Sucesso,
+            repository.abrirAtendimento(
+                SolicitacaoDeAbertura(
+                    id = id,
+                    origem = OrigemAtendimento.NETAFIM,
+                    motivo = MotivoAtendimento.POS_VENDA,
+                    idCliente = null,
+                    idDistribuidorOrigem = null,
+                    nomeProdutor = "Produtor",
+                    nomeFazenda = "",
+                    cidade = "Jaú",
+                    areaSetor = AreaDoSetor.COMERCIAL,
+                    contato = "14999990000",
+                    tipoVenda = TipoVenda.VENDA_REGULAR,
+                    culturas = setOf(3),
+                    abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                    descricao = "Vazamento no sistema",
+                    problemas = listOf(ProblemaDaSolicitacao(12, 34)),
+                )
+            ),
+        )
+
+        val payload = org.json.JSONObject(database.syncOperationDao().listarDoAtendimento(1, id).single().campos)
+        assertEquals("Vazamento no sistema", payload.getString("descricao_problema"))
+        assertEquals(12, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_categoria"))
+        assertEquals(34, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_subcategoria"))
+        assertFalse(payload.has("descricao"))
     }
 
     // Recria uma criação antiga que foi recusada porque ainda não tinha tipo_venda.

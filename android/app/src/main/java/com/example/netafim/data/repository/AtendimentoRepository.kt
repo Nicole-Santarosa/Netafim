@@ -3,9 +3,11 @@ package com.example.netafim.data.repository
 import androidx.room.withTransaction
 import com.example.netafim.data.local.NetafimDatabase
 import com.example.netafim.data.local.AtendimentoEntity
+import com.example.netafim.data.local.CategoriaProblemaLocalEntity
 import com.example.netafim.data.local.CulturaLocalEntity
 import com.example.netafim.data.local.DistribuidorLocalEntity
 import com.example.netafim.data.local.SyncStatus
+import com.example.netafim.data.local.SubcategoriaProblemaLocalEntity
 import com.example.netafim.data.local.OrigemRegistro
 import com.example.netafim.data.local.HistoricoEntity
 import com.example.netafim.data.sync.SyncOperationEntity
@@ -28,14 +30,19 @@ import com.example.netafim.core.modelo.AlteracaoDeAtendimento
 import com.example.netafim.core.modelo.Atendimento as AtendimentoDom
 import com.example.netafim.core.modelo.AtendimentoRepository as AtendimentoRepositoryContract
 import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.ConflitoDoAtendimento
+import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.DestinadoA
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.FiltroDeAtendimentos
 import com.example.netafim.core.modelo.Mudanca
+import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrdemDaLista
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.OrigemDoRegistro
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.ResultadoDaOperacao
 import com.example.netafim.core.modelo.ResultadoAplicacaoPush
@@ -98,6 +105,84 @@ class AtendimentoRepository(
                 }
             }
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observarAberturaParaCorrecao(id: String): Flow<DadosParaCorrigirAbertura?> =
+        usuarioDonoIdFlow.flatMapLatest { usuarioDonoId ->
+            if (usuarioDonoId == null || usuarioDonoId <= 0 || id.isBlank()) {
+                flowOf(null)
+            } else {
+                combine(
+                    atendimentoDao.observarPorId(usuarioDonoId, id),
+                    operacaoDao.observarCriacaoDeAtendimento(usuarioDonoId, id),
+                ) { atendimento, operacao ->
+                    dadosParaCorrigirAbertura(atendimento, operacao, id)
+                }
+            }
+        }
+
+    private fun dadosParaCorrigirAbertura(
+        atendimento: AtendimentoEntity?,
+        operacao: SyncOperationEntity?,
+        id: String,
+    ): DadosParaCorrigirAbertura? {
+        if (atendimento == null || operacao == null ||
+            atendimento.origemRegistro != OrigemRegistro.LOCAL || atendimento.versaoBase != 0 ||
+            atendimento.statusLocal !in setOf(SyncStatus.PENDENTE_ENVIO, SyncStatus.ERRO) ||
+            operacao.estado != SyncOperationStatus.ERRO ||
+            operacao.codigoErro != "abertura_incompativel" || operacao.usuarioDonoId != atendimento.usuarioDonoId ||
+            operacao.id != id || operacao.entidade != "atendimento" || operacao.tipo != "criar"
+        ) {
+            return null
+        }
+        val diagnostico = runCatching { JSONObject(operacao.detalhesErroJson.orEmpty()) }.getOrNull()
+            ?: return null
+        val payload = runCatching { JSONObject(operacao.campos) }.getOrNull()
+            ?: return null
+        if (payload.optString("id_atendimento") != id) return null
+        val motivo = MotivoAtendimento.entries.firstOrNull { it.codigo == payload.optString("motivo") }
+            ?: return null
+        val campoDescricao = when (motivo) {
+            MotivoAtendimento.POS_VENDA,
+            MotivoAtendimento.DIGITAL_FARMING,
+            MotivoAtendimento.DUVIDAS -> "descricao_problema"
+            MotivoAtendimento.ENTREGA_TECNICA,
+            MotivoAtendimento.TREINAMENTO -> "necessidade"
+            else -> return null
+        }
+        val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
+            motivo == MotivoAtendimento.DIGITAL_FARMING
+        val camposCorrigiveis = setOf(campoDescricao, "problemas")
+        val chaves = diagnostico.keys().asSequence().toSet()
+        if (chaves.none { it in camposCorrigiveis } ||
+            chaves.any { it !in setOf("descricao_problema", "necessidade", "problemas") }
+        ) {
+            return null
+        }
+        val problemasJson = payload.optJSONArray("problemas")
+        val problemas = buildList {
+            if (problemasJson != null) {
+                for (indice in 0 until problemasJson.length()) {
+                    val item = problemasJson.optJSONObject(indice) ?: continue
+                    val idCategoria = item.optInt("id_categoria")
+                    if (idCategoria <= 0) continue
+                    val idSubcategoria = if (item.has("id_subcategoria") && !item.isNull("id_subcategoria")) {
+                        item.optInt("id_subcategoria").takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                    add(ProblemaDaSolicitacao(idCategoria, idSubcategoria))
+                }
+            }
+        }
+        if (!exigeProblemas && "problemas" in chaves) return null
+        return DadosParaCorrigirAbertura(
+            motivo = motivo,
+            descricao = payload.optString(campoDescricao).takeUnless { it == "null" }.orEmpty(),
+            problemas = problemas,
+            diagnostico = operacao.mensagemErro ?: diagnostico.toString(),
+        )
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observarAtendimentos(filtro: FiltroDeAtendimentos): Flow<List<com.example.netafim.core.modelo.ItemDeAtendimento>> =
@@ -202,7 +287,6 @@ class AtendimentoRepository(
             val criacoes = operacaoDao.listarDoAtendimento(usuarioDonoId, id).filter {
                 it.entidade == "atendimento" &&
                     it.id == id &&
-                    it.idAtendimento == id &&
                     it.tipo == "criar"
             }
             val operacao = criacoes.singleOrNull()
@@ -278,6 +362,159 @@ class AtendimentoRepository(
             ) {
                 "A operação de criação mudou antes de ser reativada."
             }
+
+            ResultadoDaAcao.Sucesso
+        }
+    }
+
+    /**
+     * Corrige descrição/problemas da criação local existente e reativa a mesma operação em uma transação.
+     * O diagnóstico só é recuperável quando aponta um dos campos corrigidos por este método.
+     */
+    override suspend fun completarDescricaoEProblemasDaAbertura(
+        id: String,
+        descricao: String,
+        problemas: List<ProblemaDaSolicitacao>?,
+    ): ResultadoDaAcao {
+        val usuarioDonoId = usuarioDonoIdAtual()?.takeIf { it > 0 }
+            ?: return ResultadoDaAcao.SemPermissao
+
+        return banco.withTransaction {
+            val atual = atendimentoDao.buscarPorId(usuarioDonoId, id)
+                ?: return@withTransaction ResultadoDaAcao.NaoEncontrado
+            if (atual.origemRegistro != OrigemRegistro.LOCAL || atual.versaoBase != 0) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "A abertura só pode ser completada antes da confirmação no servidor."
+                )
+            }
+            if (atual.statusLocal == SyncStatus.CONFLITO) {
+                return@withTransaction ResultadoDaAcao.ConflitoDeVersao
+            }
+            if (atual.statusLocal != SyncStatus.PENDENTE_ENVIO && atual.statusLocal != SyncStatus.ERRO) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "O atendimento não está aguardando a criação no servidor."
+                )
+            }
+
+            val operacao = operacaoDao.listarDoAtendimento(usuarioDonoId, id)
+                .filter { it.entidade == "atendimento" && it.id == id && it.tipo == "criar" }
+                .singleOrNull()
+                ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "Não foi encontrada uma única operação de criação para este atendimento."
+                )
+            if (operacao.estado !in setOf(
+                    SyncOperationStatus.PENDENTE,
+                    SyncOperationStatus.REJEITADA,
+                    SyncOperationStatus.ERRO,
+                )
+            ) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "A operação não pode ser reativada no estado atual."
+                )
+            }
+
+            val detalhes = operacao.detalhesErroJson?.let { json ->
+                runCatching { JSONObject(json) }.getOrNull()
+            }
+            val camposCorrigiveis = setOf("descricao_problema", "necessidade", "problemas")
+            val erroCorrigivel = detalhes?.keys()?.asSequence()?.any { it in camposCorrigiveis } == true
+            if (operacao.estado != SyncOperationStatus.PENDENTE && !erroCorrigivel) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "A operação não foi recusada por falta de descrição ou problemas."
+                )
+            }
+
+            val payload = runCatching { JSONObject(operacao.campos) }.getOrNull()
+                ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "O payload da operação de criação está inválido."
+                )
+            if (payload.optString("id_atendimento") != id) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "O identificador do payload não corresponde ao atendimento."
+                )
+            }
+            val motivo = MotivoAtendimento.entries.firstOrNull {
+                it.codigo == payload.optString("motivo")
+            } ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
+                "O motivo do payload não é reconhecido para a abertura."
+            )
+            val campoDescricao = when (motivo) {
+                MotivoAtendimento.POS_VENDA,
+                MotivoAtendimento.DIGITAL_FARMING,
+                MotivoAtendimento.DUVIDAS -> "descricao_problema"
+                MotivoAtendimento.ENTREGA_TECNICA,
+                MotivoAtendimento.TREINAMENTO -> "necessidade"
+                else -> return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "O motivo do payload não pode ser usado na abertura."
+                )
+            }
+            if (descricao.isBlank()) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf(campoDescricao to "Informe a descrição obrigatória para este motivo.")
+                )
+            }
+
+            val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
+                motivo == MotivoAtendimento.DIGITAL_FARMING
+            if (exigeProblemas && problemas == null &&
+                (payload.optJSONArray("problemas")?.length() ?: 0) == 0
+            ) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Selecione pelo menos um problema para este motivo.")
+                )
+            }
+            if (exigeProblemas && problemas != null && problemas.isEmpty()) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Selecione pelo menos um problema para este motivo.")
+                )
+            }
+            if (!exigeProblemas && !problemas.isNullOrEmpty()) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Problemas só se aplicam aos motivos Pós-venda e Digital Farming.")
+                )
+            }
+
+            payload.put(campoDescricao, descricao.trim())
+            val problemasCorrigidos = problemas?.let(::criarJsonDeProblemas)
+            if (problemasCorrigidos != null) {
+                if (problemasCorrigidos.length() == 0 && !exigeProblemas) {
+                    payload.remove("problemas")
+                } else {
+                    payload.put("problemas", problemasCorrigidos)
+                }
+            }
+
+            val registroLocal = runCatching { JSONObject(atual.dadosJson) }.getOrNull()
+                ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "Os dados locais do atendimento estão inválidos."
+                )
+            registroLocal.put(campoDescricao, descricao.trim())
+            if (problemasCorrigidos != null) {
+                if (problemasCorrigidos.length() == 0 && !exigeProblemas) {
+                    registroLocal.remove("problemas")
+                } else {
+                    registroLocal.put("problemas", problemasCorrigidos)
+                }
+            }
+
+            check(
+                atendimentoDao.atualizarLocalmente(
+                    atual.copy(
+                        dadosJson = registroLocal.toString(),
+                        statusLocal = SyncStatus.PENDENTE_ENVIO,
+                    )
+                ) > 0L
+            ) { "Não foi possível gravar os dados corrigidos no atendimento local." }
+            check(
+                operacaoDao.reativarCriacaoComPayload(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    idAtendimento = id,
+                    campos = payload.toString(),
+                    estadoAtual = operacao.estado,
+                    estadoPendente = SyncOperationStatus.PENDENTE,
+                ) == 1
+            ) { "A operação de criação mudou antes de ser reativada." }
 
             ResultadoDaAcao.Sucesso
         }
@@ -372,6 +609,31 @@ class AtendimentoRepository(
             entidades.map { Distribuidor(it.id, it.nome) }
         }
 
+    override fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>> =
+        combine(
+            catalogoDao.observarCategoriasProblema(),
+            catalogoDao.observarSubcategoriasProblema(),
+        ) { categorias, subcategorias ->
+            categorias.mapNotNull { categoria ->
+                val aplicavelA = MotivoAtendimento.entries.firstOrNull { it.codigo == categoria.aplicavelA }
+                    ?: return@mapNotNull null
+                if (aplicavelA != MotivoAtendimento.POS_VENDA &&
+                    aplicavelA != MotivoAtendimento.DIGITAL_FARMING
+                ) {
+                    return@mapNotNull null
+                }
+                CategoriaDeProblema(
+                    id = categoria.id,
+                    nome = categoria.nome,
+                    aplicavelA = aplicavelA,
+                    subcategorias = subcategorias.asSequence()
+                        .filter { it.categoriaId == categoria.id }
+                        .map { SubcategoriaDeProblema(it.id, it.descricao) }
+                        .toList(),
+                )
+            }
+        }
+
     /** Substitui o catálogo recebido pela camada de comunicação sem depender de rede neste repositório. */
     suspend fun atualizarCatalogoCulturas(culturas: List<Cultura>) {
         require(culturas.all { it.id > 0 && it.nome.isNotBlank() })
@@ -379,6 +641,44 @@ class AtendimentoRepository(
             catalogoDao.excluirCulturas()
             if (culturas.isNotEmpty()) {
                 catalogoDao.inserirCulturas(culturas.map { CulturaLocalEntity(it.id, it.nome.trim()) })
+            }
+        }
+    }
+
+    /** Substitui categorias e subcategorias em uma transação e conserva a ordem recebida da API. */
+    suspend fun atualizarCatalogoProblemas(categorias: List<CategoriaDeProblema>) {
+        require(categorias.all { it.id > 0 && it.nome.isNotBlank() })
+        require(categorias.map { it.id }.distinct().size == categorias.size)
+        require(categorias.all { categoria ->
+            categoria.subcategorias.all { it.id > 0 && it.descricao.isNotBlank() } &&
+                categoria.subcategorias.map { it.id }.distinct().size == categoria.subcategorias.size
+        })
+        banco.withTransaction {
+            catalogoDao.excluirSubcategoriasProblema()
+            catalogoDao.excluirCategoriasProblema()
+            if (categorias.isNotEmpty()) {
+                catalogoDao.inserirCategoriasProblema(
+                    categorias.mapIndexed { ordem, categoria ->
+                        CategoriaProblemaLocalEntity(
+                            id = categoria.id,
+                            nome = categoria.nome.trim(),
+                            aplicavelA = categoria.aplicavelA.codigo,
+                            ordem = ordem,
+                        )
+                    },
+                )
+                catalogoDao.inserirSubcategoriasProblema(
+                    categorias.flatMap { categoria ->
+                        categoria.subcategorias.mapIndexed { ordem, subcategoria ->
+                            SubcategoriaProblemaLocalEntity(
+                                id = subcategoria.id,
+                                categoriaId = categoria.id,
+                                descricao = subcategoria.descricao.trim(),
+                                ordem = ordem,
+                            )
+                        }
+                    },
+                )
             }
         }
     }
@@ -427,7 +727,7 @@ class AtendimentoRepository(
     private fun criarPayloadDeAbertura(solicitacao: SolicitacaoDeAbertura): JSONObject {
         val culturas = JSONArray()
         solicitacao.culturas.sorted().forEach(culturas::put)
-        return JSONObject()
+        val payload = JSONObject()
             .put("id_atendimento", solicitacao.id)
             .put("origem", solicitacao.origem.codigo)
             .put("motivo", solicitacao.motivo.codigo)
@@ -440,6 +740,28 @@ class AtendimentoRepository(
             .putOptional("nome_fazenda_informado", solicitacao.nomeFazenda.trim())
             .putOptional("cidade", solicitacao.cidade.trim())
             .putOptional("area_setor", solicitacao.areaSetor?.codigo)
+
+        val campoDescricao = when (solicitacao.motivo) {
+            MotivoAtendimento.POS_VENDA,
+            MotivoAtendimento.DIGITAL_FARMING,
+            MotivoAtendimento.DUVIDAS -> "descricao_problema"
+            MotivoAtendimento.ENTREGA_TECNICA,
+            MotivoAtendimento.TREINAMENTO -> "necessidade"
+            else -> null
+        }
+        campoDescricao?.let { payload.putOptional(it, solicitacao.descricao.trim()) }
+        if (solicitacao.problemas.isNotEmpty()) {
+            payload.put("problemas", criarJsonDeProblemas(solicitacao.problemas))
+        }
+        return payload
+    }
+
+    private fun criarJsonDeProblemas(problemas: List<ProblemaDaSolicitacao>): JSONArray = JSONArray().apply {
+        problemas.forEach { problema ->
+            val json = JSONObject().put("id_categoria", problema.idCategoria)
+            problema.idSubcategoria?.let { json.put("id_subcategoria", it) }
+            put(json)
+        }
     }
 
     private fun criarRegistroLocal(
