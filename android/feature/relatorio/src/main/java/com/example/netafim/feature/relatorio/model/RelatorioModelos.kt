@@ -229,7 +229,10 @@ data class OpcaoTipoTreinamento(
  */
 data class UsuarioDoRelatorio(
     val id: Int,
-    val nome: String
+    val nome: String,
+    // Só quem é da Netafim ou de um distribuidor pode ser o responsável sem técnico atribuído.
+    // Sem valor padrão de propósito: quem entrega o usuário tem de dizer.
+    val daNetafimOuDistribuidor: Boolean
 )
 
 data class RelatorioRascunho(
@@ -278,7 +281,10 @@ data class RelatorioUiState(
     val erroMotivo: String? = null,
     val usuarioLogado: UsuarioDoRelatorio? = null,
     // Id do especialista responsável (ver idDoResponsavel). Nulo quando não dá para saber quem é.
-    val idResponsavel: Int? = null
+    val idResponsavel: Int? = null,
+    // Verdadeiro quando não há técnico e o usuário logado não pode assumir o lugar dele: o
+    // atendimento fica sem responsável, e a tela explica por quê.
+    val semResponsavel: Boolean = false
 ) {
     val podeAssinarComoEspecialista: Boolean
         get() = usuarioLogado != null && usuarioLogado.id == idResponsavel

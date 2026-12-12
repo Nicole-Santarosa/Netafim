@@ -50,7 +50,13 @@ class RelatorioViewModelTest {
         ).apply { definirUsuario(usuarioResponsavel, "") }
 
     // Usuário logado dos testes; sem técnico atribuído, é o especialista responsável.
-    private val usuarioResponsavel = UsuarioDoRelatorio(1, "Ana Souza")
+    private val usuarioResponsavel = UsuarioDoRelatorio(1, "Ana Souza", daNetafimOuDistribuidor = true)
+
+    private fun tecnico(id: Int, nome: String) =
+        UsuarioDoRelatorio(id, nome, daNetafimOuDistribuidor = true)
+
+    private fun cliente(id: Int, nome: String) =
+        UsuarioDoRelatorio(id, nome, daNetafimOuDistribuidor = false)
 
     // Instante fixo usado como relógio nos testes da data e hora da assinatura.
     private val instanteFixo: Instant = Instant.parse("2026-12-04T13:05:00Z")
@@ -814,7 +820,7 @@ class RelatorioViewModelTest {
     fun nomeDoEspecialistaConfirmadoEODoUsuarioLogado() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_logado.png")
-        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "7")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), "7")
 
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Outro Nome")
 
@@ -826,7 +832,7 @@ class RelatorioViewModelTest {
     fun quemNaoEOResponsavelNaoConfirmaAssinaturaDoEspecialista() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_outro.png")
-        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "8")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), "8")
 
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Bruno Reis")
 
@@ -840,11 +846,11 @@ class RelatorioViewModelTest {
     fun quemNaoEOResponsavelNaoLimpaAssinaturaDoEspecialista() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_nao_limpa.png")
-        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "7")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), "7")
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
         val assinada = vm.uiState.value.rascunho.assinaturaEspecialista
 
-        vm.definirUsuario(UsuarioDoRelatorio(8, "Carla Dias"), "7")
+        vm.definirUsuario(tecnico(8, "Carla Dias"), "7")
         vm.limparAssinaturaEspecialista()
 
         assertTrue(assinada.confirmada)
@@ -852,16 +858,47 @@ class RelatorioViewModelTest {
         assertEquals("Só o especialista responsável pode assinar.", vm.uiState.value.mensagemErro)
     }
 
+    // Netafim e distribuidor chegam ao módulo do mesmo jeito (daNetafimOuDistribuidor); a
+    // diferença entre os dois é resolvida no :app.
     @Test
-    fun semTecnicoAtribuidoOUsuarioLogadoEOResponsavel() {
+    fun semTecnicoAtribuidoUsuarioDaNetafimOuDistribuidorEOResponsavel() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_sem_tecnico.png")
-        vm.definirUsuario(UsuarioDoRelatorio(7, "Bruno Reis"), "")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), "")
 
         assertTrue(vm.uiState.value.podeAssinarComoEspecialista)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
 
         assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+    }
+
+    @Test
+    fun semTecnicoAtribuidoClienteNaoEResponsavelNemAssina() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        val assEsp = criarArquivoValido("esp_cliente.png")
+        vm.definirUsuario(cliente(9, "Carlos Lima"), "")
+
+        vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Carlos Lima")
+
+        assertNull(vm.uiState.value.idResponsavel)
+        assertFalse(vm.uiState.value.podeAssinarComoEspecialista)
+        assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
+        assertNull(vm.uiState.value.rascunho.assinaturaEspecialista.caminhoImagemLocal)
+        assertEquals(
+            RelatorioViewModel.MENSAGEM_ATENDIMENTO_SEM_RESPONSAVEL,
+            vm.uiState.value.mensagemErro
+        )
+    }
+
+    @Test
+    fun comTecnicoAtribuidoClienteVeAMensagemDeSempre() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        vm.definirUsuario(cliente(9, "Carlos Lima"), "7")
+
+        vm.limparAssinaturaEspecialista()
+
+        assertFalse(vm.uiState.value.podeAssinarComoEspecialista)
+        assertEquals("Só o especialista responsável pode assinar.", vm.uiState.value.mensagemErro)
     }
 
     // ---------------------------------------------------------------------------------

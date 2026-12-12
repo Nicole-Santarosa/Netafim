@@ -236,6 +236,7 @@ fun RelatorioRota(
                         assinaturaCliente = rascunho.assinaturaCliente,
                         nomeEspecialista = state.usuarioLogado?.nome.orEmpty(),
                         podeAssinarComoEspecialista = state.podeAssinarComoEspecialista,
+                        avisoEspecialistaBloqueado = RelatorioViewModel.avisoDeBloqueioDoEspecialista(state),
                         onExportarAssinaturaEspecialista = onExportarAssinaturaEspecialista,
                         onLimparAssinaturaEspecialista = viewModel::limparAssinaturaEspecialista,
                         onExportarAssinaturaCliente = onExportarAssinaturaCliente,

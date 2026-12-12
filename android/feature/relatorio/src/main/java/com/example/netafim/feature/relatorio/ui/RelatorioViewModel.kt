@@ -72,7 +72,9 @@ class RelatorioViewModel(
         _uiState.update {
             it.copy(
                 usuarioLogado = usuario,
-                idResponsavel = idDoResponsavel(idTecnicoResponsavel, usuario?.id)
+                idResponsavel = idDoResponsavel(idTecnicoResponsavel, usuario),
+                semResponsavel = idTecnicoResponsavel.isBlank() &&
+                    usuario != null && !usuario.daNetafimOuDistribuidor
             )
         }
     }
@@ -244,7 +246,7 @@ class RelatorioViewModel(
         val usuario = estado.usuarioLogado
         if (usuario == null || !estado.podeAssinarComoEspecialista) {
             _uiState.update {
-                it.copy(mensagemErro = MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA, salvoComSucesso = false)
+                it.copy(mensagemErro = avisoDeBloqueioDoEspecialista(it), salvoComSucesso = false)
             }
             return
         }
@@ -280,7 +282,7 @@ class RelatorioViewModel(
     fun limparAssinaturaEspecialista() {
         if (!_uiState.value.podeAssinarComoEspecialista) {
             _uiState.update {
-                it.copy(mensagemErro = MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA, salvoComSucesso = false)
+                it.copy(mensagemErro = avisoDeBloqueioDoEspecialista(it), salvoComSucesso = false)
             }
             return
         }
@@ -483,6 +485,17 @@ class RelatorioViewModel(
             "Evidência em formato não aceito: foto e vídeo só pela câmera do app e PDF só como anexo extra."
         const val MENSAGEM_NOME_ASSINANTE = "Informe o nome de quem assina."
         const val MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA = "Só o especialista responsável pode assinar."
+        const val MENSAGEM_ATENDIMENTO_SEM_RESPONSAVEL =
+            "Este atendimento não tem técnico atribuído. Sem técnico, só um usuário da Netafim ou de " +
+                "um distribuidor pode assinar como especialista."
+
+        // Por que a assinatura do especialista está bloqueada; a tela e as ações usam o mesmo texto.
+        fun avisoDeBloqueioDoEspecialista(estado: RelatorioUiState): String =
+            if (estado.semResponsavel) {
+                MENSAGEM_ATENDIMENTO_SEM_RESPONSAVEL
+            } else {
+                MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA
+            }
         const val MENSAGEM_MOTIVO_NAO_INFORMADO =
             "Motivo do atendimento não informado. O relatório não pode ser salvo."
         const val MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL =

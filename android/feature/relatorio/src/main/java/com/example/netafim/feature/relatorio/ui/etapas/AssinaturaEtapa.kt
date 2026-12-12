@@ -46,6 +46,8 @@ fun AssinaturaEtapa(
     // Nome do usuário logado, que preenche a assinatura do especialista.
     nomeEspecialista: String,
     podeAssinarComoEspecialista: Boolean,
+    // Mostrado quando quem está logado não pode assinar como especialista.
+    avisoEspecialistaBloqueado: String,
     // nomeAssinante: nome digitado de quem assinou, gravado em nome_assinante (linha 662 do banco).
     onExportarAssinaturaEspecialista: (
         tracos: List<List<Pair<Float, Float>>>,
@@ -72,7 +74,7 @@ fun AssinaturaEtapa(
             registro = assinaturaEspecialista,
             nomeFixo = nomeEspecialista,
             habilitado = podeAssinarComoEspecialista,
-            avisoDesabilitado = "Só o especialista responsável pode assinar.",
+            avisoDesabilitado = avisoEspecialistaBloqueado,
             onConfirmarTracos = onExportarAssinaturaEspecialista,
             onLimpar = onLimparAssinaturaEspecialista
         )

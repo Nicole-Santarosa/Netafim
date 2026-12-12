@@ -44,6 +44,7 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 import com.example.netafim.notificacoes.ui.telaNotificacoes
@@ -181,7 +182,18 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
             } else {
                 emptyList()
             },
-            usuarioLogado = { sessao?.usuario?.let { UsuarioDoRelatorio(it.id, it.nome) } },
+            usuarioLogado = {
+                sessao?.usuario?.let {
+                    // Conta ainda sem organização definida não conta como Netafim nem distribuidor.
+                    val organizacao = it.paraUsuarioDaSessao()?.tipoDeOrganizacao
+                    UsuarioDoRelatorio(
+                        id = it.id,
+                        nome = it.nome,
+                        daNetafimOuDistribuidor = organizacao == TipoDeOrganizacao.NETAFIM ||
+                            organizacao == TipoDeOrganizacao.DISTRIBUIDOR,
+                    )
+                }
+            },
         )
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
