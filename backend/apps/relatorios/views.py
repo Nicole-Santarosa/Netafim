@@ -7,6 +7,8 @@ transação da requisição (ATOMIC_REQUESTS).
 
 import json
 
+from django.db.transaction import non_atomic_requests
+from django.utils.decorators import method_decorator
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -15,7 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.relatorios import servicos
+from apps.relatorios import armazenamento, servicos
 from apps.relatorios.serializers import (
     AssinaturaEntradaSerializer,
     AssinaturaSerializer,
@@ -77,7 +79,19 @@ class EvidenciasView(APIView):
         return Response(EvidenciaSerializer(evidencia).data, status=_criado_ou_ok(criada))
 
 
-class ArquivoDaEvidenciaView(APIView):
+@method_decorator(non_atomic_requests, name="dispatch")
+class _ViewQueGravaArquivo(APIView):
+    """Troca a transação do ATOMIC_REQUESTS por uma que apaga o arquivo se não for confirmada.
+
+    A autenticação roda dentro do ``super().dispatch``, então o ator do RLS vale como nas demais.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        with armazenamento.transacao_com_arquivos() as self.transacao:
+            return super().dispatch(request, *args, **kwargs)
+
+
+class ArquivoDaEvidenciaView(_ViewQueGravaArquivo):
     """Recebe os bytes da evidência no corpo, sem parser: o arquivo é lido em blocos direto da
     requisição, para um vídeo grande não ser carregado inteiro na memória."""
 
@@ -93,7 +107,7 @@ class ArquivoDaEvidenciaView(APIView):
     )
     def put(self, request, id_evidencia):
         evidencia, conferiu = servicos.receber_arquivo(
-            id_evidencia, request._request, request.content_type
+            id_evidencia, request._request, request.content_type, self.transacao
         )
         if not conferiu:
             # Resposta direta (sem exceção) para a marcação de erro e a tentativa ficarem gravadas.
@@ -107,7 +121,7 @@ class ArquivoDaEvidenciaView(APIView):
         return Response(EvidenciaSerializer(evidencia).data)
 
 
-class AssinaturasView(APIView):
+class AssinaturasView(_ViewQueGravaArquivo):
     """Assinatura em multipart: a parte ``dados`` (JSON) e, no desenho, a parte ``imagem``."""
 
     permission_classes = [IsAuthenticated]
@@ -126,6 +140,10 @@ class AssinaturasView(APIView):
         entrada = AssinaturaEntradaSerializer(data=dados)
         entrada.is_valid(raise_exception=True)
         assinatura, criada = servicos.registrar_assinatura(
-            id_atendimento, entrada.validated_data, request.FILES.get("imagem"), request.user.pk
+            id_atendimento,
+            entrada.validated_data,
+            request.FILES.get("imagem"),
+            request.user.pk,
+            self.transacao,
         )
         return Response(AssinaturaSerializer(assinatura).data, status=_criado_ou_ok(criada))

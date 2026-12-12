@@ -9,8 +9,10 @@ from apps.contas.tests.conftest import (
     banco,  # noqa: F401
     banco_sql,  # noqa: F401
     cliente,  # noqa: F401
+    cliente_usuario,  # noqa: F401
     como,  # noqa: F401
     criar_usuario,  # noqa: F401
+    distrib_usuario,  # noqa: F401
     distribuidor,  # noqa: F401
     dominios,  # noqa: F401
     netafim_admin,  # noqa: F401

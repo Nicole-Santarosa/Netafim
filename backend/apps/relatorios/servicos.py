@@ -306,6 +306,13 @@ def _mesmos_dados(registro: dict, dados: dict, campos) -> bool:
 def registrar_evidencia(id_atendimento, dados: dict) -> tuple[dict, bool]:
     """Grava os metadados e define a storage_key. Repetir igual devolve o registro (200)."""
     _exigir_atendimento_visivel(id_atendimento)
+    # Dois envios simultâneos do mesmo id: o segundo espera o primeiro confirmar e então cai no
+    # "já existe" (200 ou 409), em vez de esbarrar na chave primária.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"evidencia:{dados['id_evidencia']}"],
+        )
     existente = _evidencia(dados["id_evidencia"])
     if existente is not None:
         if str(existente["id_atendimento"]) == str(id_atendimento) and _mesmos_dados(
@@ -343,13 +350,16 @@ def _copiar_conferindo(fluxo, destino, limite: int) -> tuple[int, str]:
     return tamanho, soma.hexdigest()
 
 
-def receber_arquivo(id_evidencia, fluxo, content_type: str) -> tuple[dict, bool]:
+def receber_arquivo(
+    id_evidencia, fluxo, content_type: str, transacao: armazenamento.TransacaoComArquivos
+) -> tuple[dict, bool]:
     """Confere e grava o arquivo. O segundo valor diz se ele bateu com os metadados.
 
     Quando não bate, a evidência fica com ``status_upload = erro`` e ``tentativas_upload`` + 1,
     e quem chama responde 422 SEM levantar exceção, para essa marcação ser gravada (com
     ATOMIC_REQUESTS, uma exceção desfaria a transação inteira).
     """
+    transacao.travar(f"arquivo-da-evidencia:{id_evidencia}")
     evidencia = _evidencia(id_evidencia, bloquear=True)
     if evidencia is None:
         raise NotFound("Evidência não encontrada.")
@@ -379,7 +389,7 @@ def receber_arquivo(id_evidencia, fluxo, content_type: str) -> tuple[dict, bool]
             return evidencia, True
 
         temporario.seek(0)
-        armazenamento.salvar(evidencia["storage_key"], File(temporario))
+        transacao.salvar(evidencia["storage_key"], File(temporario))
     with connection.cursor() as cursor:
         cursor.execute(
             "update evidencia set status_upload = 'enviado', data_upload = now()"
@@ -406,14 +416,21 @@ def _sem_id_atendimento(registro: dict) -> dict:
     return {c: registro[c] for c in COLUNAS_ASSINATURA}
 
 
-def registrar_assinatura(id_atendimento, dados: dict, imagem, id_usuario: int) -> tuple[dict, bool]:
+def registrar_assinatura(
+    id_atendimento,
+    dados: dict,
+    imagem,
+    id_usuario: int,
+    transacao: armazenamento.TransacaoComArquivos,
+) -> tuple[dict, bool]:
     """Grava a assinatura e, no desenho, a imagem PNG, na mesma operação.
 
     A imagem só é gravada depois que o banco aceitou a assinatura; se o banco recusar, nada vai
-    para o armazenamento. Versão e hash do conteúdo assinado são do banco (o valor enviado é
-    ignorado pelo gatilho).
+    para o armazenamento, e se a transação não for confirmada a imagem é apagada.
+    Versão e hash do conteúdo assinado são do banco (o valor enviado é ignorado pelo gatilho).
     """
     _exigir_atendimento_visivel(id_atendimento)
+    transacao.travar(f"assinatura:{dados['id_assinatura']}")
     existente = _assinatura(dados["id_assinatura"])
     if existente is not None:
         if str(existente["id_atendimento"]) == str(id_atendimento) and _mesmos_dados(
@@ -454,5 +471,5 @@ def registrar_assinatura(id_atendimento, dados: dict, imagem, id_usuario: int) -
             ],
         )
     if desenho:
-        armazenamento.salvar(chave, imagem)
+        transacao.salvar(chave, imagem)
     return _sem_id_atendimento(_assinatura(dados["id_assinatura"])), True
