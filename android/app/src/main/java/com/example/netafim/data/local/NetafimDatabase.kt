@@ -13,6 +13,7 @@ import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
 import com.example.netafim.data.sync.ResultadoPushAplicadoDao
 import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
+import org.json.JSONObject
 
 // Banco local dos atendimentos, das operações de sincronização, do histórico e dos metadados de evidência.
 @Database(
@@ -25,8 +26,10 @@ import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
         ResultadoPushAplicadoEntity::class,
         CulturaLocalEntity::class,
         DistribuidorLocalEntity::class,
+        CategoriaProblemaLocalEntity::class,
+        SubcategoriaProblemaLocalEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
 )
 // Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
@@ -252,6 +255,153 @@ abstract class NetafimDatabase : RoomDatabase() {
                 """)
             }
         }
+
+        // Cria os catálogos de problemas sem alterar os dados já persistidos.
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS `CATEGORIA_PROBLEMA_LOCAL` (
+                `id` INTEGER NOT NULL,
+                `nome` TEXT NOT NULL,
+                `aplicavelA` TEXT NOT NULL,
+                `ordem` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+            CREATE INDEX IF NOT EXISTS `index_CATEGORIA_PROBLEMA_LOCAL_aplicavelA_ordem`
+            ON `CATEGORIA_PROBLEMA_LOCAL` (`aplicavelA`, `ordem`)
+            """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS `SUBCATEGORIA_PROBLEMA_LOCAL` (
+                `id` INTEGER NOT NULL,
+                `categoriaId` INTEGER NOT NULL,
+                `descricao` TEXT NOT NULL,
+                `ordem` INTEGER NOT NULL,
+                PRIMARY KEY(`categoriaId`, `id`),
+                FOREIGN KEY(`categoriaId`)
+                    REFERENCES `CATEGORIA_PROBLEMA_LOCAL`(`id`)
+                    ON UPDATE NO ACTION
+                    ON DELETE CASCADE
+            )
+            """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+            CREATE INDEX IF NOT EXISTS `index_SUBCATEGORIA_PROBLEMA_LOCAL_categoriaId_ordem`
+            ON `SUBCATEGORIA_PROBLEMA_LOCAL` (`categoriaId`, `ordem`)
+            """.trimIndent()
+                )
+
+                // Examina o JSON existente sem reconstruí-lo. Linhas em processamento também são
+                // classificadas porque o callback de abertura as recupera para pendente logo após
+                // a migração.
+                data class Candidata(
+                    val idOperacao: String,
+                    val usuarioDonoId: Int,
+                    val campos: String,
+                    val estado: String,
+                )
+                val candidatas = mutableListOf<Candidata>()
+                db.query(
+                    """
+                    SELECT idOperacao, usuarioDonoId, campos, estado
+                    FROM OPERACAO_SYNC
+                    WHERE entidade = 'atendimento'
+                    AND tipo = 'criar'
+                    AND estado IN (?, ?)
+                    """.trimIndent(),
+                    arrayOf(SyncOperationStatus.PENDENTE, SyncOperationStatus.EM_PROCESSAMENTO),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        candidatas += Candidata(
+                            cursor.getString(0),
+                            cursor.getInt(1),
+                            cursor.getString(2),
+                            cursor.getString(3),
+                        )
+                    }
+                }
+
+                candidatas.forEach { candidata ->
+                    val payload = runCatching { JSONObject(candidata.campos) }.getOrNull() ?: return@forEach
+                    val motivo = payload.optString("motivo")
+                    val detalhes = JSONObject()
+                    val campoDescricao = when (motivo) {
+                        "pos_venda", "digital_farming", "duvidas" -> "descricao_problema"
+                        "entrega_tecnica", "treinamento" -> "necessidade"
+                        else -> null
+                    }
+
+                    if (campoDescricao != null) {
+                        val descricao = payload.opt(campoDescricao) as? String
+                        if (descricao.isNullOrBlank()) {
+                            detalhes.put(
+                                campoDescricao,
+                                "Obrigatório quando o motivo é $motivo.",
+                            )
+                        }
+                    }
+
+                    if (motivo == "pos_venda" || motivo == "digital_farming") {
+                        val problemas = payload.optJSONArray("problemas")
+                        if (problemas == null || problemas.length() == 0) {
+                            detalhes.put(
+                                "problemas",
+                                "Obrigatório com ao menos um item quando o motivo é $motivo.",
+                            )
+                        }
+                    }
+
+                    if (detalhes.length() == 0) return@forEach
+
+                    val camposComErro = buildList {
+                        val chaves = detalhes.keys()
+                        while (chaves.hasNext()) add(chaves.next())
+                    }
+                    val mensagem = "Abertura incompatível com o contrato atual: " +
+                        camposComErro.joinToString(", ")
+
+                    // Só muda estado e diagnóstico. UUID, proprietário, payload, tentativas e
+                    // associação ao atendimento permanecem byte a byte como estavam.
+                    db.execSQL(
+                        """
+                        UPDATE OPERACAO_SYNC
+                        SET estado = ?,
+                            codigoErro = ?,
+                            mensagemErro = ?,
+                            detalhesErroJson = ?,
+                            httpStatus = NULL,
+                            dataUltimoErro = ?
+                        WHERE idOperacao = ?
+                        AND usuarioDonoId = ?
+                        AND entidade = 'atendimento'
+                        AND tipo = 'criar'
+                        AND estado = ?
+                        """.trimIndent(),
+                        arrayOf<Any?>(
+                            SyncOperationStatus.ERRO,
+                            "abertura_incompativel",
+                            mensagem,
+                            detalhes.toString(),
+                            System.currentTimeMillis(),
+                            candidata.idOperacao,
+                            candidata.usuarioDonoId,
+                            candidata.estado,
+                        ),
+                    )
+                }
+            }
+        }
+
         // Instância do banco de dados.
         @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
         private var INSTANCE: NetafimDatabase? = null
@@ -289,9 +439,10 @@ abstract class NetafimDatabase : RoomDatabase() {
                         MIGRATION_1_2,
                         MIGRATION_2_3,
                         MIGRATION_3_4,
-                          MIGRATION_4_5,
-                          MIGRATION_5_6,
-                          MIGRATION_6_7
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .build().also { INSTANCE = it }
             }
