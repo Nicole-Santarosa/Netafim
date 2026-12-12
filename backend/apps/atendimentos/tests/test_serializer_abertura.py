@@ -5,6 +5,7 @@ import pytest
 from apps.atendimentos.models import Cultura
 from apps.atendimentos.serializers import AberturaAtendimentoSerializer
 from apps.atendimentos.servicos import COLUNAS_ACEITAS_NA_ABERTURA, abrir_atendimento
+from apps.atendimentos.tests.test_view_abertura import campos_do_motivo
 
 # A cultura passou a ser obrigatória, e o validate_culturas consulta o catálogo
 # no banco. Por isso todo teste deste arquivo precisa do banco e de um usuário
@@ -19,9 +20,11 @@ def usuario_no_contexto(mundo, entrar_como):
 
 def dados_minimos(**extras):
     """Pedido mínimo válido de cliente final, com os campos que o formulário
-    exige nessa origem. id_cliente e id_distribuidor_origem são fictícios: o
-    serializer não consulta essas tabelas. A cultura é real, porque o
-    serializer confere o catálogo. Os extras entram por cima."""
+    exige nessa origem e no motivo (campos_do_motivo; o motivo padrão é
+    pos_venda, ou o que vier nos extras). id_cliente e id_distribuidor_origem
+    são fictícios: o serializer não consulta essas tabelas. A cultura e o
+    problema são reais, porque o serializer confere o catálogo. Os extras
+    entram por cima."""
     dados = {
         "id_atendimento": str(uuid.uuid4()),
         "origem": "cliente_final",
@@ -39,6 +42,7 @@ def dados_minimos(**extras):
         ],
         "contato_solicitante": "11999990000",
     }
+    dados.update(campos_do_motivo(extras.get("motivo", dados["motivo"])))
     dados.update(extras)
     return dados
 
@@ -133,11 +137,12 @@ def test_id_distribuidor_origem_e_aceito_e_aparece_no_validated_data():
 def test_todo_campo_do_serializer_esta_nas_colunas_aceitas_do_servico():
     # Guarda: se alguém acrescentar um campo aqui que o serviço descarta, o
     # dado seria aceito na validação e perdido em silêncio na gravação.
-    # A única exceção é culturas, que não é coluna: o serviço lê essa chave à
-    # parte e grava em atendimento_cultura.
+    # As únicas exceções são culturas e problemas, que não são colunas: o
+    # serviço lê essas chaves à parte e grava em atendimento_cultura e em
+    # atendimento_problema.
     campos = set(AberturaAtendimentoSerializer().fields)
 
-    assert campos <= set(COLUNAS_ACEITAS_NA_ABERTURA) | {"culturas"}
+    assert campos <= set(COLUNAS_ACEITAS_NA_ABERTURA) | {"culturas", "problemas"}
 
 
 # Os cinco campos de lista fechada que o banco só aceita com nulo ou um valor

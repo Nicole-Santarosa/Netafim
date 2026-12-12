@@ -31,7 +31,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import NotFound
 
 from apps.atendimentos.excecoes import ConflitoDeVersao, SemPermissaoParaAlterar
-from apps.atendimentos.models import Atendimento, AtendimentoCultura
+from apps.atendimentos.models import Atendimento, AtendimentoCultura, AtendimentoProblema
 from apps.atendimentos.serializers import (
     AberturaAtendimentoSerializer,
     AtendimentoAlteracaoSerializer,
@@ -51,12 +51,12 @@ LIMITE_DE_OPERACOES = 50
 
 # Campos que a criação aceita do aplicativo, tirados do serializer de abertura
 # (a lista fechada da decisão do duplicado). Ficam de fora o id_atendimento, que
-# é a própria chave da busca, e as culturas, que não são coluna do atendimento e
-# são comparadas à parte, como conjunto.
+# é a própria chave da busca, e as culturas e os problemas, que não são colunas
+# do atendimento e são comparados à parte, como conjunto.
 CAMPOS_COMPARADOS_NO_DUPLICADO = tuple(
     campo
     for campo in AberturaAtendimentoSerializer.Meta.fields
-    if campo not in ("id_atendimento", "culturas")
+    if campo not in ("id_atendimento", "culturas", "problemas")
 )
 
 MENSAGEM_DUPLICADO = "Já existe um registro com esses dados."
@@ -296,6 +296,9 @@ def _conteudo_igual(dados, atual):
       duas datas têm fuso, e o Python compara datetimes com fuso pelo instante
       em UTC, então fusos diferentes para o mesmo instante dão igual.
     - culturas são comparadas como conjunto de ids, sem ordem.
+    - problemas são comparados como conjunto de pares (categoria, subitem),
+      sem ordem. Lista ausente e lista vazia valem igual, e só contam as linhas
+      gravadas não excluídas.
     """
     for campo in CAMPOS_COMPARADOS_NO_DUPLICADO:
         if campo == "data_abertura" and campo not in dados:
@@ -308,7 +311,19 @@ def _conteudo_igual(dados, atual):
             id_atendimento=atual.id_atendimento, deletado_em__isnull=True
         ).values_list("id_cultura", flat=True)
     )
-    return set(dados["culturas"]) == gravadas
+    if set(dados["culturas"]) != gravadas:
+        return False
+
+    problemas_gravados = set(
+        AtendimentoProblema.objects.filter(
+            id_atendimento=atual.id_atendimento, deletado_em__isnull=True
+        ).values_list("id_categoria", "id_subcategoria")
+    )
+    problemas_enviados = {
+        (problema["id_categoria"], problema["id_subcategoria"])
+        for problema in dados.get("problemas") or []
+    }
+    return problemas_enviados == problemas_gravados
 
 
 def _sem_vazio(valor):

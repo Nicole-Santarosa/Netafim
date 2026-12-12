@@ -441,7 +441,7 @@ def test_resultado_e_serializavel_em_json(org, entrar_como):
 
 
 @pytest.mark.parametrize("quantidade", [1, 20])
-def test_tres_consultas_qualquer_que_seja_o_tamanho_da_pagina(
+def test_quatro_consultas_qualquer_que_seja_o_tamanho_da_pagina(
     org, entrar_como, django_assert_num_queries, quantidade
 ):
     entrar_como(org["cliente"])
@@ -449,9 +449,10 @@ def test_tres_consultas_qualquer_que_seja_o_tamanho_da_pagina(
     for _ in range(quantidade):
         abrir(entrar_como, org["cliente"], org["id_cliente"], culturas=culturas)
 
-    # Uma para os atendimentos, uma para as culturas e uma para o histórico da
-    # página inteira: não cresce com a quantidade de atendimentos.
-    with django_assert_num_queries(3):
+    # Uma para os atendimentos, uma para as culturas, uma para os problemas e
+    # uma para o histórico da página inteira: não cresce com a quantidade de
+    # atendimentos.
+    with django_assert_num_queries(4):
         resultado = pull_atendimentos(desde=org["marco"])
 
     assert len(resultado["itens"]) == quantidade

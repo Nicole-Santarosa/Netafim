@@ -154,7 +154,9 @@ paths:
             cadastro."), ou id_cliente preenchido fora da carteira ou
             inexistente para o usuário do perfil Distribuidor (erro no campo
             id_cliente: "Informe um cliente da carteira do seu
-            distribuidor."). Também vem como 400 "valor_invalido" quando o banco recusa
+            distribuidor."), ou regra do motivo (problemas, descricao_problema,
+            necessidade) ou numero_projeto_br com tipo_venda venda_regular (veja a
+            descrição de AberturaAtendimento). Também vem como 400 "valor_invalido" quando o banco recusa
             o formato ou o tamanho de um valor.
           content:
             application/json:
@@ -343,6 +345,30 @@ paths:
                   $ref: '#/components/schemas/Cultura'
         '401':
           $ref: '#/components/responses/NaoAutenticado'
+  /api/v1/problemas:
+    get:
+      operationId: v1_problemas_list
+      tags:
+      - atendimentos
+      summary: Catálogo de problemas para o formulário de abertura
+      description: |-
+        Lista simples, sem paginação, só com as categorias em uso (ativa e não
+        excluída), em ordem de aplicavel_a, ordem e nome. Cada categoria traz os
+        subitens em uso, em ordem de ordem e descricao; categoria sem subitem
+        vem com a lista vazia. O app mostra só as categorias cujo aplicavel_a é
+        o motivo escolhido. Os ids vão na lista problemas do POST de abertura.
+        São duas consultas ao banco, qualquer que seja o tamanho do catálogo.
+      responses:
+        '200':
+          description: Categorias e subitens em uso.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProblemaCategoria'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
   /api/v1/sync/pull:
     get:
       operationId: v1_sync_pull
@@ -496,6 +522,44 @@ components:
           type: integer
         nome:
           type: string
+    ProblemaCategoria:
+      type: object
+      properties:
+        id_categoria:
+          type: integer
+        nome:
+          type: string
+        aplicavel_a:
+          type: string
+          enum:
+          - pos_venda
+          - digital_farming
+        ordem:
+          type: integer
+        subcategorias:
+          type: array
+          items:
+            type: object
+            properties:
+              id_subcategoria:
+                type: integer
+              descricao:
+                type: string
+              ordem:
+                type: integer
+    ProblemaDaAbertura:
+      type: object
+      required:
+      - id_categoria
+      properties:
+        id_categoria:
+          type: integer
+        id_subcategoria:
+          type: integer
+          nullable: true
+          description: >-
+            Obrigatório quando a categoria tem subitens em uso; nulo (ou omitido)
+            quando ela não tem nenhum.
     Status:
       type: string
       enum:
@@ -581,6 +645,13 @@ components:
         responde 400 no campo id_cliente. Nulo, texto vazio ou só
         com espaços contam como ausente nos demais campos. Cada campo que falta responde 400 com o
         erro no próprio campo, todos juntos na mesma resposta.
+        Obrigatórios por motivo (também regra da API): pos_venda e
+        digital_farming exigem problemas com ao menos um item e
+        descricao_problema; duvidas exige descricao_problema; entrega_tecnica e
+        treinamento exigem necessidade. O erro vem no campo com "Obrigatório
+        quando o motivo é <motivo>.". numero_projeto_br só vale com tipo_venda
+        projeto: preenchido com venda_regular responde 400 no campo com "O Nº do
+        projeto só se aplica ao tipo de venda Projeto.".
       required:
       - id_atendimento
       - origem
@@ -720,6 +791,20 @@ components:
             e aparecem no detalhe; a resposta 201 não muda.
           items:
             type: integer
+        problemas:
+          type: array
+          maxItems: 30
+          description: >-
+            Problemas do catálogo (GET /api/v1/problemas). Obrigatória com ao
+            menos um item nos motivos pos_venda e digital_farming; nos outros
+            motivos, ausente ou vazia (com itens responde 400). Cada categoria
+            precisa existir, estar em uso e ter aplicavel_a igual ao motivo; o
+            subitem precisa pertencer à categoria e estar em uso; o mesmo par
+            não pode repetir. Todos os erros vêm no campo problemas. As linhas
+            são gravadas em atendimento_problema na mesma transação do
+            atendimento e aparecem no detalhe; a resposta 201 não muda.
+          items:
+            $ref: '#/components/schemas/ProblemaDaAbertura'
     AtendimentoCriado:
       type: object
       properties:
@@ -970,6 +1055,29 @@ components:
                 type: integer
               nome:
                 type: string
+        problemas:
+          type: array
+          description: |-
+            Problemas do atendimento, na ordem do catálogo (ordem da categoria e
+            depois do subitem). Linhas excluídas logicamente não aparecem; lista
+            vazia quando não há problema. O registro do pull traz esta mesma chave.
+            Limitação do pull: alterar os problemas depois da abertura não sobe o
+            sync_seq do atendimento, então a mudança só chega no pull quando o
+            atendimento mudar por outro motivo. Hoje nenhuma rota altera os
+            problemas depois da abertura.
+          items:
+            type: object
+            properties:
+              id_categoria:
+                type: integer
+              categoria:
+                type: string
+              id_subcategoria:
+                type: integer
+                nullable: true
+              subcategoria:
+                type: string
+                nullable: true
         historico:
           type: array
           description: |-

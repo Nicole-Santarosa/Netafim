@@ -205,6 +205,73 @@ class AtendimentoProblema(models.Model):
         return f"{self.id_atendimento} / problema {self.id_categoria}"
 
 
+class ProblemaCategoria(models.Model):
+    """Espelho da tabela problema_categoria: o primeiro nível do catálogo de
+    problemas (Bombeamento, Filtragem, Plataforma...). Cada categoria vale para
+    um só motivo, o da coluna aplicavel_a (pos_venda ou digital_farming), e o
+    gatilho fn_atend_problema_antes recusa ligar a categoria a um atendimento
+    de outro motivo. Aqui só é lida: quem cadastra e altera é o Netafim Admin,
+    pelas policies do banco.
+    """
+
+    # Identity do banco: o Django não envia esse valor, ele vem no retorno do INSERT.
+    id_categoria = models.AutoField(primary_key=True)
+    nome = models.CharField(max_length=50)
+    # Motivo do atendimento em que a categoria pode ser usada. O CHECK do banco
+    # só aceita pos_venda e digital_farming; os outros motivos não têm catálogo.
+    aplicavel_a = models.CharField(max_length=20)
+    # Posição na lista do formulário, dentro do mesmo motivo.
+    ordem = models.SmallIntegerField(db_default=0)
+    # Categoria desligada continua no banco (atendimentos antigos apontam para
+    # ela), mas não aparece mais para quem abre um atendimento novo.
+    ativa = models.BooleanField(db_default=True)
+
+    data_criacao = models.DateTimeField(db_default=Now())
+    data_atualizacao = models.DateTimeField(db_default=Now())
+    deletado_em = models.DateTimeField(null=True, blank=True)
+
+    # Preenchido por gatilho; aceita nulo aqui só para o INSERT poder seguir.
+    sync_seq = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "problema_categoria"
+
+    def __str__(self) -> str:
+        return self.nome
+
+
+class ProblemaSubcategoria(models.Model):
+    """Espelho da tabela problema_subcategoria: o subitem de uma categoria
+    (em Bombeamento, por exemplo, Falta de pressão ou Sucção). Algumas
+    categorias não têm nenhum subitem. Aqui só é lida, como a categoria.
+    """
+
+    # Identity do banco: o Django não envia esse valor, ele vem no retorno do INSERT.
+    id_subcategoria = models.AutoField(primary_key=True)
+    # Ligação guardada como número simples, sem ForeignKey, no mesmo estilo do
+    # AtendimentoProblema. A integridade é garantida pela FK do banco.
+    id_categoria = models.IntegerField()
+    descricao = models.CharField(max_length=150)
+    # Posição na lista do formulário, dentro da mesma categoria.
+    ordem = models.SmallIntegerField(db_default=0)
+    ativa = models.BooleanField(db_default=True)
+
+    data_criacao = models.DateTimeField(db_default=Now())
+    data_atualizacao = models.DateTimeField(db_default=Now())
+    deletado_em = models.DateTimeField(null=True, blank=True)
+
+    # Preenchido por gatilho; aceita nulo aqui só para o INSERT poder seguir.
+    sync_seq = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "problema_subcategoria"
+
+    def __str__(self) -> str:
+        return self.descricao
+
+
 class Cultura(models.Model):
     """Espelho da tabela cultura: o catálogo de culturas (Café, Citrus...).
     Aqui só é lido, para mostrar o nome das culturas no detalhe do atendimento.

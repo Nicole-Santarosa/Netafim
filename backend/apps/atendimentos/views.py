@@ -5,7 +5,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.atendimentos.models import Atendimento, Cultura, HistoricoAtendimento, Origem, Status
+from apps.atendimentos.models import (
+    Atendimento,
+    Cultura,
+    HistoricoAtendimento,
+    Origem,
+    ProblemaCategoria,
+    ProblemaSubcategoria,
+    Status,
+)
 from apps.atendimentos.serializers import (
     AberturaAtendimentoSerializer,
     AtendimentoAlteracaoSerializer,
@@ -14,6 +22,7 @@ from apps.atendimentos.serializers import (
     AtendimentoListaSerializer,
     CulturaSerializer,
     HistoricoAtendimentoSerializer,
+    ProblemaCategoriaCatalogoSerializer,
 )
 from apps.atendimentos.servicos import abrir_atendimento, atualizar_atendimento
 
@@ -153,3 +162,42 @@ class CulturasView(APIView):
         # nome, com o id para desempatar.
         culturas = Cultura.objects.filter(deletado_em__isnull=True).order_by("nome", "id_cultura")
         return Response(CulturaSerializer(culturas, many=True).data)
+
+
+class ProblemasView(APIView):
+    """GET com o catálogo de problemas (categorias e subitens), para o
+    aplicativo montar a escolha do problema no formulário de abertura. Segue o
+    padrão da CulturasView."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Sem paginação: o catálogo é pequeno e o aplicativo precisa dele
+        # inteiro. Só o que está em uso: ativa e sem exclusão lógica, nas duas
+        # tabelas (o RLS libera o catálogo a todo usuário ativo, mas não esconde
+        # nem o desligado nem o excluído). As categorias vêm agrupadas por
+        # motivo (aplicavel_a) e, dentro dele, na ordem do formulário, com o
+        # nome e o id para desempatar.
+        categorias = list(
+            ProblemaCategoria.objects.filter(ativa=True, deletado_em__isnull=True).order_by(
+                "aplicavel_a", "ordem", "nome", "id_categoria"
+            )
+        )
+
+        # Os subitens de todas as categorias numa segunda consulta, e não uma
+        # por categoria. O filtro pelas categorias em uso vai como lista de ids
+        # já lidos, para um subitem ativo de categoria desligada não entrar.
+        subitens = ProblemaSubcategoria.objects.filter(
+            id_categoria__in=[categoria.id_categoria for categoria in categorias],
+            ativa=True,
+            deletado_em__isnull=True,
+        ).order_by("ordem", "descricao", "id_subcategoria")
+        por_categoria = {}
+        for subitem in subitens:
+            por_categoria.setdefault(subitem.id_categoria, []).append(subitem)
+
+        # Cada categoria leva a própria lista pronta; categoria sem subitem fica
+        # com lista vazia, que é o sinal para o aplicativo não pedir o subitem.
+        for categoria in categorias:
+            categoria.subcategorias_ativas = por_categoria.get(categoria.id_categoria, [])
+        return Response(ProblemaCategoriaCatalogoSerializer(categorias, many=True).data)

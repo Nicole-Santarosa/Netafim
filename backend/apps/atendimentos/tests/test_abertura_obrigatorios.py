@@ -19,7 +19,12 @@ from apps.atendimentos.serializers import (
     OBRIGATORIOS_POR_ORIGEM,
     AberturaAtendimentoSerializer,
 )
-from apps.atendimentos.tests.test_view_abertura import URL, cliente_autenticado, corpo_valido
+from apps.atendimentos.tests.test_view_abertura import (
+    URL,
+    campos_do_motivo,
+    cliente_autenticado,
+    corpo_valido,
+)
 
 # O validate_culturas consulta o catálogo, então todo teste precisa do banco e
 # de um usuário ativo no contexto (o RLS da cultura só mostra o catálogo a ele).
@@ -43,9 +48,10 @@ def uma_cultura():
 
 
 def corpo_completo(origem, **extras):
-    """Pedido com todos os obrigatórios da origem preenchidos. Os ids de
-    cliente e distribuidor são fictícios: o serializer não consulta essas
-    tabelas. Os extras entram por cima."""
+    """Pedido com todos os obrigatórios da origem e do motivo preenchidos (o
+    motivo padrão é pos_venda, ou o que vier nos extras). Os ids de cliente e
+    distribuidor são fictícios: o serializer não consulta essas tabelas. Os
+    extras entram por cima."""
     corpo = {
         "id_atendimento": str(uuid.uuid4()),
         "origem": origem,
@@ -66,6 +72,7 @@ def corpo_completo(origem, **extras):
         corpo.update(nome_produtor="João da Silva", cidade="Ribeirão Preto")
     elif origem == "netafim":
         corpo.update(area_setor="comercial", nome_produtor="João da Silva", cidade="Ribeirão Preto")
+    corpo.update(campos_do_motivo(extras.get("motivo", corpo["motivo"])))
     corpo.update(extras)
     return corpo
 

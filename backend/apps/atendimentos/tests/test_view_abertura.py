@@ -4,7 +4,13 @@ import uuid
 import pytest
 from rest_framework.test import APIClient
 
-from apps.atendimentos.models import Atendimento, AtendimentoCultura, Cultura
+from apps.atendimentos.models import (
+    Atendimento,
+    AtendimentoCultura,
+    Cultura,
+    ProblemaCategoria,
+    ProblemaSubcategoria,
+)
 
 URL = "/api/v1/atendimentos"
 
@@ -26,11 +32,53 @@ def cliente_autenticado(id_usuario):
     return cliente
 
 
+def campos_do_motivo(motivo):
+    """Campos que o formulário exige por motivo, já válidos: em pós-venda e
+    Digital Farming, um problema do catálogo do próprio motivo e a descrição;
+    em dúvidas, a descrição; em entrega técnica e treinamento, a necessidade.
+
+    O problema é a primeira categoria ativa do motivo na carga do banco, com o
+    primeiro subitem ativo dela (ou nulo, se ela não tiver). Como a cultura, é
+    lido pela conexão da API, então quem chama precisa ter feito o entrar_como
+    antes. Para motivo sem regra (ou inválido) devolve um dicionário vazio,
+    para o teste que manda motivo errado continuar recebendo o erro do motivo.
+    """
+    if motivo in ("pos_venda", "digital_farming"):
+        categoria = (
+            ProblemaCategoria.objects.filter(
+                aplicavel_a=motivo, ativa=True, deletado_em__isnull=True
+            )
+            .order_by("ordem", "id_categoria")
+            .first()
+        )
+        assert categoria is not None, f"o banco de teste precisa de categoria de {motivo}"
+        id_subcategoria = (
+            ProblemaSubcategoria.objects.filter(
+                id_categoria=categoria.id_categoria, ativa=True, deletado_em__isnull=True
+            )
+            .order_by("ordem", "id_subcategoria")
+            .values_list("id_subcategoria", flat=True)
+            .first()
+        )
+        return {
+            "descricao_problema": "O equipamento parou de funcionar.",
+            "problemas": [
+                {"id_categoria": categoria.id_categoria, "id_subcategoria": id_subcategoria}
+            ],
+        }
+    if motivo == "duvidas":
+        return {"descricao_problema": "Como programar a irrigação noturna?"}
+    if motivo in ("entrega_tecnica", "treinamento"):
+        return {"necessidade": "Treinar a equipe da fazenda no novo sistema."}
+    return {}
+
+
 def corpo_valido(mundo, **extras):
     """Corpo mínimo de um pedido de cliente final, com UUID novo. Traz os
     campos que o formulário exige nessa origem (distribuidor, cidade, fazenda,
-    tipo de venda e uma cultura). A cultura é lida do banco, então quem chama precisa ter feito
-    o entrar_como antes."""
+    tipo de venda e uma cultura) e os do motivo (campos_do_motivo; o motivo
+    padrão é pos_venda, ou o que vier nos extras). A cultura e o problema são
+    lidos do banco, então quem chama precisa ter feito o entrar_como antes."""
     corpo = {
         "id_atendimento": str(uuid.uuid4()),
         "origem": "cliente_final",
@@ -44,6 +92,7 @@ def corpo_valido(mundo, **extras):
         "culturas": [duas_culturas_ativas()[0][0]],
         "contato_solicitante": "11999990000",
     }
+    corpo.update(campos_do_motivo(extras.get("motivo", corpo["motivo"])))
     corpo.update(extras)
     return corpo
 
