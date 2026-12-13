@@ -1,12 +1,12 @@
 # Relacionamentos do banco de dados — Netafim
 
-> **Fonte principal:** `MER e DER.pdf`, versão de 29/09/2026, páginas 5–16 e Anexo A.
+> **Fonte:** `MER e DER.pdf` (29/09/2026, páginas 5–16 e Anexo A), conferido contra a base e as migrações 001 a 026 da `main` (commit `b1653c9`), aplicadas em ordem num PostgreSQL 16 vazio.
 >
-> Este documento descreve os vínculos conceituais e as chaves estrangeiras previstos no modelo. A cardinalidade deve ser conferida com o DER e com o schema SQL aplicado.
+> Todas as chaves estrangeiras desse banco estão descritas aqui, e as regras da seção 7 existem nele como CHECK, índice único ou gatilho. O banco do grupo (Supabase) pode estar atrás da `main`; confira antes de contar com uma regra.
 
 ## 1. Visão geral
 
-O modelo central possui 41 tabelas e organiza os dados em cinco grandes áreas: acesso e organizações, atendimento, relatório, formulário e privacidade. O banco local Android Room/SQLite possui outras nove tabelas, descritas em `modelo-banco-local-room.md`.
+O banco central possui 44 tabelas (as 41 do MER/DER, mais `usuario_mfa`, `usuario_mfa_recuperacao` e `sync_operacao`) e organiza os dados em cinco grandes áreas: acesso e organizações, atendimento, relatório, formulário e privacidade. O banco local Room/SQLite do aplicativo faz parte da persistência local e não está neste documento.
 
 ## 2. Acesso, perfis e organizações
 
@@ -20,8 +20,14 @@ O modelo central possui 41 tabelas e organiza os dados em cinco grandes áreas: 
 ### PERFIL — USUARIO
 
 - Um perfil pode estar associado a vários usuários.
-- `USUARIO.id_perfil` referencia `PERFIL.id_perfil`.
+- `USUARIO (id_perfil, tipo_organizacao)` referencia `PERFIL (id_perfil, tipo_organizacao)`: a FK é composta, então o perfil precisa ser do mesmo tipo de organização do usuário.
 - O vínculo é opcional enquanto o cadastro estiver pendente ou recusado; usuário ativo exige perfil.
+
+### USUARIO — USUARIO_MFA / USUARIO_MFA_RECUPERACAO
+
+- `USUARIO_MFA.id_usuario` é PK e FK → USUARIO: no máximo um segredo TOTP por usuário.
+- `USUARIO_MFA_RECUPERACAO.id_usuario` → USUARIO: vários códigos de recuperação por usuário; UNIQUE `(id_usuario, codigo_hash)`.
+- As duas tabelas vêm da migração 007 e não são acessíveis a `app_django`; só as funções `fn_mfa_*` (papel `app_auth`) as usam.
 
 ### USUARIO — USUARIO
 
@@ -67,6 +73,14 @@ O modelo central possui 41 tabelas e organiza os dados em cinco grandes áreas: 
 - `SYNC_CONFLITO.id_dispositivo` referencia `DISPOSITIVO.id_dispositivo`.
 - O vínculo é opcional, pois a documentação permite conflito sem dispositivo identificado.
 - `entidade_tipo` + `entidade_uuid` formam referência polimórfica controlada pela aplicação, não uma FK convencional.
+- `SYNC_CONFLITO.id_resolvido_por` → USUARIO, opcional: quem resolveu o conflito.
+
+### USUARIO / DISPOSITIVO / ATENDIMENTO — SYNC_OPERACAO
+
+- `SYNC_OPERACAO.id_usuario` → USUARIO, obrigatório: dono da operação.
+- `SYNC_OPERACAO.id_dispositivo` → DISPOSITIVO, opcional.
+- `SYNC_OPERACAO.id_atendimento` → ATENDIMENTO, obrigatório.
+- Vem da migração 020; o usuário só lê e cria as próprias operações.
 
 ### DOMINIO_EMAIL_CORPORATIVO — DISTRIBUIDOR
 
@@ -287,21 +301,6 @@ Algumas regras não são expressas apenas pela presença de uma FK simples:
 9. Envio de comunicação deve apontar para exatamente um agendamento ou PDF.
 10. Referências polimórficas, como `SYNC_CONFLITO.entidade_uuid`, não são FKs convencionais; sua consistência depende da aplicação e das regras do modelo.
 
-## 8. Relações locais do Room/SQLite
+## 8. Observação de manutenção
 
-O banco local possui relações próprias, sem replicar todo o modelo central:
-
-- `ATENDIMENTO_LOCAL` 1:N `RELATORIO_LOCAL` (o relatório aponta para o atendimento).
-- `ATENDIMENTO_LOCAL` 1:N `EVIDENCIA_LOCAL`.
-- `ATENDIMENTO_LOCAL` 1:N `ASSINATURA_LOCAL`.
-- `CLIENTE_LOCAL` 1:N `PROPRIEDADE_LOCAL`.
-- `SYNC_OUTBOX.id_pai_outbox` estabelece dependência entre operações da fila.
-- `SYNC_ESTADO` guarda o cursor por entidade.
-- `CATALOGO_LOCAL` guarda catálogos versionados em JSON.
-- `SYNC_OUTBOX.entidade_uuid` é uma referência polimórfica controlada pela aplicação, não uma FK convencional.
-
-Consulte `modelo-banco-local-room.md` para os campos e o funcionamento offline.
-
-## 9. Observação de manutenção
-
-O DER representa a estrutura planejada. Antes de alterar ou implementar relacionamentos, comparar este documento com os scripts SQL e migrations efetivamente aplicados. Mudanças em PK, FK, cardinalidade ou nulabilidade devem ser refletidas no MER/DER, no dicionário e nos testes.
+Este documento segue a `main`. Uma migração que mude PK, FK, cardinalidade ou nulabilidade deve atualizar, no mesmo PR, este arquivo, `dicionario-de-dados.md` e os testes. As relações do banco local Room/SQLite ficam na documentação da persistência local.

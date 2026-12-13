@@ -1,10 +1,10 @@
 # Dicionário de dados — Netafim
 
-> **Fonte principal:** `MER e DER.pdf`, versão para apresentação de 29/09/2026, especialmente Anexo A (páginas 24–47).
+> **Fonte:** `MER e DER.pdf` (29/09/2026, Anexo A), conferido contra os scripts da `main` (commit `b1653c9`): `infra/db/base/001_schema_inicial.sql` e as migrações de `infra/db/migracoes/` (001 a 026), aplicadas em ordem num PostgreSQL 16 vazio.
 >
-> **Status:** documentação derivada do modelo conceitual/lógico apresentado. Não substitui a conferência do schema SQL efetivamente aplicado no banco.
+> **Status:** tipos, nulabilidade, chaves estrangeiras e valores permitidos batem com esse banco montado a partir da `main`. Isso não garante que o banco do grupo (Supabase) tenha todas as migrações aplicadas. Confira antes de tratar uma regra como ativa lá.
 >
-> **Escopo:** 41 tabelas do banco central PostgreSQL. O banco local Room/SQLite está documentado separadamente em `modelo-banco-local-room.md`.
+> **Escopo:** 44 tabelas do banco central PostgreSQL: as 41 do MER/DER, mais `usuario_mfa` e `usuario_mfa_recuperacao` (migração 007) e `sync_operacao` (migração 020). O banco local Room/SQLite do app faz parte da persistência local e não está neste documento.
 
 ## Convenções
 
@@ -19,7 +19,7 @@
 - `VCHAR` utilizado nas páginas-resumo do DER corresponde a `VARCHAR`.
 - Colunas técnicas como `data_criacao`, `data_atualizacao`, `deletado_em` e `sync_seq` são descritas explicitamente quando previstas.
 
-> Os tipos e nulabilidades abaixo reproduzem o documento MER/DER. Quando a documentação não informa uma regra mais específica, isso é indicado em vez de presumir uma constraint.
+> Os tipos e nulabilidades abaixo são os do banco montado a partir da `main`. Quando o script não define uma regra mais específica, isso é indicado em vez de presumir uma constraint.
 
 ## 1. Acesso, perfis e organizações
 
@@ -79,7 +79,7 @@ Conta de acesso. O cadastro nasce pendente, sem perfil nem organização; o Neta
 | senha_alterada_em | TIMESTAMPTZ | Não | Preenchido por gatilho quando o hash muda |
 | exige_troca_senha | BOOLEAN | Sim | Exige troca quando senha foi entregue por administrador |
 | tipo_organizacao | VARCHAR(15) | Não | `netafim`, `distribuidor` ou `cliente`; definido na aprovação |
-| id_perfil | INT | Não | FK → PERFIL; nulo enquanto pendente/recusado |
+| id_perfil | INT | Não | FK composta `(id_perfil, tipo_organizacao)` → PERFIL: o perfil precisa ser do mesmo tipo de organização do usuário; nulo enquanto pendente/recusado |
 | id_distribuidor | INT | Não | FK → DISTRIBUIDOR; usado para organização distribuidor |
 | id_cliente | INT | Não | FK → CLIENTE; usado para organização cliente |
 | id_aprovado_por | INT | Não | FK autorreferente → USUARIO; administrador que aprovou/recusou |
@@ -217,6 +217,23 @@ Armazena uma escrita recusada por versão antiga, preservando o payload enviado 
 
 Sincronização: somente servidor. O payload pode conter dados pessoais.
 
+### SYNC_OPERACAO
+
+Registro das operações enviadas pelo aplicativo durante a sincronização (migração 020). Permite reconhecer o reenvio da mesma operação.
+
+| Campo | Tipo | Obrig. | Chave / observação |
+|---|---|---:|---|
+| id_operacao | UUID | Sim | PK; gerado no aparelho |
+| id_usuario | INT | Sim | FK → USUARIO; dono da operação |
+| id_dispositivo | UUID | Não | FK → DISPOSITIVO |
+| id_atendimento | UUID | Sim | FK → ATENDIMENTO |
+| hash_conteudo | TEXT | Sim | SHA-256 em hexadecimal (64 caracteres) |
+| resultado | TEXT | Sim | Hoje só `atualizado` |
+| resposta | JSONB | Sim | Resposta devolvida ao aplicativo |
+| criado_em | TIMESTAMPTZ | Sim | Criação |
+
+Políticas: o usuário ativo lê e cria só as próprias operações; `app_django` não altera nem exclui. Sincronização: somente servidor.
+
 ## 2. Atendimento, agenda e classificação
 
 ### ATENDIMENTO
@@ -282,6 +299,7 @@ Trilha cronológica de eventos do atendimento. Somente inserção; gatilho imped
 | id_usuario_responsavel | INT | Não | FK → USUARIO; obrigatório para origem usuario e nulo para sistema |
 | data_evento | TIMESTAMPTZ | Sim | Data/hora |
 | observacao | TEXT | Não | Observação |
+| sync_seq | BIGINT | Sim | Cursor da sincronização (migração 019): gatilho preenche com a sequência global `seq_sync`; eventos anteriores à 019 ficam com 0 |
 
 ### AGENDAMENTO
 
@@ -628,6 +646,7 @@ Avisos internos do aplicativo.
 | mensagem | VARCHAR(255) | Sim | Texto sem URLs |
 | lida | BOOLEAN | Sim | Indicador de leitura |
 | data_criacao | TIMESTAMPTZ | Sim | Criação |
+| chave_origem | TEXT | Não | Identificador do evento de origem (migração 015); índice único parcial `(id_usuario, tipo, chave_origem)` evita notificação repetida; nulo nas notificações antigas |
 
 Sincronização: somente servidor.
 
@@ -773,6 +792,34 @@ Registro de incidentes de segurança.
 | data_criacao | TIMESTAMPTZ | Sim | Criação |
 | data_atualizacao | TIMESTAMPTZ | Sim | Atualização |
 
+### USUARIO_MFA
+
+Segredo TOTP da autenticação em dois fatores (migração 007). Uma linha por usuário.
+
+| Campo | Tipo | Obrig. | Chave / observação |
+|---|---|---:|---|
+| id_usuario | INT | Sim | PK/FK → USUARIO |
+| segredo | VARCHAR(64) | Sim | Base32 (`A–Z`, `2–7`), 16 a 64 caracteres |
+| confirmado_em | TIMESTAMPTZ | Não | Preenchido quando o usuário confirma o primeiro código |
+| ultimo_passo | BIGINT | Sim | Último passo de 30 s aceito; impede reutilizar o mesmo código |
+| criado_em | TIMESTAMPTZ | Sim | Criação |
+
+Sem privilégio para `app_django`: só as funções `fn_mfa_*`, executadas pelo papel `app_auth`, leem e gravam. `usuario.mfa_ativo` só pode ser ligado com segredo confirmado; desligar o MFA apaga o segredo e os códigos de recuperação. Sincronização: somente servidor. Dado sensível de autenticação.
+
+### USUARIO_MFA_RECUPERACAO
+
+Códigos de recuperação do MFA (migração 007). Guarda só o hash.
+
+| Campo | Tipo | Obrig. | Chave / observação |
+|---|---|---:|---|
+| id_codigo | BIGINT IDENTITY | Sim | PK |
+| id_usuario | INT | Sim | FK → USUARIO |
+| codigo_hash | CHAR(64) | Sim | SHA-256 em hexadecimal; UNIQUE `(id_usuario, codigo_hash)` |
+| usado_em | TIMESTAMPTZ | Não | Preenchido quando o código é usado (vale uma vez) |
+| criado_em | TIMESTAMPTZ | Sim | Criação |
+
+Mesmo isolamento de `USUARIO_MFA`: sem privilégio para `app_django`. Sincronização: somente servidor.
+
 ### DOMINIO_EMAIL_CORPORATIVO
 
 Domínios autorizados para contas Netafim e Distribuidor.
@@ -796,12 +843,15 @@ Clientes finais não utilizam essa lista; passam por aprovação do Administrado
 | Atendimento e classificação | ATENDIMENTO, HISTORICO_ATENDIMENTO, AGENDAMENTO, PROBLEMA_CATEGORIA, PROBLEMA_SUBCATEGORIA, ATENDIMENTO_PROBLEMA, ATENDIMENTO_CULTURA, TIPO_TREINAMENTO, ATENDIMENTO_TIPO_TREINAMENTO |
 | Relatórios e evidências | RELATORIO_ATENDIMENTO, MOTIVO_CAMPO_RELATORIO, RELATORIO_ESPECIALISTA, RELATORIO_VERSAO, RELATORIO_PDF, ENVIO_COMUNICACAO, EVIDENCIA, ASSINATURA |
 | Formulários e satisfação | PESQUISA_SATISFACAO, PERGUNTA_SATISFACAO, RESPOSTA_SATISFACAO, AVALIACAO_FORMULARIO, NOTIFICACAO, PERGUNTA_FORMULARIO, RESPOSTA_PERGUNTA_FORMULARIO, RESPOSTA_OPCAO |
-| Segurança e privacidade | LOG_AUDITORIA, TOKEN_ACESSO, SOLICITACAO_TITULAR, INCIDENTE_SEGURANCA, SYNC_CONFLITO |
+| Segurança e privacidade | LOG_AUDITORIA, TOKEN_ACESSO, SOLICITACAO_TITULAR, INCIDENTE_SEGURANCA, USUARIO_MFA, USUARIO_MFA_RECUPERACAO |
+| Sincronização | SYNC_CONFLITO, SYNC_OPERACAO |
 
-## 7. Pontos que exigem conferência antes de tratar como schema definitivo
+Total: 44 tabelas.
 
-1. Conferir todos os tipos, constraints, índices, nomes e nulabilidades contra os scripts SQL efetivamente aplicados.
-2. O MER/DER é uma especificação de modelo; não prova que todas as 41 tabelas e gatilhos já estejam implantados.
-3. A documentação de Room está no Anexo A.6 e não deve ser confundida com as tabelas do PostgreSQL.
+## 7. Manutenção e pontos em aberto
+
+1. Este documento segue a `main`. Uma migração nova que crie ou altere tabela, coluna, FK ou valor permitido deve atualizar este arquivo e `relacionamentos.md` no mesmo PR.
+2. O banco do grupo (Supabase) pode estar atrás da `main`: migrações só entram lá com o de acordo do grupo. Confira o banco antes de contar com uma regra.
+3. O Room/SQLite do aplicativo (Anexo A.6 do MER/DER) não deve ser confundido com as tabelas do PostgreSQL.
 4. Regras e decisões pendentes com a Netafim permanecem pendentes até validação formal.
 5. Prazos de retenção indicados no MER/DER são propostas de trabalho e dependem de validação jurídica/corporativa.
