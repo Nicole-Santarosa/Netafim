@@ -10,24 +10,27 @@ Este documento trata do versionamento do **PostgreSQL central**. O Room/SQLite d
 
 ## 2. Organização no repositório
 
-A documentação do projeto identifica a seguinte organização:
+Árvore real na `main` (conferida em 13/12/2026, commit `b1653c9`), conforme a DT-011 e `infra/db/README.md`:
 
 ```text
 infra/
 └── db/
+    ├── README.md                 regras, estado e registro das aplicações
     ├── base/
     │   └── 001_schema_inicial.sql
     ├── migracoes/
-    │   ├── <numero>_<descricao>.sql
-    │   └── ...
+    │   ├── 001_fn_revogar_tokens_usuario.sql
+    │   ├── 004_ ... 024_ ...
+    │   └── 026_protege_documento_finalizado_e_assinatura.sql
     └── verificar_migracoes.py
+backend/db/testes/                scripts de teste das migrações e dados de teste (só banco local)
 ```
 
-- `base/` contém o snapshot do schema usado como referência pelos testes.
-- `migracoes/` contém os scripts SQL numerados, com numeração única.
-- `verificar_migracoes.py` é citado pela documentação do módulo de acesso como verificação de unicidade pela CI.
-
-A estrutura acima registra os caminhos descritos nas fontes do projeto. Antes de criar ou mover arquivos, confira a árvore real da branch e não duplique scripts existentes. Não presuma a existência de uma pasta `scripts-pendentes/`: scripts ainda sem número podem permanecer em elaboração fora do diretório de migrations numeradas, conforme organização acordada com o responsável pelo banco.
+- `base/` é o retrato inicial do banco do grupo, já aplicado no Supabase. Os testes do back-end montam o banco a partir dele.
+- `migracoes/` tem os scripts numerados depois da base: **uma sequência só para todos os integrantes**, no formato `NNN_descricao_em_minusculas.sql`.
+- `verificar_migracoes.py` roda na CI do back-end (`.github/workflows/backend.yml`). Ele falha se dois arquivos da mesma pasta tiverem o mesmo número e, com `--checksums`, mostra o SHA-256 de cada arquivo (quebras de linha normalizadas para LF).
+- Os números não precisam ser contínuos. Hoje não existem 002, 003, 006, 009 e 025: são propostas citadas em `infra/db/README.md` que ainda não viraram arquivo na `main` (por exemplo, a 006 criaria a tabela `migracao_aplicada`, e a 025 retiraria o `EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django`). Um número citado sem arquivo não está reservado nem aplicado.
+- Não existe pasta `scripts-pendentes/`. Script em elaboração fica na branch de quem escreve, com o número combinado antes com a Pessoa 1 (regra 2 de `infra/db/README.md`).
 
 ## 3. Nomenclatura e numeração
 
@@ -120,41 +123,59 @@ O registro de aplicação deve permitir responder, no mínimo:
 
 Uma validação isolada em PostgreSQL local não deve ser descrita como aplicação no Supabase. Da mesma forma, um PR draft, script existente ou número citado em documento não demonstra que a migration foi executada.
 
-## 7. Estado conhecido das migrations centrais
+## 7. Estado das migrations centrais no Supabase
 
-A tabela abaixo reproduz o **último estado documentado** na Documentação Técnica com referência em 11/12/2026, seção 19.3. Ela não substitui a conferência do repositório e do ambiente antes de qualquer aplicação.
+**Conferido em 13/12/2026 pela Pessoa 1, objeto a objeto, só com leitura.** O banco não tem tabela de controle de migrações (a 006, que criaria `migracao_aplicada`, não existe). Por isso a conferência foi assim:
 
-| Migration | Descrição/estado registrado | Como tratar |
+1. Num PostgreSQL vazio, a base e as migrações da `main` (`b1653c9`) foram aplicadas uma por vez. Depois de cada uma, ficou registrado o que ela cria, altera ou remove: funções (corpo sem comentários e sem espaços), gatilhos, colunas, constraints, policies, índices e permissões.
+2. O Supabase foi comparado com esse registro.
+
+| Migration | No Supabase | Evidência |
 |---|---|---|
-| 012 | Adiada até depois da demonstração. | Não declarar aplicada. |
-| 013 | Regra de ciclo de vida/`situacao_projeto`; hash e ambiente precisam de confirmação para afirmar aplicação. | Confirmar evidência antes de reaplicar ou alterar. |
-| 014 | Adiada até depois da demonstração; reteste conjunto. | Não declarar aplicada. |
-| 015 | Função controlada de notificação validada isoladamente; aplicação compartilhada e integração ao PUSH não confirmadas. | Validação local não equivale a aplicação. |
-| 016 | Auditoria de domínio de e-mail registrada como aplicada em 21/11, PR #33; conferir ambiente se necessário. | Manter a ressalva documental. |
-| 017–018 | Registro/revogação de notificações; aplicação compartilhada não confirmada. | Confirmar antes de qualquer ação. |
-| 019 | `sync_seq` em histórico validado localmente em PostgreSQL 16 em 26/11; branch Douglas, sem PR e não aplicado no banco real segundo a fonte. | Não tratar como migration central aplicada. |
-| 020 | Idempotência central `sync_operacao` em desenvolvimento na branch Douglas, sem PR/validação/aplicação comprovada. | Continua sem comprovação de aplicação. |
-| 021 | Policy WITH CHECK de INSERT no PR #44 draft/review, não aplicada no estado registrado. | Não declarar aplicada. |
-| 022 | `data_conclusao` no PR #50 draft, não aplicada no estado registrado. | Não declarar aplicada. |
-| 023 | Pseudonimização registrada como aplicada no Supabase em 29/11; hash/rollback precisam de confirmação. | Preservar a ressalva de hash/rollback. |
-| 024 | Integridade adicional no PR #52 draft, não aplicada. | Não declarar aplicada. |
-| 025–026 | Referenciadas em documentos anteriores; sem evidência suficiente para declarar aplicadas. A 026 aparece como rascunho de ciclo de vida de evidência. | Confirmar artefatos e estado antes de usar. |
+| base 001 | ✅ aplicada | É o retrato do banco do grupo. |
+| 001 | ✅ aplicada | `fn_revogar_tokens_usuario` igual à do arquivo. |
+| 004 | ✅ aplicada | `fn_credencial_por_email` e `fn_credencial_por_id` iguais. |
+| 005 | ✅ aplicada | `app_django` sem SELECT direto em `usuario` e `log_auditoria`. |
+| 007 | ✅ aplicada | `usuario_mfa`, `usuario_mfa_recuperacao` e as funções `fn_mfa_*` iguais. |
+| 008 | ✅ efeito presente | `fn_atendimento_antes` é a da 013, que inclui a regra da 008. |
+| 010 | ✅ aplicada | Funções do titular e índice `ux_solic_aberta` iguais. |
+| 011 | ✅ efeito presente | `fn_anonimizar_usuario` é a da 023, que substitui a da 011. |
+| 012 | ❌ não aplicada | `fn_prazo_avaliacao_dias` continua com 7 dias, como na base. Só o `search_path` dela foi fixado fora das migrações. |
+| 013 | ✅ aplicada | `fn_atendimento_antes` igual. |
+| 014 | ❌ não aplicada | `fn_atendimento_depois` é a da base. |
+| 015 | ❌ não aplicada | Não existem `notificacao.chave_origem` nem `app_criar_notificacao`. |
+| 016 | ✅ aplicada | Gatilho `trg_dominio_depois` e função iguais. |
+| 017 | ❌ não aplicada | `fn_usuario_depois` é a da base. |
+| 018 | ❌ não aplicada | `app_django` ainda tem INSERT em `notificacao`. |
+| 019 | ❌ não aplicada | Não existe `historico_atendimento.sync_seq`. |
+| 020 | ❌ não aplicada | Não existe a tabela `sync_operacao`. |
+| 021 | ❌ não aplicada | A policy `atendimento_insert` é a da base. |
+| 022 | ❌ não aplicada | Não existem `ck_pesquisa_respondente` nem `trg_atendimento_conclusao`. |
+| 023 | ✅ aplicada | Aplicada em 29/11/2026 (registro em `infra/db/README.md`); `fn_anonimizar_usuario` igual. |
+| 024 | ❌ não aplicada | Não existe `trg_usuario_ultimo_admin`. |
+| 026 | ✅ aplicada em 13/12/2026 | Aplicada pela Pessoa 1, a pedido da Nicole, do arquivo da `main` (SHA-256 `6d1b1fba16ed2f698653663dbd1dd5162e63e9af6d73d74698ee46f52213711f`). Gatilhos `trg_relatorio_final_exclusao`, `trg_evidencia_final` e `trg_assinatura_final` ativos. Registro no PR #86. |
 
-**Importante:** a documentação de 11/12 informa que a tabela reproduz o último estado verificável nas fontes de sincronização e documentação técnica de 07/12; não há evidência posterior suficiente para promover outros estados. Portanto, esta lista é um retrato documental datado, não uma consulta em tempo real ao Supabase.
+Não existem arquivos 002, 003, 006, 009 e 025 (veja a seção 2).
 
-Não crie nem aplique uma migration apenas porque seu número aparece nesta tabela. Confira o SQL, a branch, os PRs, a CI e o estado do ambiente com o responsável pelo banco.
+Cada migration que falta só entra com o de acordo do grupo, aplicada pela Pessoa 1. O Rafael pediu 012, 021, 022 e 024 depois da demonstração. A 015, a 017 e a 018 vão juntas, nessa ordem. Antes de aplicar qualquer uma, confira de novo o Supabase: esta tabela é um retrato de 13/12/2026.
+
+Para registrar uma aplicação, use o SHA-256 de `python infra/db/verificar_migracoes.py --checksums` e anote ambiente, data, quem aplicou e a conferência feita (seção 6).
 
 ## 8. Room / SQLite no Android
 
 O Room tem versionamento próprio, independente da numeração das migrations PostgreSQL. Não use os números SQL para nomear ou ordenar migrations Room.
 
-Conforme o Plano da Pessoa 4 e a Documentação Técnica de 11/12/2026:
+Conforme a implementação da Pessoa 4:
 
-- a versão Room identificada no código examinado é **7**;
-- a migração **7 → 8** está planejada para o catálogo local de problemas e a classificação de operações antigas incompatíveis; a fonte consultada não comprova que ela já esteja implementada;
-- a migration deve preservar atendimentos, payloads, fila/operações e dados locais existentes; não se deve apagar e recriar o banco;
-- a alteração exige atualizar o schema exportado e testar a migração instrumentada;
-- operações antigas incompatíveis devem ser classificadas com estado de erro e diagnóstico, preservando atendimento, payload, operação e UUID. A migration não deve inventar respostas nem reenviar automaticamente esses casos.
+- A versão atual do Room é **8**;
+- A migração **7 → 8** foi implementada;
+- A migração contempla a evolução da persistência local do aplicativo, incluindo as estruturas do catálogo local de problemas;
+- A atualização preserva os dados existentes, sem apagar e recriar o banco;
+- A migração foi validada por testes instrumentados no Android.
+
+Na validação registrada em 13/12/2026, a execução de `:app:connectedDebugAndroidTest` foi concluída com sucesso no dispositivo Moto G60, Android 12: **118 testes executados, 0 falhas e 0 testes ignorados**.
+
+O catálogo local de problemas mantém categorias e subcategorias, com associação entre elas e ordenação preservada. A consulta das categorias considera o motivo do atendimento, enquanto a consulta das subcategorias considera a categoria selecionada. A atualização do catálogo é transacional e uma resposta vazia não deve apagar o catálogo anteriormente armazenado.
 
 Toda mudança futura no schema Room requer incrementar a versão, implementar uma migration compatível e testar a atualização a partir das versões suportadas. A versão corrente deve ser confirmada no código da branch antes de abrir uma nova migration.
 
@@ -162,13 +183,14 @@ Toda mudança futura no schema Room requer incrementar a versão, implementar um
 
 O contrato vigente de sincronização é `docs/api/sync.md`, que descreve as rotas `GET /api/v1/sync/pull` e `POST /api/v1/sync/push`, e informa que ambas estão implementadas e testadas contra PostgreSQL local. A documentação técnica registra que as rotas estão na `main` desde 05/12/2026.
 
-Não use a proposta histórica `contrato-sincronizacao-proposta.md` como contrato de implementação quando divergir de `sync.md). A própria Documentação Técnica de 11/12 classifica essa proposta como referência histórica, substituída nas partes divergentes pelo contrato vigente.
+Não use a proposta histórica `contrato-sincronizacao-proposta.md` como contrato de implementação quando divergir de `sync.md`. A própria Documentação Técnica de 11/12 classifica essa proposta como referência histórica, substituída nas partes divergentes pelo contrato vigente.
 
-Pontos de versionamento relacionados à sincronização:
-- A migration 019 (`sync_seq` em `historico_atendimento`) está documentada como validada localmente, mas não aplicada no banco real no estado conhecido.
-- A migration 020 (`sync_operacao`) está documentada como em desenvolvimento, sem PR/validação/aplicação comprovada no estado conhecido.
-- As migrations 021–026 têm os estados e ressalvas listados na seção 7.
-- A sobreposição do cursor PULL e a resincronização completa são regras do cliente/API; não devem ser confundidas com a confirmação de aplicação das migrations que possam apoiar a sincronização.
+Pontos de versionamento relacionados à sincronização (conferidos em 13/12/2026):
+- As migrations 019 (`sync_seq` em `historico_atendimento`) e 020 (tabela `sync_operacao`) **estão na `main`**: os testes do back-end montam o banco com elas. **No Supabase, nenhuma das duas está aplicada** (seção 7).
+- O código da `main` não depende delas: as rotas `sync/pull` e `sync/push` não usam `sync_operacao` nem `historico_atendimento.sync_seq`. O histórico vai junto com o atendimento no PULL (`backend/apps/atendimentos/sincronizacao.py`). Aplicar a 019 e a 020 só passa a ser necessário quando o código passar a usar esses objetos, e nesse caso a aplicação entra antes da publicação do back-end.
+- As outras tabelas sincronizadas já têm `sync_seq` desde a base, preenchido por gatilho.
+- A 026 (aplicada em 13/12/2026) afeta a sincronização: com o relatório finalizado, o banco recusa evidência nova, mudança no conteúdo da evidência e assinatura nova ou excluída, vindas de quem não é Netafim Admin. O aparelho precisa enviar todas as evidências **antes** de finalizar o relatório.
+- A sobreposição do cursor PULL e a resincronização completa são regras do cliente e da API, e não dependem do estado das migrations.
 
 Antes de alterar schema usado pelo PUSH/PULL, alinhe o contrato `docs/api/sync.md`, o OpenAPI correspondente, os serviços e testes do backend e os modelos/aplicação local Android. A documentação técnica distingue explicitamente decisão, implementação, validação, integração e implantação.
 
