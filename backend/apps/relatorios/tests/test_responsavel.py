@@ -175,6 +175,95 @@ def test_tecnico_trocado_sem_put_o_antigo_nao_assina(
     assert assinatura.data["id_usuario"] == outro_tecnico.pk
 
 
+def documento(banco_sql):
+    """Texto, especialistas e assinaturas, para conferir que uma recusa não gravou nada."""
+    return banco_sql.todos(
+        "select 'r', coalesce(plano_acao, '') || ':' || status, sync_seq"
+        " from relatorio_atendimento"
+        " union all select 'p', id_usuario || ':' || papel || ':' || (deletado_em is null),"
+        " sync_seq from relatorio_especialista"
+        " union all select 'a', id_usuario || ':' || (deletado_em is null), sync_seq"
+        " from assinatura"
+        " order by 1, 2"
+    )
+
+
+@pytest.mark.parametrize("autor", ["tecnico", "netafim_admin"])
+def test_tecnico_trocado_put_com_o_responsavel_antigo_e_recusado(
+    request, como, tecnico, outro_tecnico, atendimento, banco_sql, autor
+):
+    criado = criar_relatorio(como(tecnico), atendimento, tecnico)
+    assert assinar(como(tecnico), atendimento, "especialista")[0].status_code == 201
+    trocar_tecnico(banco_sql, atendimento, outro_tecnico)
+    antes = documento(banco_sql)
+
+    resposta = atualizar(
+        como(request.getfixturevalue(autor)),
+        atendimento,
+        criado,
+        plano_acao="Trocar filtro",
+        especialistas=especialistas((tecnico, "responsavel")),
+    )
+
+    recusado(resposta)
+    assert documento(banco_sql) == antes
+
+    trocado = atualizar(
+        como(outro_tecnico),
+        atendimento,
+        criado,
+        especialistas=especialistas((tecnico, "apoio"), (outro_tecnico, "responsavel")),
+    )
+    assert trocado.status_code == 200, trocado.data
+    assert trocado.data["assinaturas"] == []
+    recusado(assinar(como(tecnico), atendimento, "especialista")[0])
+
+
+def test_put_sem_mudanca_com_o_mesmo_tecnico_continua_passando(como, tecnico, atendimento):
+    api = como(tecnico)
+    criado = criar_relatorio(api, atendimento, tecnico)
+
+    resposta = atualizar(
+        api, atendimento, criado, especialistas=especialistas((tecnico, "responsavel"))
+    )
+
+    assert resposta.status_code == 200, resposta.data
+
+
+def test_sem_tecnico_e_sem_responsavel_a_lista_so_com_apoio_passa(como, abrir, netafim_usuario):
+    atendimento = abrir(netafim_usuario)
+    api = como(netafim_usuario)
+    apoio = especialistas((netafim_usuario, "apoio"))
+    criado = criar_relatorio(api, atendimento, netafim_usuario, especialistas=apoio)
+    assert criado.status_code == 201, criado.data
+
+    resposta = atualizar(api, atendimento, criado, especialistas=apoio)
+
+    assert resposta.status_code == 200, resposta.data
+
+
+@pytest.mark.parametrize("autor", ["tecnico", "netafim_admin"])
+def test_tecnico_trocado_sem_put_nao_deixa_finalizar(
+    request, como, tecnico, outro_tecnico, atendimento, banco_sql, autor
+):
+    api = como(tecnico)
+    criar_relatorio(
+        api, atendimento, tecnico, descricao_constatacoes="Entupido", conclusao_visita="Limpo"
+    )
+    url = f"/api/v1/atendimentos/{atendimento}/evidencias"
+    assert api.post(url, metadados_foto(), format="json").status_code == 201
+    assert assinar(api, atendimento, "especialista")[0].status_code == 201
+    assert assinar(api, atendimento, "cliente")[0].status_code == 201
+    trocar_tecnico(banco_sql, atendimento, outro_tecnico)
+    antes = documento(banco_sql)
+
+    resposta = como(request.getfixturevalue(autor)).post(f"{url_relatorio(atendimento)}/finalizar")
+
+    recusado(resposta)
+    assert documento(banco_sql) == antes
+    assert banco_sql.um("select status from relatorio_atendimento") == "rascunho"
+
+
 def test_netafim_admin_troca_o_responsavel_depois_de_finalizado(
     como, tecnico, outro_tecnico, netafim_admin, atendimento
 ):

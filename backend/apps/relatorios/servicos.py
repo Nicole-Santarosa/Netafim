@@ -176,22 +176,31 @@ def _tecnico_do_atendimento(id_atendimento) -> int | None:
     )["id_tecnico_responsavel"]
 
 
-def _conferir_responsavel(id_atendimento, responsavel: int | None, usuario) -> None:
-    """Regra do contrato (seção Especialista responsável) para um responsável NOVO no rascunho.
+def _conferir_responsavel(id_atendimento, gravado: int | None, pedido: int | None, usuario) -> None:
+    """Regra do contrato (seção Especialista responsável) para a lista enviada no rascunho.
 
-    É o técnico do atendimento; sem técnico, o próprio usuário autenticado, e só de Netafim ou
-    distribuidor. O banco não confere isso, então a API confere antes de gravar.
+    Com técnico no atendimento, o responsável é ele, mesmo que a lista só repita o que já estava
+    gravado. Sem técnico, é o próprio usuário autenticado, e só de Netafim ou distribuidor; outra
+    pessoa editando o rascunho pode repetir o responsável gravado, que já passou por esta regra
+    (o RLS não deixa reler a organização de outro usuário). O banco não confere nada disso.
     """
-    if responsavel is None:
-        raise SemPermissao("O especialista responsável pode ser trocado, mas não removido.")
+    if pedido is None:
+        if gravado is not None:
+            raise SemPermissao("O especialista responsável pode ser trocado, mas não removido.")
+        return
     tecnico = _tecnico_do_atendimento(id_atendimento)
     if tecnico is not None:
-        if responsavel != tecnico:
+        if pedido != tecnico:
             raise SemPermissao("O responsável precisa ser o técnico do atendimento.")
-    elif responsavel != usuario.pk or usuario.tipo_organizacao not in (
-        TipoOrganizacao.NETAFIM,
-        TipoOrganizacao.DISTRIBUIDOR,
-    ):
+        return
+    if pedido == usuario.pk:
+        permitido = usuario.tipo_organizacao in (
+            TipoOrganizacao.NETAFIM,
+            TipoOrganizacao.DISTRIBUIDOR,
+        )
+    else:
+        permitido = pedido == gravado
+    if not permitido:
         raise SemPermissao(
             "Sem técnico no atendimento, o responsável é você mesmo, se for da Netafim ou de"
             " um distribuidor."
@@ -209,15 +218,16 @@ def _trocar_especialistas(relatorio: dict, novos: list[dict], usuario) -> None:
     id_relatorio = relatorio["id_relatorio"]
     atuais = {e["id_usuario"]: e["papel"] for e in _especialistas(id_relatorio)}
     desejados = {e["id_usuario"]: e["papel"] for e in novos}
-    if atuais == desejados:
-        return
-
     responsavel_antigo = next((u for u, p in atuais.items() if p == "responsavel"), None)
     responsavel_novo = next((u for u, p in desejados.items() if p == "responsavel"), None)
+    # Confere mesmo com a lista igual à gravada, porque o técnico do atendimento pode ter mudado.
     # Depois de finalizado quem decide são os gatilhos do banco (só o Netafim Admin altera).
-    # Reenviar o responsável já gravado não é escolher um novo.
-    if relatorio["status"] != "finalizado" and responsavel_novo != responsavel_antigo:
-        _conferir_responsavel(relatorio["id_atendimento"], responsavel_novo, usuario)
+    if relatorio["status"] != "finalizado":
+        _conferir_responsavel(
+            relatorio["id_atendimento"], responsavel_antigo, responsavel_novo, usuario
+        )
+    if atuais == desejados:
+        return
 
     with connection.cursor() as cursor:
         for id_usuario, papel in atuais.items():
@@ -299,6 +309,22 @@ def finalizar_relatorio(id_atendimento) -> dict:
     if relatorio is None:
         raise NotFound("Este atendimento ainda não tem relatório.")
     if relatorio["status"] != "finalizado":
+        # O técnico pode ter mudado depois da assinatura, sem o relatório ser atualizado. Sem
+        # responsável gravado, o banco responde o que falta.
+        tecnico = _tecnico_do_atendimento(id_atendimento)
+        responsavel = next(
+            (
+                e["id_usuario"]
+                for e in _especialistas(relatorio["id_relatorio"])
+                if e["papel"] == "responsavel"
+            ),
+            None,
+        )
+        if tecnico is not None and responsavel not in (None, tecnico):
+            raise SemPermissao(
+                "O responsável do relatório não é mais o técnico do atendimento. Atualize o"
+                " relatório antes de finalizar."
+            )
         with connection.cursor() as cursor:
             cursor.execute(
                 "update relatorio_atendimento set status = 'finalizado' where id_relatorio = %s",
