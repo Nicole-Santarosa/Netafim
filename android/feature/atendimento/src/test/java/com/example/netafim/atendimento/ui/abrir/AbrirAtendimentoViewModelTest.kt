@@ -10,12 +10,14 @@ import com.example.netafim.atendimento.ui.lista.RepositorioDeAtendimentosFalso
 import com.example.netafim.atendimento.ui.lista.SessaoFalsa
 import com.example.netafim.atendimento.ui.lista.manterColetando
 import com.example.netafim.core.modelo.AreaDoSetor
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SolicitacaoDeAbertura
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.TipoVenda
 import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import java.time.Instant
@@ -97,6 +99,36 @@ class AbrirAtendimentoViewModelTest {
 
         assertEquals(listOf(Cultura(1, "Café"), Cultura(2, "Citrus")), viewModel.culturas.value)
         assertEquals(listOf(Distribuidor(3, "Revenda Centro")), viewModel.distribuidores.value)
+    }
+
+    @Test
+    fun exibeApenasCategoriasAplicaveisAoMotivoSelecionado() = runTest {
+        val posVenda = CategoriaDeProblema(
+            id = 10,
+            nome = "Bombeamento",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = listOf(SubcategoriaDeProblema(101, "Sucção")),
+        )
+        val digital = CategoriaDeProblema(
+            id = 20,
+            nome = "Controlador",
+            aplicavelA = MotivoAtendimento.DIGITAL_FARMING,
+            subcategorias = listOf(SubcategoriaDeProblema(201, "Sem sinal")),
+        )
+        repositorio.definirCategoriasDeProblema(listOf(posVenda, digital))
+        val viewModel = criar()
+        manterColetando(viewModel.categorias)
+
+        assertTrue(viewModel.categorias.value.isEmpty())
+
+        viewModel.alterar(viewModel.formulario.value.copy(motivo = MotivoAtendimento.POS_VENDA))
+        assertEquals(listOf(posVenda), viewModel.categorias.value)
+
+        viewModel.alterar(viewModel.formulario.value.copy(motivo = MotivoAtendimento.DIGITAL_FARMING))
+        assertEquals(listOf(digital), viewModel.categorias.value)
+
+        viewModel.alterar(viewModel.formulario.value.copy(motivo = MotivoAtendimento.DUVIDAS))
+        assertTrue(viewModel.categorias.value.isEmpty())
     }
 
     @Test

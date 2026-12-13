@@ -9,8 +9,10 @@ import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.FiltroDeAtendimentos
 import com.example.netafim.core.modelo.ItemDeAtendimento
+import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SolicitacaoDeAbertura
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.buscarNosItens
 import com.example.netafim.core.modelo.ordenar
 import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
@@ -69,6 +71,14 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
 
     fun definirDistribuidores(novos: List<Distribuidor>) {
         distribuidores.value = novos
+    }
+
+    fun definirCategoriasDeProblema(novas: List<CategoriaDeProblema>) {
+        categoriasDeProblema.value = novas
+    }
+
+    fun definirAberturaParaCorrecao(dados: DadosParaCorrigirAbertura?) {
+        aberturaParaCorrecao.value = dados
     }
 
     // Troca o conteúdo do "banco". Quem está observando recebe a lista nova, como aconteceria com o Room.
@@ -139,5 +149,15 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
 
     override fun observarDistribuidores(): Flow<List<Distribuidor>> = distribuidores
 
-    override fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>> = categoriasDeProblema
+    override fun observarCategoriasDeProblema(
+        motivo: MotivoAtendimento,
+    ): Flow<List<CategoriaDeProblema>> =
+        categoriasDeProblema.map { lista -> lista.filter { it.aplicavelA == motivo } }
+
+    override fun observarSubcategoriasDaCategoria(
+        idCategoria: Int,
+    ): Flow<List<SubcategoriaDeProblema>> =
+        categoriasDeProblema.map { lista ->
+            lista.firstOrNull { it.id == idCategoria }?.subcategorias.orEmpty()
+        }
 }

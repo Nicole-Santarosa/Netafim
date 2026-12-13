@@ -15,11 +15,29 @@ interface CatalogoDao {
     @Query("SELECT * FROM DISTRIBUIDOR_LOCAL WHERE ativo = 1 ORDER BY nome COLLATE NOCASE")
     fun observarDistribuidoresAtivos(): Flow<List<DistribuidorLocalEntity>>
 
-    @Query("SELECT * FROM CATEGORIA_PROBLEMA_LOCAL ORDER BY ordem")
-    fun observarCategoriasProblema(): Flow<List<CategoriaProblemaLocalEntity>>
+    // Retorna apenas as categorias aplicáveis ao motivo selecionado.
+    @Query(
+        """
+        SELECT * FROM CATEGORIA_PROBLEMA_LOCAL
+        WHERE aplicavelA = :motivo
+        ORDER BY ordem
+        """
+    )
+    fun observarCategoriasProblema(
+        motivo: String,
+    ): Flow<List<CategoriaProblemaLocalEntity>>
 
-    @Query("SELECT * FROM SUBCATEGORIA_PROBLEMA_LOCAL ORDER BY categoriaId, ordem, descricao COLLATE NOCASE")
-    fun observarSubcategoriasProblema(): Flow<List<SubcategoriaProblemaLocalEntity>>
+    // Retorna apenas as subcategorias aplicáveis à categoria selecionada.
+    @Query(
+        """
+        SELECT * FROM SUBCATEGORIA_PROBLEMA_LOCAL
+        WHERE categoriaId = :categoriaId
+        ORDER BY ordem
+        """
+    )
+    fun observarSubcategoriasDaCategoria(
+        categoriaId: Int,
+    ): Flow<List<SubcategoriaProblemaLocalEntity>>
 
     @Query("SELECT * FROM CULTURA_LOCAL WHERE id IN (:ids)")
     suspend fun buscarCulturas(ids: List<Int>): List<CulturaLocalEntity>

@@ -16,17 +16,22 @@ import com.example.netafim.atendimento.dominio.limparParaOrigem
 import com.example.netafim.atendimento.dominio.validar
 import com.example.netafim.atendimento.ui.lista.ESPERA_SEM_TELA_MS
 import com.example.netafim.core.modelo.AtendimentoRepository
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
+import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -66,6 +71,22 @@ class AbrirAtendimentoViewModel(
 
     private val _formulario = MutableStateFlow(FormularioAbertura())
     val formulario: StateFlow<FormularioAbertura> = _formulario.asStateFlow()
+
+    // Categorias de problema aplicáveis ao motivo selecionado no formulário.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val categorias: StateFlow<List<CategoriaDeProblema>> = _formulario
+        .map { it.motivo }
+        .distinctUntilChanged()
+        .flatMapLatest { motivo ->
+            if (motivo == MotivoAtendimento.POS_VENDA ||
+                motivo == MotivoAtendimento.DIGITAL_FARMING
+            ) {
+                repositorio.observarCategoriasDeProblema(motivo)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
 
     // Erros por campo. Começam vazios (ninguém é avisado de erro antes de tentar enviar).
     private val _erros = MutableStateFlow(ErrosFormulario())

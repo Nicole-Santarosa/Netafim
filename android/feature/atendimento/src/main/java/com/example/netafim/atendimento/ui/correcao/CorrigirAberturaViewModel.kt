@@ -14,11 +14,16 @@ import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.MotivoAtendimento
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,7 +52,19 @@ class CorrigirAberturaViewModel(
     private val _problemas = MutableStateFlow<Set<ProblemaDaSolicitacao>>(emptySet())
     val problemas: StateFlow<Set<ProblemaDaSolicitacao>> = _problemas.asStateFlow()
 
-    val categorias: StateFlow<List<CategoriaDeProblema>> = repositorio.observarCategoriasDeProblema()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val categorias: StateFlow<List<CategoriaDeProblema>> = _estado
+        .map { (it as? EstadoDaCorrecaoAbertura.Pronto)?.dados?.motivo }
+        .distinctUntilChanged()
+        .flatMapLatest { motivo ->
+            if (motivo == MotivoAtendimento.POS_VENDA ||
+                motivo == MotivoAtendimento.DIGITAL_FARMING
+            ) {
+                repositorio.observarCategoriasDeProblema(motivo)
+            } else {
+                flowOf(emptyList())
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
 
     private val _campoInvalido = MutableStateFlow<CampoInvalidoDaCorrecao?>(null)

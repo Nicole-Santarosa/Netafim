@@ -132,15 +132,14 @@ private fun ConteudoDaCorrecao(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
-                val aplicaveis = categorias.filter { it.aplicavelA == dados.motivo }
-                if (aplicaveis.isEmpty()) {
+                if (categorias.isEmpty()) {
                     Text(
                         text = stringResource(R.string.atendimento_correcao_catalogo_vazio),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                aplicaveis.forEach { categoria ->
+                categorias.forEach { categoria ->
                     Text(text = categoria.nome, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (categoria.subcategorias.isEmpty()) {

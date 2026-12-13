@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.netafim.core.modelo.AreaDoSetor
 import com.example.netafim.core.modelo.AlteracaoDeAtendimento
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.ItemDeAtendimento
@@ -17,6 +18,7 @@ import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SituacaoDeSincronizacao
 import com.example.netafim.core.modelo.StatusAtendimento
 import com.example.netafim.core.modelo.SolicitacaoDeAbertura
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.TipoVenda
 import com.example.netafim.core.sincronizacao.CursorDoPull
 import com.example.netafim.core.sincronizacao.CoordenadorDoCiclo
@@ -592,6 +594,83 @@ class PersistenciaP4Test {
         assertEquals(12, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_categoria"))
         assertEquals(34, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_subcategoria"))
         assertFalse(payload.has("descricao"))
+    }
+
+    @Test
+    fun observarCatalogoDeProblemasFiltraPorMotivoEPorCategoriaPreservandoOrdem() = runBlocking {
+        val repository = AtendimentoRepository(database)
+        val categoriaPosVendaComSub = CategoriaDeProblema(
+            id = 10,
+            nome = "Bombeamento",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = listOf(
+                SubcategoriaDeProblema(102, "Vazamento"),
+                SubcategoriaDeProblema(101, "Sucção"),
+            ),
+        )
+        val categoriaPosVendaSemSub = CategoriaDeProblema(
+            id = 11,
+            nome = "Avaliação de sistema",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = emptyList(),
+        )
+        val categoriaDigital = CategoriaDeProblema(
+            id = 20,
+            nome = "Controlador",
+            aplicavelA = MotivoAtendimento.DIGITAL_FARMING,
+            subcategorias = listOf(SubcategoriaDeProblema(201, "Sem sinal")),
+        )
+
+        repository.atualizarCatalogoProblemas(
+            listOf(categoriaPosVendaComSub, categoriaPosVendaSemSub, categoriaDigital),
+        )
+
+        assertEquals(
+            listOf(categoriaPosVendaComSub, categoriaPosVendaSemSub),
+            repository.observarCategoriasDeProblema(MotivoAtendimento.POS_VENDA).first(),
+        )
+        assertEquals(
+            listOf(categoriaDigital),
+            repository.observarCategoriasDeProblema(MotivoAtendimento.DIGITAL_FARMING).first(),
+        )
+        assertTrue(repository.observarCategoriasDeProblema(MotivoAtendimento.DUVIDAS).first().isEmpty())
+        assertEquals(
+            categoriaPosVendaComSub.subcategorias,
+            repository.observarSubcategoriasDaCategoria(10).first(),
+        )
+        assertTrue(repository.observarSubcategoriasDaCategoria(11).first().isEmpty())
+    }
+
+    @Test
+    // Atualizar o catálogo com uma lista vazia não deve apagar categorias e subcategorias existentes.
+    fun atualizarCatalogoComListaVaziaPreservaCategoriasESubcategorias() = runBlocking {
+        val repository = AtendimentoRepository(database)
+
+        val categoria = CategoriaDeProblema(
+            id = 10,
+            nome = "Bombeamento",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = listOf(
+                SubcategoriaDeProblema(101, "Sucção"),
+                SubcategoriaDeProblema(102, "Vazamento"),
+            ),
+        )
+
+        repository.atualizarCatalogoProblemas(listOf(categoria))
+
+        repository.atualizarCatalogoProblemas(emptyList())
+
+        assertEquals(
+            listOf(categoria),
+            repository.observarCategoriasDeProblema(
+                MotivoAtendimento.POS_VENDA,
+            ).first(),
+        )
+
+        assertEquals(
+            categoria.subcategorias,
+            repository.observarSubcategoriasDaCategoria(10).first(),
+        )
     }
 
     // Recria uma criação antiga que foi recusada porque ainda não tinha tipo_venda.

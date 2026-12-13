@@ -609,28 +609,43 @@ class AtendimentoRepository(
             entidades.map { Distribuidor(it.id, it.nome) }
         }
 
-    override fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>> =
-        combine(
-            catalogoDao.observarCategoriasProblema(),
-            catalogoDao.observarSubcategoriasProblema(),
-        ) { categorias, subcategorias ->
-            categorias.mapNotNull { categoria ->
-                val aplicavelA = MotivoAtendimento.entries.firstOrNull { it.codigo == categoria.aplicavelA }
-                    ?: return@mapNotNull null
-                if (aplicavelA != MotivoAtendimento.POS_VENDA &&
-                    aplicavelA != MotivoAtendimento.DIGITAL_FARMING
-                ) {
-                    return@mapNotNull null
-                }
-                CategoriaDeProblema(
-                    id = categoria.id,
-                    nome = categoria.nome,
-                    aplicavelA = aplicavelA,
-                    subcategorias = subcategorias.asSequence()
-                        .filter { it.categoriaId == categoria.id }
-                        .map { SubcategoriaDeProblema(it.id, it.descricao) }
-                        .toList(),
-                )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observarCategoriasDeProblema(
+        motivo: MotivoAtendimento,
+    ): Flow<List<CategoriaDeProblema>> {
+        if (motivo != MotivoAtendimento.POS_VENDA &&
+            motivo != MotivoAtendimento.DIGITAL_FARMING
+        ) {
+            return flowOf(emptyList())
+        }
+        return catalogoDao.observarCategoriasProblema(motivo.codigo).flatMapLatest { categorias ->
+            if (categorias.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                combine(
+                    categorias.map { categoria ->
+                        observarSubcategoriasDaCategoria(categoria.id).map { subcategorias ->
+                            CategoriaDeProblema(
+                                id = categoria.id,
+                                nome = categoria.nome,
+                                aplicavelA = motivo,
+                                subcategorias = subcategorias,
+                            )
+                        }
+                    },
+                ) { it.toList() }
+            }
+        }
+    }
+
+    override fun observarSubcategoriasDaCategoria(
+        idCategoria: Int,
+    ): Flow<List<SubcategoriaDeProblema>> =
+        if (idCategoria <= 0) {
+            flowOf(emptyList())
+        } else {
+            catalogoDao.observarSubcategoriasDaCategoria(idCategoria).map { entidades ->
+                entidades.map { SubcategoriaDeProblema(it.id, it.descricao) }
             }
         }
 
@@ -646,40 +661,47 @@ class AtendimentoRepository(
     }
 
     /** Substitui categorias e subcategorias em uma transação e conserva a ordem recebida da API. */
+    /** - Lista vazia: mantém o catálogo anterior.
+    - Lista com dados inválidos: os require falham antes da transação, mantendo o catálogo anterior.
+    - Lista válida: substitui categorias e subcategorias atomicamente.*/
     suspend fun atualizarCatalogoProblemas(categorias: List<CategoriaDeProblema>) {
+        if (categorias.isEmpty()) return
+
         require(categorias.all { it.id > 0 && it.nome.isNotBlank() })
         require(categorias.map { it.id }.distinct().size == categorias.size)
         require(categorias.all { categoria ->
             categoria.subcategorias.all { it.id > 0 && it.descricao.isNotBlank() } &&
-                categoria.subcategorias.map { it.id }.distinct().size == categoria.subcategorias.size
+                    categoria.subcategorias.map { it.id }.distinct().size ==
+                    categoria.subcategorias.size
         })
+
         banco.withTransaction {
             catalogoDao.excluirSubcategoriasProblema()
             catalogoDao.excluirCategoriasProblema()
-            if (categorias.isNotEmpty()) {
-                catalogoDao.inserirCategoriasProblema(
-                    categorias.mapIndexed { ordem, categoria ->
-                        CategoriaProblemaLocalEntity(
-                            id = categoria.id,
-                            nome = categoria.nome.trim(),
-                            aplicavelA = categoria.aplicavelA.codigo,
+
+            catalogoDao.inserirCategoriasProblema(
+                categorias.mapIndexed { ordem, categoria ->
+                    CategoriaProblemaLocalEntity(
+                        id = categoria.id,
+                        nome = categoria.nome.trim(),
+                        aplicavelA = categoria.aplicavelA.codigo,
+                        ordem = ordem,
+                    )
+                },
+            )
+
+            catalogoDao.inserirSubcategoriasProblema(
+                categorias.flatMap { categoria ->
+                    categoria.subcategorias.mapIndexed { ordem, subcategoria ->
+                        SubcategoriaProblemaLocalEntity(
+                            id = subcategoria.id,
+                            categoriaId = categoria.id,
+                            descricao = subcategoria.descricao.trim(),
                             ordem = ordem,
                         )
-                    },
-                )
-                catalogoDao.inserirSubcategoriasProblema(
-                    categorias.flatMap { categoria ->
-                        categoria.subcategorias.mapIndexed { ordem, subcategoria ->
-                            SubcategoriaProblemaLocalEntity(
-                                id = subcategoria.id,
-                                categoriaId = categoria.id,
-                                descricao = subcategoria.descricao.trim(),
-                                ordem = ordem,
-                            )
-                        }
-                    },
-                )
-            }
+                    }
+                },
+            )
         }
     }
 

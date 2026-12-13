@@ -63,6 +63,9 @@ interface AtendimentoRepository {
     /** Acompanha o catálogo de distribuidores guardado no aparelho, só os ativos. */
     fun observarDistribuidores(): Flow<List<Distribuidor>>
 
-    /** Acompanha as categorias de problema guardadas localmente, na ordem recebida da API. */
-    fun observarCategoriasDeProblema(): Flow<List<CategoriaDeProblema>>
+    /** Acompanha as categorias de problema aplicáveis ao [motivo], na ordem recebida da API. */
+    fun observarCategoriasDeProblema(motivo: MotivoAtendimento): Flow<List<CategoriaDeProblema>>
+
+    /** Acompanha as subcategorias aplicáveis à categoria informada, na ordem recebida da API. */
+    fun observarSubcategoriasDaCategoria(idCategoria: Int): Flow<List<SubcategoriaDeProblema>>
 }
