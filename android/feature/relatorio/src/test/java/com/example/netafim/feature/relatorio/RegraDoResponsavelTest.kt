@@ -14,28 +14,23 @@ class RegraDoResponsavelTest {
 
     @Test
     fun semTecnicoQuemEDaNetafimOuDistribuidorEOResponsavel() {
-        assertEquals(7, idDoResponsavel("", daNetafimOuDistribuidor))
+        assertEquals(7, idDoResponsavel(null, daNetafimOuDistribuidor))
     }
 
     @Test
     fun semTecnicoClienteNaoEResponsavel() {
-        assertNull(idDoResponsavel("", cliente))
+        assertNull(idDoResponsavel(null, cliente))
     }
 
     @Test
     fun semTecnicoESemUsuarioNaoHaResponsavel() {
-        assertNull(idDoResponsavel("", null))
+        assertNull(idDoResponsavel(null, null))
     }
 
     @Test
     fun comTecnicoOResponsavelEOTecnicoQuemQuerQueEstejaLogado() {
-        assertEquals(8, idDoResponsavel("8", daNetafimOuDistribuidor))
-        assertEquals(8, idDoResponsavel("8", cliente))
-        assertEquals(8, idDoResponsavel("8", null))
-    }
-
-    @Test
-    fun idDeTecnicoInvalidoNaoValeComoSemTecnico() {
-        assertNull(idDoResponsavel("abc", daNetafimOuDistribuidor))
+        assertEquals(8, idDoResponsavel(8, daNetafimOuDistribuidor))
+        assertEquals(8, idDoResponsavel(8, cliente))
+        assertEquals(8, idDoResponsavel(8, null))
     }
 }

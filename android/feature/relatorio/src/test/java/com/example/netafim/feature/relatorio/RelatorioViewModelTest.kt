@@ -47,7 +47,7 @@ class RelatorioViewModelTest {
         RelatorioViewModel(
             repositorio = repo,
             escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
-        ).apply { definirUsuario(usuarioResponsavel, "") }
+        ).apply { definirUsuario(usuarioResponsavel, null) }
 
     // Usuário logado dos testes; sem técnico atribuído, é o especialista responsável.
     private val usuarioResponsavel = UsuarioDoRelatorio(1, "Ana Souza", daNetafimOuDistribuidor = true)
@@ -66,7 +66,7 @@ class RelatorioViewModelTest {
             repositorio = repo,
             escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
             relogio = { instanteFixo }
-        ).apply { definirUsuario(usuarioResponsavel, "") }
+        ).apply { definirUsuario(usuarioResponsavel, null) }
 
     private class FakeRelatorioRepositorio : RelatorioRepositorio {
         var modo: Modo = Modo.SUCESSO
@@ -731,7 +731,7 @@ class RelatorioViewModelTest {
         val assCli = criarArquivoValido("cli_sem_nome.png")
 
         // O nome do especialista vem do usuário logado.
-        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), "")
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), null)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
         assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
         assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
@@ -740,7 +740,7 @@ class RelatorioViewModelTest {
         assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
         assertEquals(RelatorioViewModel.MENSAGEM_NOME_ASSINANTE, vm.uiState.value.mensagemErro)
 
-        vm.definirUsuario(usuarioResponsavel.copy(nome = "  Ana Souza "), "")
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  Ana Souza "), null)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  Ana Souza ")
         assertTrue(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)
         assertEquals("Ana Souza", vm.uiState.value.rascunho.assinaturaEspecialista.nomeAssinante)
@@ -768,7 +768,7 @@ class RelatorioViewModelTest {
         val assEsp = criarArquivoValido("esp_recusada.png")
         val assCli = criarArquivoValido("cli_recusada.png")
 
-        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), "")
+        vm.definirUsuario(usuarioResponsavel.copy(nome = "  "), null)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "  ")
         vm.confirmarAssinaturaCliente(assCli.absolutePath, "")
 
@@ -820,7 +820,7 @@ class RelatorioViewModelTest {
     fun nomeDoEspecialistaConfirmadoEODoUsuarioLogado() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_logado.png")
-        vm.definirUsuario(tecnico(7, "Bruno Reis"), "7")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), 7)
 
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Outro Nome")
 
@@ -832,7 +832,7 @@ class RelatorioViewModelTest {
     fun quemNaoEOResponsavelNaoConfirmaAssinaturaDoEspecialista() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_outro.png")
-        vm.definirUsuario(tecnico(7, "Bruno Reis"), "8")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), 8)
 
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Bruno Reis")
 
@@ -846,11 +846,11 @@ class RelatorioViewModelTest {
     fun quemNaoEOResponsavelNaoLimpaAssinaturaDoEspecialista() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_nao_limpa.png")
-        vm.definirUsuario(tecnico(7, "Bruno Reis"), "7")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), 7)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
         val assinada = vm.uiState.value.rascunho.assinaturaEspecialista
 
-        vm.definirUsuario(tecnico(8, "Carla Dias"), "7")
+        vm.definirUsuario(tecnico(8, "Carla Dias"), 7)
         vm.limparAssinaturaEspecialista()
 
         assertTrue(assinada.confirmada)
@@ -864,7 +864,7 @@ class RelatorioViewModelTest {
     fun semTecnicoAtribuidoUsuarioDaNetafimOuDistribuidorEOResponsavel() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_sem_tecnico.png")
-        vm.definirUsuario(tecnico(7, "Bruno Reis"), "")
+        vm.definirUsuario(tecnico(7, "Bruno Reis"), null)
 
         assertTrue(vm.uiState.value.podeAssinarComoEspecialista)
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "")
@@ -876,7 +876,7 @@ class RelatorioViewModelTest {
     fun semTecnicoAtribuidoClienteNaoEResponsavelNemAssina() {
         val vm = criarVm(FakeRelatorioRepositorio())
         val assEsp = criarArquivoValido("esp_cliente.png")
-        vm.definirUsuario(cliente(9, "Carlos Lima"), "")
+        vm.definirUsuario(cliente(9, "Carlos Lima"), null)
 
         vm.confirmarAssinaturaEspecialista(assEsp.absolutePath, "Carlos Lima")
 
@@ -893,7 +893,7 @@ class RelatorioViewModelTest {
     @Test
     fun comTecnicoAtribuidoClienteVeAMensagemDeSempre() {
         val vm = criarVm(FakeRelatorioRepositorio())
-        vm.definirUsuario(cliente(9, "Carlos Lima"), "7")
+        vm.definirUsuario(cliente(9, "Carlos Lima"), 7)
 
         vm.limparAssinaturaEspecialista()
 

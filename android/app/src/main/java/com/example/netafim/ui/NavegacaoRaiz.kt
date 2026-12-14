@@ -236,7 +236,16 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                                 numeroOs = "OS-EXEMPLO-0001",
                                 dataConclusao = "2026-12-04",
                                 motivoCodigo = motivoCodigo,
-                                idTecnicoResponsavel = usuario?.id?.toString().orEmpty(),
+                                // Só em debug: pós-venda usa o logado como técnico,
+                                // digital farming um técnico fictício e treinamento
+                                // fica sem técnico.
+                                // TODO: o técnico virá do id_tecnico_responsavel do
+                                // detalhe do atendimento (PR do Rafael).
+                                idTecnicoResponsavel = when (motivoCodigo) {
+                                    "pos_venda" -> usuario?.id
+                                    "treinamento" -> null
+                                    else -> 9999
+                                },
                             )
                         )
                     }

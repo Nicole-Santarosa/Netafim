@@ -14,6 +14,7 @@ import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 
 // Padrão da rota do relatório. Os dados do atendimento viajam como argumentos
 // de query, todos texto e com valor padrão vazio, então nenhum deles chega nulo.
+// No id do técnico, vazio significa atendimento sem técnico.
 private const val PADRAO_ROTA_RELATORIO =
     "$ROTA_RELATORIO_TECNICO?idAtendimento={idAtendimento}&numeroOs={numeroOs}" +
         "&dataConclusao={dataConclusao}&motivoCodigo={motivoCodigo}" +
@@ -29,14 +30,14 @@ fun rotaRelatorio(
     numeroOs: String,
     dataConclusao: String,
     motivoCodigo: String,
-    // Vazio quando o atendimento não tem técnico atribuído.
-    idTecnicoResponsavel: String = "",
+    // Nulo quando o atendimento não tem técnico atribuído.
+    idTecnicoResponsavel: Int? = null,
 ): String =
     "$ROTA_RELATORIO_TECNICO?idAtendimento=${Uri.encode(idAtendimento)}" +
         "&numeroOs=${Uri.encode(numeroOs)}" +
         "&dataConclusao=${Uri.encode(dataConclusao)}" +
         "&motivoCodigo=${Uri.encode(motivoCodigo)}" +
-        "&idTecnicoResponsavel=${Uri.encode(idTecnicoResponsavel)}"
+        "&idTecnicoResponsavel=${idTecnicoResponsavel?.toString().orEmpty()}"
 
 // Fábrica que cria o ViewModel do relatório com o repositório atual. O repositório é
 // provisório: ele falha de forma explícita (não finge que salvou) até a Pessoa 4
@@ -82,7 +83,9 @@ fun NavGraphBuilder.telaRelatorio(
             motivoCodigo = argumentos?.getString("motivoCodigo").orEmpty(),
             opcoesTipoTreinamento = opcoesTipoTreinamento,
             usuarioLogado = usuarioLogado(),
-            idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel").orEmpty(),
+            idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel")
+                ?.takeIf { it.isNotEmpty() }
+                ?.toInt(),
         )
     }
 }

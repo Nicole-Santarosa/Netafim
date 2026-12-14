@@ -47,8 +47,8 @@ fun RelatorioRota(
     // Tipos de treinamento entregues por quem usa o módulo; o módulo não define nenhum.
     opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
     usuarioLogado: UsuarioDoRelatorio? = null,
-    // Técnico atribuído ao atendimento; vazio quando não há nenhum.
-    idTecnicoResponsavel: String = ""
+    // Técnico atribuído ao atendimento; nulo quando não há nenhum.
+    idTecnicoResponsavel: Int? = null
 ) {
     LaunchedEffect(usuarioLogado, idTecnicoResponsavel) {
         viewModel.definirUsuario(usuarioLogado, idTecnicoResponsavel)

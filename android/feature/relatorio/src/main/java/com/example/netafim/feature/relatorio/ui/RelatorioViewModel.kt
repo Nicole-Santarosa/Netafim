@@ -68,12 +68,12 @@ class RelatorioViewModel(
     }
 
     // Guarda quem está logado e calcula quem é o especialista responsável do atendimento.
-    fun definirUsuario(usuario: UsuarioDoRelatorio?, idTecnicoResponsavel: String) {
+    fun definirUsuario(usuario: UsuarioDoRelatorio?, idTecnicoResponsavel: Int?) {
         _uiState.update {
             it.copy(
                 usuarioLogado = usuario,
                 idResponsavel = idDoResponsavel(idTecnicoResponsavel, usuario),
-                semResponsavel = idTecnicoResponsavel.isBlank() &&
+                semResponsavel = idTecnicoResponsavel == null &&
                     usuario != null && !usuario.daNetafimOuDistribuidor
             )
         }
