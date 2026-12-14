@@ -594,6 +594,133 @@ class PersistenciaP4Test {
         assertEquals(12, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_categoria"))
         assertEquals(34, payload.getJSONArray("problemas").getJSONObject(0).getInt("id_subcategoria"))
         assertFalse(payload.has("descricao"))
+        assertFalse(payload.has("numero_projeto_br"))
+    }
+
+
+    @Test
+    // Testa se o campo data_abertura é preservado no payload mesmo que seja diferente do horário atual.
+    fun payloadDeAberturaPreservaDataOriginal() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+
+        val dataOriginal = Instant.parse("2026-12-01T13:00:00Z")
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            ResultadoDaAcao.Sucesso,
+            repository.abrirAtendimento(
+                SolicitacaoDeAbertura(
+                    id = id,
+                    origem = OrigemAtendimento.NETAFIM,
+                    motivo = MotivoAtendimento.DUVIDAS,
+                    idCliente = null,
+                    idDistribuidorOrigem = null,
+                    nomeProdutor = "Produtor",
+                    nomeFazenda = "",
+                    cidade = "Jaú",
+                    areaSetor = AreaDoSetor.COMERCIAL,
+                    contato = "14999990000",
+                    tipoVenda = TipoVenda.VENDA_REGULAR,
+                    culturas = setOf(3),
+                    abertoEm = dataOriginal,
+                )
+            ),
+        )
+
+        val payload = org.json.JSONObject(
+            database.syncOperationDao()
+                .listarDoAtendimento(1, id).single().campos
+        )
+
+        assertEquals(dataOriginal.toString(), payload.getString("data_abertura"))
+    }
+
+    @Test
+    // Testa se o campo numero_projeto_br é opcional.
+    fun payloadDeAberturaIncluiNumeroProjetoBrQuandoVendaEhProjeto() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            ResultadoDaAcao.Sucesso,
+            repository.abrirAtendimento(
+                SolicitacaoDeAbertura(
+                    id = id,
+                    origem = OrigemAtendimento.NETAFIM,
+                    motivo = MotivoAtendimento.DUVIDAS,
+                    idCliente = null,
+                    idDistribuidorOrigem = null,
+                    nomeProdutor = "Produtor",
+                    nomeFazenda = "",
+                    cidade = "Jaú",
+                    areaSetor = AreaDoSetor.COMERCIAL,
+                    contato = "14999990000",
+                    tipoVenda = TipoVenda.PROJETO,
+                    culturas = setOf(3),
+                    abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                    numeroProjetoBr = "BR-12345",
+                )
+            ),
+        )
+
+        val payload = org.json.JSONObject(
+            database.syncOperationDao()
+                .listarDoAtendimento(1, id).single().campos
+        )
+
+        assertEquals("BR-12345", payload.getString("numero_projeto_br"))
+    }
+
+    @Test
+    // Testa quando o campo numero_projeto_br não é informado e o tipo de venda é projeto.
+    fun payloadDeAberturaOmiteNumeroProjetoBrQuandoNaoInformado() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            ResultadoDaAcao.Sucesso,
+            repository.abrirAtendimento(
+                SolicitacaoDeAbertura(
+                    id = id,
+                    origem = OrigemAtendimento.NETAFIM,
+                    motivo = MotivoAtendimento.DUVIDAS,
+                    idCliente = null,
+                    idDistribuidorOrigem = null,
+                    nomeProdutor = "Produtor",
+                    nomeFazenda = "",
+                    cidade = "Jaú",
+                    areaSetor = AreaDoSetor.COMERCIAL,
+                    contato = "14999990000",
+                    tipoVenda = TipoVenda.PROJETO,
+                    culturas = setOf(3),
+                    abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                )
+            ),
+        )
+
+        val payload = org.json.JSONObject(
+            database.syncOperationDao()
+                .listarDoAtendimento(1, id).single().campos
+        )
+
+        assertFalse(payload.has("numero_projeto_br"))
     }
 
     @Test

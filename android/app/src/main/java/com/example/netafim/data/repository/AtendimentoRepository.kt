@@ -756,12 +756,17 @@ class AtendimentoRepository(
             .put("contato_solicitante", solicitacao.contato.trim())
             .put("tipo_venda", solicitacao.tipoVenda.codigo)
             .put("culturas", culturas)
+            .put("data_abertura", solicitacao.abertoEm.toString())
             .putOptional("id_cliente", solicitacao.idCliente)
             .putOptional("id_distribuidor_origem", solicitacao.idDistribuidorOrigem)
             .putOptional("nome_produtor", solicitacao.nomeProdutor.trim())
             .putOptional("nome_fazenda_informado", solicitacao.nomeFazenda.trim())
             .putOptional("cidade", solicitacao.cidade.trim())
             .putOptional("area_setor", solicitacao.areaSetor?.codigo)
+
+        if (solicitacao.tipoVenda == TipoVenda.PROJETO) {
+            payload.putOptional("numero_projeto_br", solicitacao.numeroProjetoBr.trim())
+        }
 
         val campoDescricao = when (solicitacao.motivo) {
             MotivoAtendimento.POS_VENDA,
