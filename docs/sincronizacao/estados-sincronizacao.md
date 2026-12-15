@@ -1,0 +1,178 @@
+# Estados de sincronização
+
+> **Escopo:** estados locais do aplicativo Android/Room e estados das operações da fila.  
+> **Referência de implementação:** branch `feature/nicole-persistencia-docs`, conforme os arquivos consultados nesta revisão.  
+> **Última revisão documental:** 14/12/2026.
+>
+> Este documento descreve os estados que já possuem representação no código Android. Ele não define nem substitui a máquina de estados de negócio do atendimento, controlada pelo backend e pelo banco central.
+
+## 1. Objetivo
+
+Documentar os estados usados pela persistência local para indicar a relação entre um atendimento e a cópia confirmada pelo servidor, além dos estados independentes das operações que aguardam processamento na fila de sincronização.
+
+A distinção é importante porque um atendimento pode estar, por exemplo, `aberto` do ponto de vista do negócio e `pendente_envio` do ponto de vista local. Da mesma forma, uma operação pode estar `rejeitado` sem que isso crie um novo estado de negócio para o atendimento.
+
+## 2. Três dimensões distintas
+
+O aplicativo deve manter separados:
+
+1. **Estado de negócio:** situação funcional do atendimento, definida pelas regras do servidor (por exemplo, `aberto`, `destinado` e demais estados aceitos pela máquina de estados).
+2. **Estado local do atendimento (`statusLocal`):** indica se a cópia local está sincronizada, pendente, em conflito ou com erro.
+3. **Estado da operação (`OPERACAO_SYNC.estado`):** indica a situação de uma unidade de trabalho na fila local de PUSH.
+
+Falhas de comunicação do ciclo de sincronização também não são estados do atendimento. Uma falha de transporte significa que a chamada não produziu uma resposta aplicável; em regra, a fila e o cursor devem ser preservados para nova tentativa.
+
+## 3. Estados locais do atendimento
+
+Os valores abaixo estão definidos em `android/app/src/main/java/com/example/netafim/data/local/SyncStatus.kt`:
+
+| Valor | Significado | Tratamento esperado |
+|---|---|---|
+| `sincronizado` | A cópia local foi confirmada/alinhada com uma representação recebida do servidor. | Pode ser atualizada por resposta válida do PUSH ou por PULL, respeitando versão/sequência e as regras para dados pendentes. |
+| `pendente_envio` | Existe criação ou alteração local ainda não confirmada pelo servidor. | Deve ser preservada localmente e processada pela fila; não pode ser sobrescrita pelo PULL. |
+| `conflito` | Há divergência entre a versão local pretendida e a versão atual do servidor. | Preservar a intenção local e a cópia do servidor separadamente para revisão/reconciliação. |
+| `erro` | Uma operação foi rejeitada ou exige intervenção antes de novo envio. | Exibir diagnóstico e permitir correção ou descarte; não repetir automaticamente a mesma operação rejeitada. |
+
+Os valores são constantes de string em `SyncStatus`; não são enumerações Kotlin. A semântica de apresentação e recuperação deve continuar alinhada com os repositórios e com o contrato da API.
+
+## 4. Origem do registro
+
+O mesmo arquivo define `OrigemRegistro`, com estes valores:
+
+| Valor | Significado |
+|---|---|
+| `local` | Atendimento criado diretamente no dispositivo. |
+| `servidor` | Atendimento recebido do servidor por sincronização. |
+
+A origem não indica se o registro está sincronizado. Um registro `local` pode passar de `pendente_envio` para `sincronizado` após a confirmação do servidor.
+
+## 5. Campos de sincronização do atendimento
+
+A entidade `AtendimentoEntity`, em `android/app/src/main/java/com/example/netafim/data/local/AtendimentoEntity.kt`, persiste:
+
+| Campo | Finalidade |
+|---|---|
+| `usuarioDonoId` | Identifica o usuário proprietário da cópia local. Faz parte da chave primária composta com `idAtendimento`. |
+| `idAtendimento` | UUID que identifica o atendimento. |
+| `numeroProtocolo` | Protocolo atribuído pelo servidor; pode ser nulo enquanto o registro ainda não foi confirmado. |
+| `dadosJson` | Dados do atendimento serializados em JSON. |
+| `origemRegistro` | Origem local ou servidor. |
+| `statusLocal` | Um dos estados locais descritos na seção 3. |
+| `versaoBase` | Última versão do servidor conhecida pelo aplicativo; a entidade inicializa o campo em `0`. |
+| `syncSeqServidor` | Sequência de sincronização do registro individual recebida do servidor; pode ser nula antes da confirmação. |
+| `dataCriacaoLocal` | Instante de criação local, armazenado como timestamp em milissegundos. |
+
+### Cursor global do PULL
+
+O cursor global da paginação não é `syncSeqServidor`. O cursor representa o progresso do ciclo de PULL e deve ser armazenado separadamente (o desenho técnico do projeto prevê DataStore). `syncSeqServidor` pertence a cada atendimento.
+
+## 6. Estados da fila de operações
+
+A fila local está representada por `SyncOperationEntity`, na tabela Room `OPERACAO_SYNC`. Os valores documentados no código `SyncOperationStatus.kt` são:
+
+| Valor | Significado | Tratamento esperado |
+|---|---|---|
+| `pendente` | Operação registrada localmente e aguardando envio. | Elegível para processamento/envio. |
+| `em_processamento` | Operação em preparação ou processamento para envio. | Evitar processamento concorrente indevido e recuperar operações interrompidas conforme a lógica do coordenador. |
+| `conflito` | O servidor identificou divergência de versão. | Preservar a operação e encaminhá-la ao tratamento de conflito. |
+| `rejeitado` | O servidor recusou a operação por regra de negócio ou validação. | Não reenviar automaticamente sem correção ou descarte. |
+
+**Importante:** `rejeitado` é o valor armazenado pela fila (`SyncOperationStatus.REJEITADA`). Ele não deve ser confundido com `erro`, que é um estado do atendimento (`SyncStatus.ERRO`). A mesma ocorrência pode exigir que a camada de persistência atualize o estado do atendimento e o estado da operação de forma coordenada.
+
+A entidade de operação contém `idOperacao`, `usuarioDonoId`, `entidade`, `id`, `tipo`, `versaoBase`, `campos` (JSON), `feitoEm`, `tentativas` e `estado`. O identificador da operação deve permanecer estável durante os reenvios da mesma operação lógica.
+
+O repositório `SyncOperationRepository` oferece operações para inserir, consultar por usuário/estado, atualizar estado, incrementar tentativas, remover após confirmação persistida e contar operações. A remoção só deve ocorrer depois de o resultado definitivo ter sido aplicado de forma persistente no banco local.
+
+## 7. Persistência dos conflitos
+
+A tabela Room `CONFLITO_SYNC`, representada por `SyncConflictEntity`, mantém uma cópia do conflito por usuário e atendimento. Ela armazena:
+
+- `idConflito`;
+- `usuarioDonoId`;
+- `idAtendimento`;
+- `registroLocalJson`;
+- `registroServidorJson`;
+- `versaoLocal`;
+- `versaoServidor`;
+- `dataIdentificacao`.
+
+Assim, a cópia local e a cópia do servidor podem ser preservadas separadamente. O `SyncConflictRepository` permite registrar, consultar e remover conflitos por identificador ou atendimento.
+
+A existência dessas estruturas locais não significa que exista uma interface administrativa para resolver conflitos no servidor. A resolução administrativa, suas rotas e sua política permanecem sujeitas ao contrato e às decisões documentadas pela equipe.
+
+## 8. Transições operacionais
+
+As situações abaixo descrevem o comportamento esperado a partir dos estados e contratos disponíveis. Não constituem, por si só, uma enumeração exaustiva de transições implementadas.
+
+| Evento | Estado do atendimento | Estado da operação |
+|---|---|---|
+| Atendimento criado/alterado localmente e operação enfileirada | `pendente_envio` | `pendente` |
+| Operação selecionada para execução | Permanece conforme a operação local | `em_processamento` |
+| PUSH confirma aplicação (`aplicado`) | `sincronizado`, após persistir o registro retornado | Operação pode ser removida após a confirmação persistida |
+| PUSH confirma duplicidade idempotente (`duplicado`, quando previsto pelo contrato efetivo) | `sincronizado`, após persistir o registro retornado | Operação pode ser removida após a confirmação persistida |
+| PUSH identifica conflito de versão/conteúdo | `conflito` | `conflito` |
+| PUSH rejeita uma operação por validação, permissão ou regra de negócio | `erro` | `rejeitado` |
+| Falha de rede, timeout ou erro de servidor sem resposta aplicável | Preservar os dados e o estado pendente | Manter a operação para retry, com o mesmo `idOperacao` |
+| PULL recebe atualização válida para registro sem alteração local pendente | Atualizar a cópia se a versão/sequência recebida for mais nova; estado `sincronizado` | Não se aplica |
+| PULL recebe item de exclusão lógica (`removido = true`) | Aplicar o tombstone conforme política de persistência local | Não se aplica |
+
+A aplicação de resposta do PUSH, atualização do atendimento, tratamento de conflito e remoção da operação deve respeitar as transações locais previstas para evitar que a fila seja apagada antes de o resultado estar persistido.
+
+## 9. Regras para o PULL
+
+- Aplicar os dados recebidos de forma idempotente.
+- Não substituir um atendimento com `statusLocal = pendente_envio`.
+- Comparar versão/sequência recebida com os valores locais antes de substituir uma cópia existente.
+- Deduplicar eventos do histórico pelo identificador estável do evento (`id_historico`/identificador mapeado no modelo local).
+- Tratar `removido = true` como tombstone, não como um registro comum.
+- Manter o cursor global separado dos campos por atendimento.
+- Avançar o cursor somente depois de a página correspondente ter sido aplicada com sucesso, conforme o coordenador e o contrato de sincronização.
+
+O contrato de API registra um risco de ordenação do cursor: `sync_seq` é atribuído na escrita e não representa necessariamente a ordem de commit. A sobreposição de cursor é uma mitigação descrita no contrato, mas não deve ser tratada como garantia absoluta de entrega. A alternativa de trava/marca-d'água no servidor deve ser considerada apenas conforme o estado de decisão e implementação registrado na documentação de sincronização e técnica.
+
+## 10. Falhas de transporte e tentativas
+
+Falha de transporte não equivale a `rejeitado`:
+
+- **Sem comunicação / timeout / erro 5xx:** não há resposta de operação que possa ser aplicada; preservar fila e cursor e tentar novamente conforme a política de retry.
+- **Sessão inválida (401 após tentativa de renovação):** interromper o ciclo e solicitar autenticação novamente; não descartar operações pendentes.
+- **Pedido PULL inválido (400):** corrigir os parâmetros antes de repetir; reenviar o mesmo pedido inválido não resolve.
+- **Lote PUSH inválido:** a requisição inteira foi recusada antes do processamento das operações; corrigir a montagem do lote. Não marcar todas as operações como aplicadas nem removê-las.
+
+O contador `tentativas` da fila registra tentativas de envio. A política exata de backoff, limites, retomada e classificação de falhas deve seguir o coordenador de sincronização e a documentação técnica vigente, sem inventar novos valores de estado.
+
+## 11. Escopo e limitações conhecidas
+
+O modelo local consultado cobre o atendimento e a fila de operações. A representação da fila inclui `entidade` e admite outros tipos, mas isso não comprova que todas as entidades (como evidências, relatórios ou agendamentos) estejam integradas ao mesmo contrato de sincronização.
+
+Também não se deve inferir que:
+
+- toda falha transitória gera `erro` no atendimento;
+- todo estado da fila possui um estado homônimo no atendimento;
+- o estado local substitui o estado de negócio do servidor;
+- a persistência local, por si só, comprova a implementação de todos os endpoints ou uploads;
+- a presença de uma entidade Room prova que todos os fluxos de ponta a ponta foram testados.
+
+## 12. Referências no repositório
+
+- `android/app/src/main/java/com/example/netafim/data/local/SyncStatus.kt` — estados locais e origem do registro.
+- `android/app/src/main/java/com/example/netafim/data/local/AtendimentoEntity.kt` — campos locais do atendimento.
+- `android/app/src/main/java/com/example/netafim/data/sync/SyncOperationStatus.kt` — estados da fila.
+- `android/app/src/main/java/com/example/netafim/data/sync/SyncOperationEntity.kt` — estrutura da operação pendente.
+- `android/app/src/main/java/com/example/netafim/data/sync/SyncOperationDao.kt` — consultas e alterações da fila.
+- `android/app/src/main/java/com/example/netafim/data/repository/SyncOperationRepository.kt` — operações de persistência da fila.
+- `android/app/src/main/java/com/example/netafim/data/sync/SyncConflictEntity.kt` — cópias locais e do servidor para conflitos.
+- `android/app/src/main/java/com/example/netafim/data/repository/SyncConflictRepository.kt` — persistência e consulta de conflitos.
+- `docs/sincronizacao/contrato-sincronizacao-proposta.md` — proposta inicial do contrato; conferir seu status antes de tratar qualquer ponto como decisão vigente.
+- `docs/sincronizacao/fluxo-push-pull.md` e `docs/sincronizacao/tratamento-conflitos.md` — documentos relacionados que também precisam permanecer coerentes com o contrato/API atual.
+- Documentação técnica consolidada do projeto — referência para separar código, decisões, validações e pendências.
+
+## 13. Manutenção
+
+Ao alterar os valores das constantes, o esquema Room, a resposta da API ou a política do coordenador:
+
+1. atualizar este documento e os documentos relacionados de sincronização;
+2. verificar o contrato OpenAPI e os exemplos de payload;
+3. registrar se a mudança foi apenas proposta, aprovada, implementada ou validada;
+4. atualizar os testes correspondentes;
+5. evitar afirmar que uma funcionalidade está validada sem registrar a evidência (teste, commit, ambiente e data).
