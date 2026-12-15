@@ -30,16 +30,13 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.contas.constantes import NivelPerfil, SituacaoUsuario, TipoOrganizacao
+from apps.core.tests.cadeia_completa import migracoes_em_ordem
 
 SENHA = "Irrigacao#Segura2026"
 RETRATO = Path(__file__).resolve().parents[4] / "infra" / "db" / "base" / "001_schema_inicial.sql"
 MIGRACOES = Path(__file__).resolve().parents[4] / "infra" / "db" / "migracoes"
-PROPOSTA_REVOGAR_TOKENS = MIGRACOES / "001_fn_revogar_tokens_usuario.sql"
-PROPOSTA_LOGIN_SEM_HASH = MIGRACOES / "004_login_sem_leitura_de_hash.sql"
-PROPOSTA_REVOGA_LEITURA = MIGRACOES / "005_revoga_leitura_de_hash_e_auditoria.sql"
 MIGRACAO_MFA = MIGRACOES / "007_mfa_totp.sql"
 MIGRACAO_TITULAR = MIGRACOES / "010_titular_solicitacoes.sql"
-MIGRACAO_ANONIMIZAR_CONTATO = MIGRACOES / "011_anonimizar_contato_solicitante.sql"
 MIGRACAO_ANONIMIZAR_AUTORIZA = MIGRACOES / "023_anonimizacao_exige_netafim_admin.sql"
 MIGRACAO_ULTIMO_ADMIN = MIGRACOES / "024_protege_ultimo_netafim_admin.sql"
 SENHA_APP_DJANGO = os.environ.get("TEST_APP_DJANGO_PASSWORD", "app_django_teste")
@@ -58,29 +55,22 @@ def _conninfo(nome_banco: str) -> str:
 
 @pytest.fixture(scope="session")
 def _modelo():
-    """Banco-modelo com o retrato aplicado (criado uma vez por execução)."""
+    """Banco-modelo com o retrato e todas as migrações (criado uma vez por execução)."""
     nome = f"netafim_modelo_{os.getpid()}"
     with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
         adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))
         adm.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nome)))
     with psycopg.connect(_conninfo(nome), autocommit=True) as conn:
         conn.execute(RETRATO.read_text(encoding="utf-8"))
-        # DT-002, em dois passos como no banco real: a 004 (aditiva) cria o papel app_auth e as
-        # funções de credencial; a 005 tira da API (app_django) a leitura do hash e da auditoria.
-        conn.execute(PROPOSTA_LOGIN_SEM_HASH.read_text(encoding="utf-8"))
+        # Todas as migrações da pasta, em ordem numérica, como no conftest.py da raiz.
+        for migracao in migracoes_em_ordem():
+            # Algumas trocam o search_path da sessão; cada arquivo começa com o padrão.
+            conn.execute("reset search_path")
+            conn.execute(migracao.read_text(encoding="utf-8"))
+        # A 004 cria o papel app_auth sem senha; a do teste entra aqui.
         conn.execute(
             sql.SQL("ALTER ROLE app_auth WITH PASSWORD {}").format(sql.Literal(SENHA_APP_AUTH))
         )
-        conn.execute(PROPOSTA_REVOGA_LEITURA.read_text(encoding="utf-8"))
-        # MFA (007): tabelas e funções fn_mfa_* só para o app_auth.
-        conn.execute(MIGRACAO_MFA.read_text(encoding="utf-8"))
-        # Direitos do titular (010): o titular registra e acompanha os próprios pedidos.
-        conn.execute(MIGRACAO_TITULAR.read_text(encoding="utf-8"))
-        # Anonimização: 011 (limpa o contato do solicitante) e 023 (o banco autoriza quem chama).
-        conn.execute(MIGRACAO_ANONIMIZAR_CONTATO.read_text(encoding="utf-8"))
-        conn.execute(MIGRACAO_ANONIMIZAR_AUTORIZA.read_text(encoding="utf-8"))
-        # Último Netafim Admin ativo (024): a regra passa a valer também no banco.
-        conn.execute(MIGRACAO_ULTIMO_ADMIN.read_text(encoding="utf-8"))
     yield nome
     with psycopg.connect(_conninfo("postgres"), autocommit=True) as adm:
         adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nome)))
@@ -173,13 +163,6 @@ def banco_sql(banco):
 def antes_da_005(banco_sql):
     """Volta ao estado só com a 004: o app_django ainda lê o hash e a auditoria."""
     banco_sql.executar("grant select on usuario, log_auditoria to app_django")
-
-
-@pytest.fixture
-def com_revogar_tokens(banco_sql):
-    """Aplica a função proposta fn_revogar_tokens_usuario (que ainda não existe no banco do
-    grupo)."""
-    banco_sql.executar(PROPOSTA_REVOGAR_TOKENS.read_text(encoding="utf-8"))
 
 
 # --------------------------------------------------------------------------- pessoas e organizações
