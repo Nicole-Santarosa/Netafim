@@ -800,6 +800,91 @@ class PersistenciaP4Test {
         )
     }
 
+    // Impede reativar uma criação quando o diagnóstico também contém erros de outros campos.
+    @Test
+    fun completarTipoDeVendaNaoReativaDiagnosticoMisto() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val diagnosticoOriginal = """
+        {
+            "tipo_venda": "Informe o tipo de venda.",
+            "descricao_problema": "Informe a descrição."
+        }
+    """.trimIndent()
+
+        criarCriacaoSemTipoVenda(
+            usuarioDonoId = 1,
+            idAtendimento = id,
+            idOperacao = idOperacao,
+            detalhesErroJson = diagnosticoOriginal,
+        )
+
+        val payloadOriginal =
+            database.syncOperationDao().buscarPorId(1, idOperacao)!!.campos
+
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val resultado = repository.completarTipoDeVenda(id, TipoVenda.PROJETO)
+
+        assertTrue(resultado is ResultadoDaAcao.RegraRecusada)
+
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        val operacao = database.syncOperationDao().buscarPorId(1, idOperacao)!!
+
+        assertEquals(SyncStatus.ERRO, atendimento.statusLocal)
+        assertEquals(SyncOperationStatus.REJEITADA, operacao.estado)
+        assertEquals(payloadOriginal, operacao.campos)
+        assertEquals(diagnosticoOriginal, operacao.detalhesErroJson)
+    }
+
+    // Impede reativar uma criação quando o diagnóstico contém erro de tipo de venda não corrigido.
+    @Test
+    fun completarDescricaoNaoReativaDiagnosticoMisto() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val diagnosticoOriginal = """
+        {
+            "descricao_problema": "Informe a descrição.",
+            "tipo_venda": "Informe o tipo de venda."
+        }
+    """.trimIndent()
+
+        criarCriacaoSemTipoVenda(
+            usuarioDonoId = 1,
+            idAtendimento = id,
+            idOperacao = idOperacao,
+            detalhesErroJson = diagnosticoOriginal,
+        )
+
+        val payloadOriginal =
+            database.syncOperationDao().buscarPorId(1, idOperacao)!!.campos
+
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val resultado = repository.completarDescricaoEProblemasDaAbertura(
+            id = id,
+            descricao = "Descrição corrigida",
+        )
+
+        assertTrue(resultado is ResultadoDaAcao.RegraRecusada)
+
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        val operacao = database.syncOperationDao().buscarPorId(1, idOperacao)!!
+
+        assertEquals(SyncStatus.ERRO, atendimento.statusLocal)
+        assertEquals(SyncOperationStatus.REJEITADA, operacao.estado)
+        assertEquals(payloadOriginal, operacao.campos)
+        assertEquals(diagnosticoOriginal, operacao.detalhesErroJson)
+    }
+
     // Recria uma criação antiga que foi recusada porque ainda não tinha tipo_venda.
     private suspend fun criarCriacaoSemTipoVenda(
         usuarioDonoId: Int,

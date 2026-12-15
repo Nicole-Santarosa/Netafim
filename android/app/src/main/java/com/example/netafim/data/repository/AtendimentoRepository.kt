@@ -151,7 +151,7 @@ class AtendimentoRepository(
             else -> return null
         }
         val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
-            motivo == MotivoAtendimento.DIGITAL_FARMING
+                motivo == MotivoAtendimento.DIGITAL_FARMING
         val camposCorrigiveis = setOf(campoDescricao, "problemas")
         val chaves = diagnostico.keys().asSequence().toSet()
         if (chaves.none { it in camposCorrigiveis } ||
@@ -286,8 +286,8 @@ class AtendimentoRepository(
 
             val criacoes = operacaoDao.listarDoAtendimento(usuarioDonoId, id).filter {
                 it.entidade == "atendimento" &&
-                    it.id == id &&
-                    it.tipo == "criar"
+                        it.id == id &&
+                        it.tipo == "criar"
             }
             val operacao = criacoes.singleOrNull()
                 ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
@@ -304,8 +304,15 @@ class AtendimentoRepository(
                 )
             }
 
-            val rejeitadaPorTipoVenda = operacao.detalhesErroJson?.let { detalhes ->
-                runCatching { JSONObject(detalhes).has("tipo_venda") }.getOrDefault(false)
+            // Todos os campos registrados precisam ser tipo_venda para permitir a reativação.
+            val rejeitadaPorTipoVenda = operacao.detalhesErroJson?.let { json ->
+                runCatching {
+                    val detalhes = JSONObject(json)
+                    val camposComErro = detalhes.keys().asSequence().toList()
+
+                    camposComErro.isNotEmpty() &&
+                            camposComErro.all { it == "tipo_venda" }
+                }.getOrDefault(false)
             } == true
             if (operacao.estado != SyncOperationStatus.PENDENTE && !rejeitadaPorTipoVenda) {
                 return@withTransaction ResultadoDaAcao.RegraRecusada(
@@ -416,8 +423,15 @@ class AtendimentoRepository(
             val detalhes = operacao.detalhesErroJson?.let { json ->
                 runCatching { JSONObject(json) }.getOrNull()
             }
+
+            // A operação só será reativada se todos os erros pertencerem ao conjunto de campos que esse método consegue corrigir.
             val camposCorrigiveis = setOf("descricao_problema", "necessidade", "problemas")
-            val erroCorrigivel = detalhes?.keys()?.asSequence()?.any { it in camposCorrigiveis } == true
+            val erroCorrigivel = detalhes?.let { diagnostico ->
+                val camposComErro = diagnostico.keys().asSequence().toList()
+
+                camposComErro.isNotEmpty() &&
+                        camposComErro.all { it in camposCorrigiveis }
+            } == true
             if (operacao.estado != SyncOperationStatus.PENDENTE && !erroCorrigivel) {
                 return@withTransaction ResultadoDaAcao.RegraRecusada(
                     "A operação não foi recusada por falta de descrição ou problemas."
@@ -455,7 +469,7 @@ class AtendimentoRepository(
             }
 
             val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
-                motivo == MotivoAtendimento.DIGITAL_FARMING
+                    motivo == MotivoAtendimento.DIGITAL_FARMING
             if (exigeProblemas && problemas == null &&
                 (payload.optJSONArray("problemas")?.length() ?: 0) == 0
             ) {
