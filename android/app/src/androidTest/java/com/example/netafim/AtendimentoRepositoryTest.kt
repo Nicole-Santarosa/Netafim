@@ -117,6 +117,21 @@ class AtendimentoRepositoryTest {
         return Pair(atendimento, operacoes.first())
     }
 
+    // Simula que o coordenador reservou a operação para envio ao servidor.
+    private suspend fun marcarOperacaoEmProcessamento(
+        usuarioDonoId: Int,
+        idOperacao: String,
+    ) {
+        val atualizadas = database.syncOperationDao().atualizarEstadoSeAtual(
+            usuarioDonoId = usuarioDonoId,
+            idOperacao = idOperacao,
+            estadoAtual = SyncOperationStatus.PENDENTE,
+            novoEstado = SyncOperationStatus.EM_PROCESSAMENTO,
+        )
+
+        assertEquals(1, atualizadas)
+    }
+
     private fun criarRegistroDoServidor(
         idAtendimento: String = UUID.randomUUID().toString(),
         protocolo: String? = null,
@@ -1068,6 +1083,9 @@ class AtendimentoRepositoryTest {
             )
             val jsonServidor = """{"id":"${atendimento.idAtendimento}","origem":"servidor-$indice"}"""
 
+            // Simula a reserva da operação pelo coordenador para envio ao servidor.
+            marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
             val resultadoAplicacao = repository.aplicarResultadoPush(
                 usuarioDonoId = usuarioDonoId,
                 idOperacao = operacao.idOperacao,
@@ -1119,6 +1137,8 @@ class AtendimentoRepositoryTest {
             val operacao = bancoPersistente.syncOperationDao()
                 .listarPorEstado(usuarioDonoId, SyncOperationStatus.PENDENTE)
                 .single()
+
+
             val resposta = ResultadoDaOperacao.Criado(
                 criarRegistroDoServidor(
                     idAtendimento = atendimento.idAtendimento,
@@ -1127,6 +1147,17 @@ class AtendimentoRepositoryTest {
             )
             val jsonOriginal = """{"id":"${atendimento.idAtendimento}","nome":null,"versao":1}"""
             val jsonComOrdemDiferente = """{ "versao": 1, "id": "${atendimento.idAtendimento}", "nome": null }"""
+
+            // Simula a reserva da operação pelo coordenador para envio ao servidor.
+            val operacoesAtualizadas = bancoPersistente.syncOperationDao()
+                .atualizarEstadoSeAtual(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    estadoAtual = SyncOperationStatus.PENDENTE,
+                    novoEstado = SyncOperationStatus.EM_PROCESSAMENTO,
+                )
+
+            assertEquals(1, operacoesAtualizadas)
 
             val primeiro = repositoryAntesDoReinicio.aplicarResultadoPush(
                 usuarioDonoId = usuarioDonoId,
@@ -1177,6 +1208,9 @@ class AtendimentoRepositoryTest {
         val registro = criarRegistroDoServidor(idAtendimento = atendimento.idAtendimento, protocolo = "NET-42")
         val jsonOriginal = """{"id":"${atendimento.idAtendimento}","descricao":"primeiro"}"""
 
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
         assertEquals(
             ResultadoAplicacaoPush.Aplicado,
             repository.aplicarResultadoPush(
@@ -1200,39 +1234,113 @@ class AtendimentoRepositoryTest {
         assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
     }
 
+    // Uma resposta obsoleta não cria confirmação; o mesmo UUID pode ser reprocessado quando a fila estiver disponível.
     @Test
-    // A falha local não cria confirmação; o mesmo UUID pode ser reprocessado quando a fila estiver disponível.
-    fun falhaDePersistenciaNaoMarcaResultadoEPermiteReprocessarMesmoUuid() = runBlocking {
+    fun respostaObsoletaNaoMarcaResultadoEPermiteReprocessarMesmoUuid() = runBlocking {
         val usuarioDonoId = 43
         val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
             usuarioDonoId = usuarioDonoId,
             dadosJson = """{"descricao":"Recuperável"}""",
         )
         val registro = criarRegistroDoServidor(idAtendimento = atendimento.idAtendimento)
+        val jsonServidor = """{"id":"${atendimento.idAtendimento}"}"""
+
         database.syncOperationDao().removerPorId(usuarioDonoId, operacao.idOperacao)
 
-        val falha = repository.aplicarResultadoPush(
+        val respostaObsoleta = repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
             idAtendimento = atendimento.idAtendimento,
             resultado = ResultadoDaOperacao.Criado(registro),
-            registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+            registroServidorJson = jsonServidor,
         )
 
-        assertTrue(falha is ResultadoAplicacaoPush.FalhaDePersistenciaLocal)
+        assertEquals(ResultadoAplicacaoPush.RespostaObsoleta, respostaObsoleta)
         assertEquals(0, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
-        assertEquals(SyncStatus.PENDENTE_ENVIO, repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)?.statusLocal)
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            repository.buscarAtendimento(usuarioDonoId, atendimento.idAtendimento)?.statusLocal,
+        )
 
         database.syncOperationDao().inserir(operacao)
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
         val reprocessado = repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
             idAtendimento = atendimento.idAtendimento,
             resultado = ResultadoDaOperacao.Criado(registro),
-            registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+            registroServidorJson = jsonServidor,
         )
+
         assertEquals(ResultadoAplicacaoPush.Aplicado, reprocessado)
         assertEquals(1, contarResultadosAplicados(usuarioDonoId, operacao.idOperacao))
+    }
+
+    // Verifica se a aplicação de uma resposta obsoleta não altera o estado da operação quando ela já saiu do processamento.
+    @Test
+    fun naoDeveAplicarRespostaQuandoOperacaoJaSaiuDeEmProcessamento() = runBlocking {
+        val estadosObsoletos = listOf(
+            SyncOperationStatus.PENDENTE,
+            SyncOperationStatus.ERRO,
+            SyncOperationStatus.REJEITADA,
+            SyncOperationStatus.CONFLITO,
+        )
+
+        estadosObsoletos.forEachIndexed { indice, estadoObsoleto ->
+            val usuarioDonoId = 50 + indice
+            val (atendimento, operacao) = criarAtendimentoComOperacaoPendente(
+                usuarioDonoId = usuarioDonoId,
+                dadosJson = """{"descricao":"Resposta antiga $indice"}""",
+            )
+
+            if (estadoObsoleto != SyncOperationStatus.PENDENTE) {
+                val atualizadas = database.syncOperationDao().atualizarEstadoSeAtual(
+                    usuarioDonoId = usuarioDonoId,
+                    idOperacao = operacao.idOperacao,
+                    estadoAtual = SyncOperationStatus.PENDENTE,
+                    novoEstado = estadoObsoleto,
+                )
+                assertEquals(1, atualizadas)
+            }
+
+            val resposta = repository.aplicarResultadoPush(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                idAtendimento = atendimento.idAtendimento,
+                resultado = ResultadoDaOperacao.Criado(
+                    criarRegistroDoServidor(atendimento.idAtendimento)
+                ),
+                registroServidorJson = """{"id":"${atendimento.idAtendimento}"}""",
+            )
+
+            assertEquals(ResultadoAplicacaoPush.RespostaObsoleta, resposta)
+
+            val operacaoSalva = database.syncOperationDao().buscarPorId(
+                usuarioDonoId,
+                operacao.idOperacao,
+            )
+
+            assertEquals(estadoObsoleto, operacaoSalva?.estado)
+            assertEquals(
+                atendimento.dadosJson,
+                repository.buscarAtendimento(
+                    usuarioDonoId,
+                    atendimento.idAtendimento,
+                )?.dadosJson,
+            )
+            assertEquals(
+                SyncStatus.PENDENTE_ENVIO,
+                repository.buscarAtendimento(
+                    usuarioDonoId,
+                    atendimento.idAtendimento,
+                )?.statusLocal,
+            )
+            assertEquals(
+                0,
+                contarResultadosAplicados(usuarioDonoId, operacao.idOperacao),
+            )
+        }
     }
 
     @Test
@@ -1254,6 +1362,9 @@ class AtendimentoRepositoryTest {
                 aplicadoEm = 1L,
             ),
         )
+
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
 
         val aplicado = repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
@@ -1281,6 +1392,9 @@ class AtendimentoRepositoryTest {
             syncSeq = 200L
         )
         val jsonServidor = """{"id":"${atendimento.idAtendimento}","descricao":"Versão do servidor"}"""
+
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
 
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
@@ -1324,6 +1438,9 @@ class AtendimentoRepositoryTest {
         )
         val jsonServidor = """{"id":"${atendimento.idAtendimento}","descricao":"Estado atual"}"""
 
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
@@ -1358,6 +1475,9 @@ class AtendimentoRepositoryTest {
             dadosJson = """{"descricao":"Conteúdo local que deve permanecer"}"""
         )
         val antesDoRegistro = System.currentTimeMillis()
+
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
 
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
@@ -1413,6 +1533,9 @@ class AtendimentoRepositoryTest {
             dadosJson = """{"descricao":"Preservar reutilizada"}"""
         )
 
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
@@ -1456,6 +1579,9 @@ class AtendimentoRepositoryTest {
         )
         val codigoDesconhecido = "resultado_novo_v2"
 
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
+
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,
             idOperacao = operacao.idOperacao,
@@ -1497,6 +1623,9 @@ class AtendimentoRepositoryTest {
             usuarioDonoId = usuarioDonoId,
             dadosJson = """{"descricao":"Preservar duplicado invisível"}"""
         )
+
+        // Simula a reserva da operação pelo coordenador para envio ao servidor.
+        marcarOperacaoEmProcessamento(usuarioDonoId, operacao.idOperacao)
 
         repository.aplicarResultadoPush(
             usuarioDonoId = usuarioDonoId,

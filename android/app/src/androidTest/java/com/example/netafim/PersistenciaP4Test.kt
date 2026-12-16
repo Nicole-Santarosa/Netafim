@@ -261,6 +261,128 @@ class PersistenciaP4Test {
         assertEquals(101L, cursorAtual)
     }
 
+    // Exercita o coordenador de produção com os adaptadores Room e uma resposta de transporte controlada.
+    @Test
+    fun coordenadorIgnoraRespostaObsoletaEContinuaCiclo() = runBlocking {
+        val atendimentoId = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val recebido = registro(atendimentoId)
+        val chamadas = mutableListOf<String>()
+        var cursorAtual = 0L
+
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = 1,
+                idAtendimento = atendimentoId,
+                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+                origemRegistro = OrigemRegistro.LOCAL,
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1,
+            )
+        )
+
+        database.syncOperationDao().inserir(
+            SyncOperationEntity(
+                idOperacao = idOperacao,
+                usuarioDonoId = 1,
+                entidade = "atendimento",
+                id = atendimentoId,
+                tipo = "criar",
+                versaoBase = null,
+                campos = """{"id_atendimento":"$atendimentoId"}""",
+                feitoEm = "2026-12-01T10:00:00Z",
+                estado = SyncOperationStatus.PENDENTE,
+                idAtendimento = atendimentoId,
+            )
+        )
+
+        val transporte = object : TransporteDeSincronizacao {
+            override suspend fun enviarLote(
+                operacoes: List<OperacaoDoPush>,
+            ): ResultadoDaChamada<List<RespostaDaOperacao>> {
+                chamadas += "push"
+
+                assertEquals(1, operacoes.size)
+
+                // Simula a operação deixando de estar em processamento
+                // antes da chegada da resposta do servidor.
+                val atualizadas = database.syncOperationDao().atualizarEstadoSeAtual(
+                    usuarioDonoId = 1,
+                    idOperacao = idOperacao,
+                    estadoAtual = SyncOperationStatus.EM_PROCESSAMENTO,
+                    novoEstado = SyncOperationStatus.ERRO,
+                )
+                assertEquals(1, atualizadas)
+
+                return ResultadoDaChamada.Sucesso(
+                    listOf(RespostaDaOperacao.Criado(recebido)),
+                )
+            }
+
+            override suspend fun buscarPagina(
+                desde: Long,
+                limite: Int,
+            ): ResultadoDaChamada<PaginaBruta> {
+                chamadas += "pull"
+                assertEquals(0L, desde)
+
+                return ResultadoDaChamada.Sucesso(
+                    PaginaBruta(
+                        itens = emptyList(),
+                        cursor = 101L,
+                        temMais = false,
+                    ),
+                )
+            }
+        }
+
+        val cursor = object : CursorDoPull {
+            override suspend fun obter(usuarioDonoId: Int): Long {
+                assertEquals(1, usuarioDonoId)
+                return cursorAtual
+            }
+
+            override suspend fun atualizar(usuarioDonoId: Int, cursor: Long) {
+                assertEquals(1, usuarioDonoId)
+                cursorAtual = maxOf(cursorAtual, cursor)
+            }
+
+            override suspend fun reiniciar(usuarioDonoId: Int) {
+                assertEquals(1, usuarioDonoId)
+                cursorAtual = 0L
+            }
+        }
+
+        val fila = SyncOperationRepository(database.syncOperationDao())
+        val aplicacao = AtendimentoRepository(database)
+
+        val coordenador = CoordenadorDoCiclo(
+            transporte = transporte,
+            fila = fila,
+            aplicacao = aplicacao,
+            cursor = cursor,
+            usuarioAtual = { 1 },
+        )
+
+        val resultado = coordenador.sincronizar()
+
+        assertTrue(resultado is com.example.netafim.core.modelo.ResultadoDoCiclo.Concluido)
+        assertEquals(listOf("push", "pull"), chamadas)
+
+        val operacaoSalva = database.syncOperationDao().buscarPorId(1, idOperacao)
+        assertEquals(SyncOperationStatus.ERRO, operacaoSalva?.estado)
+
+        val atendimentoSalvo = database.atendimentoDao().buscarPorId(1, atendimentoId)
+        assertEquals(SyncStatus.PENDENTE_ENVIO, atendimentoSalvo?.statusLocal)
+        assertEquals(
+            """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+            atendimentoSalvo?.dadosJson,
+        )
+
+        assertEquals(101L, cursorAtual)
+    }
+
     @Test
     fun catalogosEAtendimentoNovoFicamDisponiveisOfflineESaoIsolados() = runBlocking {
         val repository = AtendimentoRepository(
