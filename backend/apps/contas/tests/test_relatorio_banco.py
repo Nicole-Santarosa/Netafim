@@ -3,8 +3,8 @@ Relatório do atendimento: o que o PostgreSQL garante, testado como a API rodari
 ``app_django``, com o usuário como ator).
 
 Ainda não existe API de relatórios; por isso os comandos vão em SQL direto. A migração 026 fecha
-as lacunas da RF24/RN15 (documento finalizado) e da assinatura do especialista; ela é aplicada
-aqui sobre o banco-modelo, junto com a 008 e a 013, que o modelo não traz.
+as lacunas da RF24/RN15 (documento finalizado) e da assinatura do especialista; o banco-modelo já
+a traz, com as demais migrações.
 """
 
 import uuid
@@ -37,17 +37,6 @@ ETAPA_DA_EVIDENCIA = {
     "evidencia_atividade": "atividade",
     "evidencia_geral": "geral",
 }
-
-
-@pytest.fixture(autouse=True)
-def migracoes_do_atendimento(banco_sql):
-    """008, 013 e 026 não fazem parte do banco-modelo dos testes."""
-    for nome in (
-        "008_agendado_para_em_atendimento.sql",
-        "013_trava_situacao_projeto.sql",
-        MIGRACAO_026.name,
-    ):
-        banco_sql.executar((MIGRACOES / nome).read_text(encoding="utf-8"))
 
 
 def executar(ator, comando: str, *args) -> int:

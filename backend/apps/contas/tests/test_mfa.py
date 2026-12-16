@@ -327,7 +327,7 @@ def test_desativar_sem_mfa_ativo_da_409(como, netafim_usuario):
 
 
 def test_netafim_admin_redefine_o_mfa_de_outro_usuario(
-    api, como, ativar_mfa, netafim_admin, cliente_usuario, com_revogar_tokens
+    api, como, ativar_mfa, netafim_admin, cliente_usuario
 ):
     ativar_mfa(cliente_usuario)
     r = como(netafim_admin).post(reverse("usuario-mfa-resetar", args=[cliente_usuario.pk]))
@@ -432,7 +432,7 @@ def test_bloqueio_derruba_o_desafio_mesmo_depois_de_desbloquear(
 
 
 def test_redefinir_o_mfa_derruba_desafio_e_access_ja_emitidos(
-    api, como, ativar_mfa, netafim_admin, netafim_usuario, com_revogar_tokens
+    api, como, ativar_mfa, netafim_admin, netafim_usuario
 ):
     _, codigos = ativar_mfa(netafim_usuario)
     r = _verificar(api, desafio_de(api, netafim_usuario), codigos[0])
