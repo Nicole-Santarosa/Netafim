@@ -59,6 +59,8 @@ Entidade `AtendimentoEntity`, com chave primária composta por `usuarioDonoId` e
 
 `dadosJson` mantém os dados do atendimento serializados. O contrato de PULL especifica que o conteúdo recebido corresponde ao detalhe de atendimento, incluindo culturas, problemas e histórico quando presentes. `syncSeqServidor` é a sequência do registro; não é o cursor global persistido pelo coordenador.
 
+Na abertura local, o snapshot inclui os campos do payload e os dados locais do registro, como estado de negócio inicial, protocolo nulo, solicitante e histórico vazio. `id_solicitante` recebe o mesmo `usuarioDonoId` usado para a chave do atendimento. O payload mantém `origem`, `motivo`, contato, tipo de venda, culturas, dados condicionais da origem, `data_abertura`, descrição e problemas. `numero_projeto_br` só é enviado para venda do tipo projeto; `descricao_problema` ou `necessidade` depende do motivo. Cada problema contém `id_categoria` e, quando aplicável, `id_subcategoria`. A abertura e sua operação são gravadas na mesma transação Room.
+
 ### 2.2 OPERACAO_SYNC
 
 Entidade `SyncOperationEntity`. A chave primária é `idOperacao` (UUID); a tabela possui índices para `(usuarioDonoId, estado)` e `(usuarioDonoId, id)`.
@@ -188,6 +190,7 @@ Os vínculos entre as tabelas são em parte lógicos e controlados pelos DAOs/re
 | Atendimento → conflito | `idAtendimento` identifica o registro envolvido; consultas também filtram pelo proprietário. |
 | Atendimento → histórico | `idAtendimento` agrupa os eventos locais; identificação/deduplicação usa `idHistorico` e proprietário. |
 | Atendimento → evidência | `idAtendimento` relaciona os metadados ao atendimento; vínculo lógico. |
+| Snapshot de abertura → problema | IDs de categoria/subcategoria são serializados no JSON do atendimento e no payload da operação; o repositório os valida contra o catálogo local na transação de abertura. Não há foreign key entre essas tabelas. |
 | Operação → operação | Dependências são coordenadas pela aplicação; não há `id_pai_outbox` na entidade Room atual. |
 | Categoria → subcategoria | Relação física por foreign key `SUBCATEGORIA_PROBLEMA_LOCAL.categoriaId` → `CATEGORIA_PROBLEMA_LOCAL.id`, com exclusão em cascata. |
 | Usuário → dados locais | `usuarioDonoId` participa das chaves/índices e deve integrar os filtros das consultas. |
@@ -207,6 +210,8 @@ Não substituir o estado de negócio por estado da fila, nem usar um resultado d
 O contrato vigente em `docs/api/sync.md` descreve `POST /api/v1/sync/push`, com lotes de 1 a 50 operações. Cada item contém `id_operacao`, `entidade`, `tipo`, `id_atendimento`, `versao_esperada` quando aplicável e `payload`.
 
 O aplicativo deve conservar o mesmo `id_operacao` em reenvios, processar os resultados individualmente e aplicar atualizações locais em transações. `OPERACAO_SYNC` mantém a fila; `RESULTADO_PUSH_APLICADO` permite reconhecer resultados que já foram aplicados localmente.
+
+Na abertura, o repositório valida culturas, motivo, categorias e subcategorias dentro da mesma transação que grava o snapshot e a operação. Uma tentativa de retry reutiliza o UUID e o payload persistidos. `data_abertura` é serializada de `Instant` com `toString()` no snapshot e no payload, em UTC. O contrato exige preservar o instante; não exige reter o offset informado pelo aparelho.
 
 **Limite servidor documentado:** o contrato consultado informa que `id_operacao` é atualmente devolvido para correlação, mas a deduplicação durável no backend depende da migração 020/tabela `sync_operacao`, ainda não aplicada no estado registrado. Não confundir persistência local do UUID com idempotência já garantida pelo servidor.
 
@@ -244,7 +249,9 @@ Na parte de classificação de operações, a migração consulta registros de `
 - `entrega_tecnica` e `treinamento`: exigem `necessidade` preenchida;
 - `pos_venda` e `digital_farming`: exigem também ao menos um item em `problemas`.
 
-Quando encontra incompatibilidade, a operação é marcada como `ERRO`, com `codigoErro = abertura_incompativel`, mensagem e detalhes em JSON. A atualização não recria a operação nem altera seu UUID, proprietário, payload, contador de tentativas ou associação ao atendimento. Payloads que não puderem ser interpretados como JSON são ignorados por essa rotina. Depois da abertura do banco, o callback `RECUPERAR_OPERACOES_EM_PROCESSAMENTO` converte operações que ainda estejam em `EM_PROCESSAMENTO` para `PENDENTE`.
+Quando encontra incompatibilidade, a operação é marcada como `ERRO`, com `codigoErro = abertura_incompativel`, mensagem e detalhes em JSON. São verificadas a validade do JSON, a correspondência do `id_atendimento`, o motivo, os campos condicionais e a estrutura da lista de problemas (limite, IDs positivos e ausência de duplicatas). A atualização não recria a operação nem altera seu UUID, proprietário, payload, contador de tentativas ou associação ao atendimento; payload malformado também é classificado e preservado. Depois da abertura do banco, o callback `RECUPERAR_OPERACOES_EM_PROCESSAMENTO` converte para `PENDENTE` somente as operações que continuaram em processamento.
+
+O fluxo de correção só reativa uma operação `ERRO` com esse código e diagnóstico composto por campos corrigíveis para o motivo. A correção atualiza atendimento e payload da operação na mesma transação, mantendo seu UUID e `data_abertura`; um payload estruturalmente inválido ou com identificador/motivo incompatível não é reconstruído automaticamente.
 
 
 ## 6. Componentes ainda não persistidos no Room

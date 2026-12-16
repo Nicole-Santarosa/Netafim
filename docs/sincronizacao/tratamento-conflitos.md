@@ -89,6 +89,7 @@ O app deve distinguir os valores do campo `resultado`:
 | `duplicado` com `comparacao: diferente` | Mesmo UUID visível, conteúdo divergente | Tratar como conflito de conteúdo. |
 | `conflito_de_versao` | `versao_esperada` difere da versão atual | Preservar intenção local e `registro_servidor`; revisão manual. |
 | `rejeitado` | Validação, permissão, regra de negócio ou registro invisível | Mostrar `detail` e, quando presentes, `campos`/`codigo`; marcar como erro e não repetir sem correção. |
+| Classificação local `abertura_incompativel` | A migration Room encontrou payload de abertura antigo incompatível; não é resultado HTTP nem conflito do servidor | Preservar atendimento, UUID e payload; manter a operação em `erro` sem retry automático. Campos corrigíveis podem ser editados na camada local, que reativa a mesma operação após persistir a correção. |
 
 Falhas de comunicação ou de lote inteiro não são rejeições individuais: sem uma resposta válida do PUSH, a fila deve permanecer intacta e a operação deve ser reenviada com o mesmo `id_operacao`.
 

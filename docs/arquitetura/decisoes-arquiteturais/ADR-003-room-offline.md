@@ -2,7 +2,7 @@
 
 - **Status:** Aceito.
 - **Data da decisão:** setembro/2026 (Documento de Requisitos).
-- **Última revisão:** 12/12/2026.
+- **Última revisão:** 16/12/2026.
 - **Escopo:** persistência local do aplicativo Android e sua integração com a sincronização.
 
 ## Contexto
@@ -94,7 +94,7 @@ Migrations Room devem preservar os dados existentes. A documentação técnica d
 
 A regra especificada é preservar atendimento, operação, payload e UUID, marcar a operação incompatível com erro e registrar diagnóstico explicativo, sem inventar campos ausentes nem reenviar automaticamente até que os dados sejam corrigidos.
 
-**Estado em 11/12/2026:** a migração 7 → 8 está especificada, mas sua implementação, schema exportado e testes instrumentados não foram disponibilizados nas fontes examinadas. Deve permanecer como pendente de comprovação até inspeção do código e dos testes.
+**Estado na branch `feature/p4-abertura-offline`, em 16/12/2026:** `MIGRATION_7_8` cria as tabelas de categorias e subcategorias, seus índices e a chave estrangeira, sem recriar as tabelas existentes. A migração examina aberturas pendentes e em processamento e classifica como `ERRO` os payloads incompatíveis com o contrato atual, preservando o UUID, proprietário, payload, tentativas e vínculo com o atendimento. O callback recupera para pendente somente as operações que não foram classificadas como incompatíveis. A validação instrumentada desta branch está registrada em `AtendimentoAberturaMigrationTest`.
 
 ## Consequências
 
@@ -116,17 +116,15 @@ A regra especificada é preservar atendimento, operação, payload e UUID, marca
 
 ## Estado atual e pontos ainda não comprovados
 
-A documentação técnica consolidada em 11/12/2026 e o plano de implementação da Pessoa 4 indicam que a base de Room, a fila, a aplicação de resultados PUSH, o PULL, o cursor DataStore, histórico, tombstones e mecanismos de reconciliação já possuem implementação descrita. Entretanto, a auditoria documental não reexecutou os testes e não disponibilizou todos os arquivos do código para comprovar o estado integrado.
+A revisão do código na branch `feature/p4-abertura-offline` confirmou a migration Room 7 → 8, as tabelas de categorias e subcategorias, a consulta offline e a classificação de aberturas antigas incompatíveis. A interface e o mapeamento de campos do formulário continuam sob responsabilidade de P3.
 
 Permanecem como itens de implementação/validação ou dependências, conforme as fontes:
 
-1. Migração Room 7 → 8, schemas exportados e testes instrumentados.
-2. Catálogo local de categorias/subcategorias e complementação dos campos da abertura offline.
+1. A falha em `CoordenadorDoCicloTest.excecaoAoMarcarEmProcessamentoDevolveAsMarcadasEPara` pertence ao módulo `core:sincronizacao` e precisa ser tratada por P2; depois, repetir a regressão integrada de PUSH/PULL, conflitos, retry, tombstones, Full-PULL e isolamento entre contas.
+2. Mapeamento dos novos campos no formulário e na tela de abertura, sob responsabilidade de P3; a camada local deste PR valida e persiste os campos recebidos.
 3. Persistência Room de relatório e assinaturas e correção do repositório de relatório.
 4. Persistência do caminho privado dos arquivos de evidência e fechamento da issue #57.
-5. Regressão integrada de PUSH/PULL, conflitos, retry, tombstones, Full-PULL e isolamento entre contas.
-6. Confirmação da versão efetivamente integrada dos contratos compartilhados, especialmente a divergência documental entre `ItemBruto`/`LadosDoCiclo.kt` e os tipos apresentados em `Sincronizacao.kt`.
-7. Validação coordenada de `data_abertura`: persistência do instante original e offset no aplicativo, envio no payload, preservação no backend e testes com sincronização atrasada.
+5. Confirmação da versão efetivamente integrada dos contratos compartilhados, especialmente a divergência documental entre `ItemBruto`/`LadosDoCiclo.kt` e os tipos apresentados em `Sincronizacao.kt`.
 
 A existência de implementação em uma branch, contrato ou plano não equivale a merge, execução de testes, implantação ou validação no ambiente compartilhado. Esses estados devem continuar sendo registrados separadamente.
 

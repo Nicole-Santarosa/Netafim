@@ -1,8 +1,9 @@
 # Estados de sincronização
 
 > **Escopo:** estados locais do aplicativo Android/Room e estados das operações da fila.  
-> **Referência de implementação:** branch `feature/nicole-persistencia-docs`, conforme os arquivos consultados nesta revisão.  
-> **Última revisão documental:** 14/12/2026.
+> **Referência de implementação:** branch `feature/p4-abertura-offline`, conforme os arquivos revistos em 16/12/2026.
+>
+> **Última revisão documental:** 16/12/2026.
 >
 > Este documento descreve os estados que já possuem representação no código Android. Ele não define nem substitui a máquina de estados de negócio do atendimento, controlada pelo backend e pelo banco central.
 
@@ -34,6 +35,8 @@ Os valores abaixo estão definidos em `android/app/src/main/java/com/example/net
 | `erro` | Uma operação foi rejeitada ou exige intervenção antes de novo envio. | Exibir diagnóstico e permitir correção ou descarte; não repetir automaticamente a mesma operação rejeitada. |
 
 Os valores são constantes de string em `SyncStatus`; não são enumerações Kotlin. A semântica de apresentação e recuperação deve continuar alinhada com os repositórios e com o contrato da API.
+
+Na classificação de uma abertura antiga incompatível, a migration altera o estado da operação para `erro`, mas preserva o atendimento, seu `statusLocal` e o payload. A abertura não é enviada automaticamente; a correção permitida reativa a mesma operação após atualizar seus campos corrigíveis.
 
 ## 4. Origem do registro
 
@@ -76,10 +79,13 @@ A fila local está representada por `SyncOperationEntity`, na tabela Room `OPERA
 | `em_processamento` | Operação em preparação ou processamento para envio. | Evitar processamento concorrente indevido e recuperar operações interrompidas conforme a lógica do coordenador. |
 | `conflito` | O servidor identificou divergência de versão. | Preservar a operação e encaminhá-la ao tratamento de conflito. |
 | `rejeitado` | O servidor recusou a operação por regra de negócio ou validação. | Não reenviar automaticamente sem correção ou descarte. |
+| `erro` | Falha terminal local, resultado desconhecido ou abertura antiga classificada como incompatível. | Preservar a operação e o diagnóstico; não enviar automaticamente. |
 
-**Importante:** `rejeitado` é o valor armazenado pela fila (`SyncOperationStatus.REJEITADA`). Ele não deve ser confundido com `erro`, que é um estado do atendimento (`SyncStatus.ERRO`). A mesma ocorrência pode exigir que a camada de persistência atualize o estado do atendimento e o estado da operação de forma coordenada.
+**Importante:** `rejeitado` e `erro` são estados da operação (`SyncOperationStatus.REJEITADA` e `SyncOperationStatus.ERRO`); `erro` também existe em `SyncStatus` para o atendimento. A classificação local `abertura_incompativel` altera a operação e não muda o `statusLocal` do atendimento. Uma rejeição do PUSH segue o fluxo próprio de atualização dos dois estados.
 
-A entidade de operação contém `idOperacao`, `usuarioDonoId`, `entidade`, `id`, `tipo`, `versaoBase`, `campos` (JSON), `feitoEm`, `tentativas` e `estado`. O identificador da operação deve permanecer estável durante os reenvios da mesma operação lógica.
+A entidade de operação contém `idOperacao`, `usuarioDonoId`, `entidade`, `id`, `tipo`, `versaoBase`, `campos` (JSON), `feitoEm`, `tentativas`, `estado` e os campos de diagnóstico `codigoErro`, `mensagemErro`, `detalhesErroJson`, `httpStatus` e `dataUltimoErro`. O identificador da operação deve permanecer estável durante os reenvios da mesma operação lógica.
+
+Na abertura, `data_abertura` vem de `Instant` e é gravada no snapshot local e no payload em UTC. O retry reutiliza o payload persistido e, portanto, o mesmo instante. O contrato exige preservar o instante e não exige preservar o offset informado pelo aparelho.
 
 O repositório `SyncOperationRepository` oferece operações para inserir, consultar por usuário/estado, atualizar estado, incrementar tentativas, remover após confirmação persistida e contar operações. A remoção só deve ocorrer depois de o resultado definitivo ter sido aplicado de forma persistente no banco local.
 
@@ -112,6 +118,8 @@ As situações abaixo descrevem o comportamento esperado a partir dos estados e 
 | PUSH confirma duplicidade idempotente (`duplicado`, quando previsto pelo contrato efetivo) | `sincronizado`, após persistir o registro retornado | Operação pode ser removida após a confirmação persistida |
 | PUSH identifica conflito de versão/conteúdo | `conflito` | `conflito` |
 | PUSH rejeita uma operação por validação, permissão ou regra de negócio | `erro` | `rejeitado` |
+| Migration identifica uma abertura pendente/em processamento incompatível | O registro e o `statusLocal` são preservados | `erro`, `codigoErro = abertura_incompativel`; não reenvia até correção |
+| Correção aceita para uma abertura incompatível | `pendente_envio` | A mesma operação e UUID voltam a `pendente`, com os campos corrigidos e a `data_abertura` original |
 | Falha de rede, timeout ou erro de servidor sem resposta aplicável | Preservar os dados e o estado pendente | Manter a operação para retry, com o mesmo `idOperacao` |
 | PULL recebe atualização válida para registro sem alteração local pendente | Atualizar a cópia se a versão/sequência recebida for mais nova; estado `sincronizado` | Não se aplica |
 | PULL recebe item de exclusão lógica (`removido = true`) | Aplicar o tombstone conforme política de persistência local | Não se aplica |

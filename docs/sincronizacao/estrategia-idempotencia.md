@@ -55,6 +55,10 @@ O PUSH atual processa operações na ordem do array, com resultado individual. R
 
 A fila local `OPERACAO_SYNC` já persiste `idOperacao`, proprietário, entidade, identificador do registro, tipo, versão-base, payload, horário, tentativas e estado. `SyncOperationRepository` seleciona operações pendentes e o coordenador envia o mesmo `IdDaOperacao` armazenado; em falha recuperável, a operação retorna para pendente sem trocar seu identificador.
 
+Na abertura local, o snapshot do atendimento e o payload da criação são gravados juntos com a operação. O payload inclui os campos da abertura, como culturas, origem, motivo, contato, dados condicionais, `numero_projeto_br` quando a venda é projeto, descrição e problemas selecionados. `data_abertura` é criada a partir de `Instant`, aparece no snapshot e no payload e permanece igual em retries da mesma operação. Se o usuário corrige uma abertura classificada como `abertura_incompativel`, a camada local atualiza somente os dados corrigidos e reativa a operação existente com o mesmo UUID; essa correção não é um retry sem alteração.
+
+`Instant` preserva o instante e `Instant.toString()` gera a representação UTC usada no payload. O contrato exige manter o instante nos retries e não exige preservar o offset originalmente informado pelo aparelho.
+
 Regras para o aplicativo:
 
 - gravar o atendimento e a operação na persistência local antes de tentar a rede;

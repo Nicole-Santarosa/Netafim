@@ -169,13 +169,15 @@ Conforme a implementação da Pessoa 4:
 
 - A versão atual do Room é **8**;
 - A migração **7 → 8** foi implementada;
-- A migração contempla a evolução da persistência local do aplicativo, incluindo as estruturas do catálogo local de problemas;
-- A atualização preserva os dados existentes, sem apagar e recriar o banco;
-- A migração foi validada por testes instrumentados no Android.
+- A migration cria as tabelas de categorias e subcategorias, índices e chave estrangeira, e classifica operações de abertura incompatíveis;
+- A atualização preserva as tabelas e linhas existentes, sem apagar ou recriar o banco. Para operações incompatíveis, preserva UUID, proprietário, payload, tentativas e vínculo com o atendimento, acrescentando estado `erro` e diagnóstico;
+- Os testes instrumentados cobrem a migração, a recuperação de operações em processamento, a fila e os fluxos locais de atendimento.
 
-Na validação registrada em 13/12/2026, a execução de `:app:connectedDebugAndroidTest` foi concluída com sucesso no dispositivo Moto G60, Android 12: **118 testes executados, 0 falhas e 0 testes ignorados**.
+Em 16/12/2026, `:app:connectedDebugAndroidTest` foi concluído no dispositivo Moto G60, Android 12: **130 testes executados, 0 falhas e 0 testes ignorados**. A execução anterior, de 13/12/2026, registrou 118 testes e permanece como histórico daquela revisão.
 
-O catálogo local de problemas mantém categorias e subcategorias, com associação entre elas e ordenação preservada. A consulta das categorias considera o motivo do atendimento, enquanto a consulta das subcategorias considera a categoria selecionada. A atualização do catálogo é transacional e uma resposta vazia não deve apagar o catálogo anteriormente armazenado.
+O catálogo local de problemas mantém categorias e subcategorias, com associação e ordenação. A consulta filtra categorias pelo motivo e subcategorias pela categoria selecionada. Uma atualização válida substitui o catálogo em transação; respostas vazias ou incompatíveis não apagam os dados locais. A consulta e validação de categorias/subcategorias da abertura também ocorre na transação que salva atendimento e operação.
+
+Na migração 7 → 8, payloads de abertura pendentes ou em processamento são conferidos quanto ao JSON, identificador do atendimento, motivo, descrições condicionais e lista de problemas. Payloads incompatíveis, inclusive JSON malformado, passam para `erro` com `codigoErro = abertura_incompativel`; o callback não os recoloca na fila. Operações compatíveis interrompidas continuam sujeitas à recuperação normal para `pendente`.
 
 Toda mudança futura no schema Room requer incrementar a versão, implementar uma migration compatível e testar a atualização a partir das versões suportadas. A versão corrente deve ser confirmada no código da branch antes de abrir uma nova migration.
 
