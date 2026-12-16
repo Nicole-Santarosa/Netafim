@@ -72,6 +72,7 @@ class RelatorioViewModel(
         _uiState.update {
             it.copy(
                 usuarioLogado = usuario,
+                usuarioDefinido = true,
                 idResponsavel = idDoResponsavel(idTecnicoResponsavel, usuario),
                 semResponsavel = idTecnicoResponsavel == null &&
                     usuario != null && !usuario.daNetafimOuDistribuidor

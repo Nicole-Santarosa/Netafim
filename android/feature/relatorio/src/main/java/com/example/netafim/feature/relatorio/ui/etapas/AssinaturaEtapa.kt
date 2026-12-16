@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -46,6 +49,8 @@ fun AssinaturaEtapa(
     // Nome do usuário logado, que preenche a assinatura do especialista.
     nomeEspecialista: String,
     podeAssinarComoEspecialista: Boolean,
+    // Verdadeiro enquanto o usuário logado ainda não chegou: mostra carregando, e não o aviso.
+    carregandoEspecialista: Boolean,
     // Mostrado quando quem está logado não pode assinar como especialista.
     avisoEspecialistaBloqueado: String,
     // nomeAssinante: nome digitado de quem assinou, gravado em nome_assinante (linha 662 do banco).
@@ -73,7 +78,8 @@ fun AssinaturaEtapa(
             titulo = "Assinatura do Especialista",
             registro = assinaturaEspecialista,
             nomeFixo = nomeEspecialista,
-            habilitado = podeAssinarComoEspecialista,
+            habilitado = podeAssinarComoEspecialista && !carregandoEspecialista,
+            carregando = carregandoEspecialista,
             avisoDesabilitado = avisoEspecialistaBloqueado,
             onConfirmarTracos = onExportarAssinaturaEspecialista,
             onLimpar = onLimparAssinaturaEspecialista
@@ -97,6 +103,8 @@ private fun BlocoAssinaturaIndependente(
     // Quando informado, o nome vem pronto e não pode ser editado.
     nomeFixo: String? = null,
     habilitado: Boolean = true,
+    // Enquanto carrega, o bloco fica desabilitado sem mostrar o aviso de bloqueio.
+    carregando: Boolean = false,
     avisoDesabilitado: String = ""
 ) {
     // Nome de quem assina, digitado à mão quando não há nome fixo. Começa com o nome
@@ -132,7 +140,15 @@ private fun BlocoAssinaturaIndependente(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = titulo, style = MaterialTheme.typography.titleSmall)
 
-        if (!habilitado) {
+        if (carregando) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(text = "Carregando usuário...", style = MaterialTheme.typography.bodyMedium)
+            }
+        } else if (!habilitado) {
             Text(
                 text = avisoDesabilitado,
                 color = MaterialTheme.colorScheme.error,

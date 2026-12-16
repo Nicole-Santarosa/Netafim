@@ -280,6 +280,9 @@ data class RelatorioUiState(
     // válido é definido (iniciarRelatorio com código válido ou atualizarMotivo).
     val erroMotivo: String? = null,
     val usuarioLogado: UsuarioDoRelatorio? = null,
+    // Falso até a tela entregar o usuário (definirUsuario). Enquanto for falso, a assinatura do
+    // especialista mostra "carregando" em vez do aviso de bloqueio, que piscaria no primeiro frame.
+    val usuarioDefinido: Boolean = false,
     // Id do especialista responsável (ver idDoResponsavel). Nulo quando não dá para saber quem é.
     val idResponsavel: Int? = null,
     // Verdadeiro quando não há técnico e o usuário logado não pode assumir o lugar dele: o

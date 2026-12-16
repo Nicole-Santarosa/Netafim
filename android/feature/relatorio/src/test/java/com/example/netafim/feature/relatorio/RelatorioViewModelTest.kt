@@ -816,6 +816,23 @@ class RelatorioViewModelTest {
     // o usuário logado), e sempre com o próprio nome.
     // ---------------------------------------------------------------------------------
 
+    // Antes da tela entregar o usuário, o estado diz que ele ainda não chegou, e a tela mostra
+    // carregando em vez do aviso de bloqueio. Depois de entregue, mesmo nulo, já está definido.
+    @Test
+    fun usuarioSoFicaDefinidoDepoisDeDefinirUsuario() {
+        val vm = RelatorioViewModel(
+            repositorio = FakeRelatorioRepositorio(),
+            escopoAssincrono = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        )
+        assertFalse(vm.uiState.value.usuarioDefinido)
+        assertFalse(vm.uiState.value.podeAssinarComoEspecialista)
+
+        vm.definirUsuario(null, 7)
+
+        assertTrue(vm.uiState.value.usuarioDefinido)
+        assertFalse(vm.uiState.value.podeAssinarComoEspecialista)
+    }
+
     @Test
     fun nomeDoEspecialistaConfirmadoEODoUsuarioLogado() {
         val vm = criarVm(FakeRelatorioRepositorio())

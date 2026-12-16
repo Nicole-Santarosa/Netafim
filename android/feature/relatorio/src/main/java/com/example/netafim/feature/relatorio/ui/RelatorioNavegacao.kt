@@ -83,9 +83,8 @@ fun NavGraphBuilder.telaRelatorio(
             motivoCodigo = argumentos?.getString("motivoCodigo").orEmpty(),
             opcoesTipoTreinamento = opcoesTipoTreinamento,
             usuarioLogado = usuarioLogado(),
-            idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel")
-                ?.takeIf { it.isNotEmpty() }
-                ?.toInt(),
+            // Vazio ou não numérico vira nulo (sem técnico), em vez de derrubar o app.
+            idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel")?.toIntOrNull(),
         )
     }
 }
