@@ -42,6 +42,12 @@ interface CatalogoDao {
     @Query("SELECT * FROM CULTURA_LOCAL WHERE id IN (:ids)")
     suspend fun buscarCulturas(ids: List<Int>): List<CulturaLocalEntity>
 
+    @Query("SELECT * FROM CATEGORIA_PROBLEMA_LOCAL WHERE aplicavelA = :motivo AND id IN (:ids)")
+    suspend fun buscarCategoriasProblema(motivo: String, ids: List<Int>): List<CategoriaProblemaLocalEntity>
+
+    @Query("SELECT * FROM SUBCATEGORIA_PROBLEMA_LOCAL WHERE categoriaId IN (:ids)")
+    suspend fun buscarSubcategoriasDasCategorias(ids: List<Int>): List<SubcategoriaProblemaLocalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun inserirCulturas(culturas: List<CulturaLocalEntity>)
 

@@ -219,44 +219,50 @@ class AtendimentoRepository(
         val erros = validarAbertura(solicitacao)
         if (erros.isNotEmpty()) return ResultadoDaAcao.DadosInvalidos(erros)
 
-        val culturas = catalogoDao.buscarCulturas(solicitacao.culturas.sorted())
-        if (culturas.size != solicitacao.culturas.size) {
-            return ResultadoDaAcao.DadosInvalidos(
-                mapOf("culturas" to "Atualize o catálogo de culturas antes de abrir o atendimento.")
-            )
-        }
-        val payload = criarPayloadDeAbertura(solicitacao)
-        val registroLocal = criarRegistroLocal(solicitacao, culturas, payload)
-        val atendimento = AtendimentoEntity(
-            usuarioDonoId = usuarioDonoId,
-            idAtendimento = solicitacao.id,
-            dadosJson = registroLocal.toString(),
-            origemRegistro = OrigemRegistro.LOCAL,
-            statusLocal = SyncStatus.PENDENTE_ENVIO,
-            versaoBase = 0,
-            dataCriacaoLocal = System.currentTimeMillis(),
-        )
-        val operacao = SyncOperationEntity(
-            idOperacao = UUID.randomUUID().toString(),
-            usuarioDonoId = usuarioDonoId,
-            entidade = "atendimento",
-            id = solicitacao.id,
-            tipo = "criar",
-            versaoBase = null,
-            campos = payload.toString(),
-            feitoEm = dataAtualIso8601(),
-            estado = SyncOperationStatus.PENDENTE,
-            idAtendimento = solicitacao.id,
-        )
+        return banco.withTransaction {
+            val culturas = catalogoDao.buscarCulturas(solicitacao.culturas.sorted())
+            if (culturas.size != solicitacao.culturas.size) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("culturas" to "Atualize o catálogo de culturas antes de abrir o atendimento.")
+                )
+            }
+            if (!problemasValidosNoCatalogo(solicitacao.motivo, solicitacao.problemas)) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Selecione problemas disponíveis para este motivo.")
+                )
+            }
 
-        banco.withTransaction {
-            // Um UUID de atendimento repetido pelo chamador não cria uma segunda cópia nem uma segunda operação.
+            val payload = criarPayloadDeAbertura(solicitacao)
+            val registroLocal = criarRegistroLocal(solicitacao, culturas, payload, usuarioDonoId)
+            val atendimento = AtendimentoEntity(
+                usuarioDonoId = usuarioDonoId,
+                idAtendimento = solicitacao.id,
+                dadosJson = registroLocal.toString(),
+                origemRegistro = OrigemRegistro.LOCAL,
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = System.currentTimeMillis(),
+            )
+            val operacao = SyncOperationEntity(
+                idOperacao = UUID.randomUUID().toString(),
+                usuarioDonoId = usuarioDonoId,
+                entidade = "atendimento",
+                id = solicitacao.id,
+                tipo = "criar",
+                versaoBase = null,
+                campos = payload.toString(),
+                feitoEm = dataAtualIso8601(),
+                estado = SyncOperationStatus.PENDENTE,
+                idAtendimento = solicitacao.id,
+            )
+
+            // Um UUID repetido não cria outra cópia nem outra operação.
             if (atendimentoDao.buscarPorId(usuarioDonoId, solicitacao.id) == null) {
                 atendimentoDao.salvarLocalmente(atendimento)
                 operacaoDao.inserir(operacao)
             }
+            ResultadoDaAcao.Sucesso
         }
-        return ResultadoDaAcao.Sucesso
     }
 
     /**
@@ -409,32 +415,11 @@ class AtendimentoRepository(
                 ?: return@withTransaction ResultadoDaAcao.RegraRecusada(
                     "Não foi encontrada uma única operação de criação para este atendimento."
                 )
-            if (operacao.estado !in setOf(
-                    SyncOperationStatus.PENDENTE,
-                    SyncOperationStatus.REJEITADA,
-                    SyncOperationStatus.ERRO,
-                )
+            if (operacao.estado != SyncOperationStatus.ERRO ||
+                operacao.codigoErro != "abertura_incompativel"
             ) {
                 return@withTransaction ResultadoDaAcao.RegraRecusada(
-                    "A operação não pode ser reativada no estado atual."
-                )
-            }
-
-            val detalhes = operacao.detalhesErroJson?.let { json ->
-                runCatching { JSONObject(json) }.getOrNull()
-            }
-
-            // A operação só será reativada se todos os erros pertencerem ao conjunto de campos que esse método consegue corrigir.
-            val camposCorrigiveis = setOf("descricao_problema", "necessidade", "problemas")
-            val erroCorrigivel = detalhes?.let { diagnostico ->
-                val camposComErro = diagnostico.keys().asSequence().toList()
-
-                camposComErro.isNotEmpty() &&
-                        camposComErro.all { it in camposCorrigiveis }
-            } == true
-            if (operacao.estado != SyncOperationStatus.PENDENTE && !erroCorrigivel) {
-                return@withTransaction ResultadoDaAcao.RegraRecusada(
-                    "A operação não foi recusada por falta de descrição ou problemas."
+                    "A operação não foi classificada como abertura incompatível."
                 )
             }
 
@@ -462,29 +447,48 @@ class AtendimentoRepository(
                     "O motivo do payload não pode ser usado na abertura."
                 )
             }
+            val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
+                    motivo == MotivoAtendimento.DIGITAL_FARMING
+            val detalhes = operacao.detalhesErroJson?.let { json ->
+                runCatching { JSONObject(json) }.getOrNull()
+            }
+            val camposCorrigiveis = if (exigeProblemas) {
+                setOf(campoDescricao, "problemas")
+            } else {
+                setOf(campoDescricao)
+            }
+            val erroCorrigivel = detalhes?.let { diagnostico ->
+                val camposComErro = diagnostico.keys().asSequence().toList()
+                camposComErro.isNotEmpty() && camposComErro.all { it in camposCorrigiveis }
+            } == true
+            if (!erroCorrigivel) {
+                return@withTransaction ResultadoDaAcao.RegraRecusada(
+                    "O diagnóstico não contém apenas campos corrigíveis nesta abertura."
+                )
+            }
             if (descricao.isBlank()) {
                 return@withTransaction ResultadoDaAcao.DadosInvalidos(
                     mapOf(campoDescricao to "Informe a descrição obrigatória para este motivo.")
                 )
             }
 
-            val exigeProblemas = motivo == MotivoAtendimento.POS_VENDA ||
-                    motivo == MotivoAtendimento.DIGITAL_FARMING
-            if (exigeProblemas && problemas == null &&
-                (payload.optJSONArray("problemas")?.length() ?: 0) == 0
-            ) {
+            val problemasParaValidar = problemas ?: lerProblemasDoPayload(payload)
+                ?: return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Revise os problemas da abertura antes de reenviar.")
+                )
+            if (exigeProblemas && problemasParaValidar.isEmpty()) {
                 return@withTransaction ResultadoDaAcao.DadosInvalidos(
                     mapOf("problemas" to "Selecione pelo menos um problema para este motivo.")
                 )
             }
-            if (exigeProblemas && problemas != null && problemas.isEmpty()) {
-                return@withTransaction ResultadoDaAcao.DadosInvalidos(
-                    mapOf("problemas" to "Selecione pelo menos um problema para este motivo.")
-                )
-            }
-            if (!exigeProblemas && !problemas.isNullOrEmpty()) {
+            if (!exigeProblemas && problemasParaValidar.isNotEmpty()) {
                 return@withTransaction ResultadoDaAcao.DadosInvalidos(
                     mapOf("problemas" to "Problemas só se aplicam aos motivos Pós-venda e Digital Farming.")
+                )
+            }
+            if (!problemasValidosNoCatalogo(motivo, problemasParaValidar)) {
+                return@withTransaction ResultadoDaAcao.DadosInvalidos(
+                    mapOf("problemas" to "Selecione problemas disponíveis para este motivo.")
                 )
             }
 
@@ -738,8 +742,33 @@ class AtendimentoRepository(
         if (solicitacao.id.isBlank()) put("id_atendimento", "Informe um identificador válido.")
         if (solicitacao.contato.isBlank()) put("contato_solicitante", "Informe um contato.")
         if (solicitacao.culturas.isEmpty()) put("culturas", "Selecione pelo menos uma cultura.")
-        if (solicitacao.motivo == com.example.netafim.core.modelo.MotivoAtendimento.PROGRAMACAO_FEIRAS) {
+        if (solicitacao.motivo == MotivoAtendimento.PROGRAMACAO_FEIRAS) {
             put("motivo", "Programação de feiras não pode ser usada na abertura.")
+        }
+        val campoDescricao = when (solicitacao.motivo) {
+            MotivoAtendimento.POS_VENDA,
+            MotivoAtendimento.DIGITAL_FARMING,
+            MotivoAtendimento.DUVIDAS -> "descricao_problema"
+            MotivoAtendimento.ENTREGA_TECNICA,
+            MotivoAtendimento.TREINAMENTO -> "necessidade"
+            else -> null
+        }
+        if (campoDescricao != null && solicitacao.descricao.isBlank()) {
+            put(campoDescricao, "Informe a descrição obrigatória para este motivo.")
+        }
+        val exigeProblemas = solicitacao.motivo == MotivoAtendimento.POS_VENDA ||
+                solicitacao.motivo == MotivoAtendimento.DIGITAL_FARMING
+        if (exigeProblemas && solicitacao.problemas.isEmpty()) {
+            put("problemas", "Selecione pelo menos um problema para este motivo.")
+        }
+        if (!exigeProblemas && solicitacao.problemas.isNotEmpty()) {
+            put("problemas", "Problemas só se aplicam aos motivos Pós-venda e Digital Farming.")
+        }
+        if (solicitacao.problemas.size > 30) {
+            put("problemas", "Selecione no máximo 30 problemas.")
+        }
+        if (solicitacao.problemas.any { it.idCategoria <= 0 || it.idSubcategoria?.let { id -> id <= 0 } == true }) {
+            put("problemas", "Os identificadores dos problemas devem ser positivos.")
         }
         when (solicitacao.origem) {
             OrigemAtendimento.CLIENTE_FINAL -> {
@@ -758,6 +787,57 @@ class AtendimentoRepository(
             }
             OrigemAtendimento.DESCONHECIDO -> put("origem", "A origem do atendimento é inválida.")
         }
+    }
+
+    private suspend fun problemasValidosNoCatalogo(
+        motivo: MotivoAtendimento,
+        problemas: List<ProblemaDaSolicitacao>,
+    ): Boolean {
+        if (problemas.isEmpty()) return true
+        if (problemas.size > 30 || problemas.size != problemas.toSet().size) return false
+        if (problemas.any { it.idCategoria <= 0 || it.idSubcategoria?.let { id -> id <= 0 } == true }) {
+            return false
+        }
+
+        val idsCategorias = problemas.map { it.idCategoria }.distinct()
+        val categorias = catalogoDao.buscarCategoriasProblema(motivo.codigo, idsCategorias)
+        if (categorias.size != idsCategorias.size) return false
+
+        val subcategorias = catalogoDao.buscarSubcategoriasDasCategorias(idsCategorias).groupBy { it.categoriaId }
+        return problemas.all { problema ->
+            val disponiveis = subcategorias[problema.idCategoria].orEmpty()
+            when {
+                disponiveis.isEmpty() -> problema.idSubcategoria == null
+                problema.idSubcategoria == null -> false
+                else -> disponiveis.any { it.id == problema.idSubcategoria }
+            }
+        }
+    }
+
+    private fun lerProblemasDoPayload(payload: JSONObject): List<ProblemaDaSolicitacao>? {
+        if (!payload.has("problemas")) return emptyList()
+        val itens = payload.opt("problemas") as? JSONArray ?: return null
+        if (itens.length() > 30) return null
+
+        val problemas = mutableListOf<ProblemaDaSolicitacao>()
+        for (indice in 0 until itens.length()) {
+            val item = itens.optJSONObject(indice) ?: return null
+            val idCategoria = item.inteiroPositivo("id_categoria") ?: return null
+            val idSubcategoria = if (!item.has("id_subcategoria") || item.isNull("id_subcategoria")) {
+                null
+            } else {
+                item.inteiroPositivo("id_subcategoria") ?: return null
+            }
+            problemas += ProblemaDaSolicitacao(idCategoria, idSubcategoria)
+        }
+        return problemas.takeIf { it.size == it.toSet().size }
+    }
+
+    private fun JSONObject.inteiroPositivo(chave: String): Int? {
+        val numero = opt(chave) as? Number ?: return null
+        val valor = numero.toLong()
+        if (valor <= 0 || valor > Int.MAX_VALUE || numero.toDouble() != valor.toDouble()) return null
+        return valor.toInt()
     }
 
     private fun criarPayloadDeAbertura(solicitacao: SolicitacaoDeAbertura): JSONObject {
@@ -809,6 +889,7 @@ class AtendimentoRepository(
         solicitacao: SolicitacaoDeAbertura,
         culturas: List<CulturaLocalEntity>,
         payload: JSONObject,
+        usuarioDonoId: Int,
     ): JSONObject {
         val culturasJson = JSONArray()
         culturas.forEach { culturasJson.put(JSONObject().put("id_cultura", it.id).put("nome", it.nome)) }
@@ -816,7 +897,7 @@ class AtendimentoRepository(
             .put("status", StatusAtendimento.ABERTO.codigo)
             .put("data_abertura", solicitacao.abertoEm.toString())
             .put("numero_protocolo", JSONObject.NULL)
-            .put("id_solicitante", usuarioDonoIdAtual())
+            .put("id_solicitante", usuarioDonoId)
             .put("data_conclusao", JSONObject.NULL)
             .put("historico", JSONArray())
             .put("culturas", culturasJson)

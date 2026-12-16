@@ -87,8 +87,7 @@ internal object AtendimentoNoApp {
             escopo = escopo,
             usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
             depoisDoCiclo = {
-                catalogo.atualizar()
-                catalogoProblemas.atualizar()
+                atualizarCatalogosIndependentemente(catalogo::atualizar, catalogoProblemas::atualizar)
             },
         )
     }

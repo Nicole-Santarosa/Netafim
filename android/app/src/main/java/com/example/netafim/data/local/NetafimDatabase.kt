@@ -13,6 +13,7 @@ import com.example.netafim.data.sync.SyncConflictDao
 import com.example.netafim.data.sync.SyncConflictEntity
 import com.example.netafim.data.sync.ResultadoPushAplicadoDao
 import com.example.netafim.data.sync.ResultadoPushAplicadoEntity
+import org.json.JSONArray
 import org.json.JSONObject
 
 // Banco local dos atendimentos, das operações de sincronização, do histórico e dos metadados de evidência.
@@ -30,12 +31,10 @@ import org.json.JSONObject
         SubcategoriaProblemaLocalEntity::class,
     ],
     version = 8,
-    exportSchema = true // Permite exportar o esquema do banco de dados para um arquivo JSON, útil para versionamento e documentação.
+    exportSchema = true
 )
-// Classe abstrata responsável pela criação do banco de dados local e pela definição das DAOs.
 abstract class NetafimDatabase : RoomDatabase() {
 
-    // Função abstrata responsável pela persistência de dados de atendimento.
     abstract fun atendimentoDao(): AtendimentoDao
 
     // DAO responsável pelas operações pendentes de sincronização.
@@ -307,13 +306,14 @@ abstract class NetafimDatabase : RoomDatabase() {
                 data class Candidata(
                     val idOperacao: String,
                     val usuarioDonoId: Int,
+                    val idAtendimento: String,
                     val campos: String,
                     val estado: String,
                 )
                 val candidatas = mutableListOf<Candidata>()
                 db.query(
                     """
-                    SELECT idOperacao, usuarioDonoId, campos, estado
+                    SELECT idOperacao, usuarioDonoId, id, campos, estado
                     FROM OPERACAO_SYNC
                     WHERE entidade = 'atendimento'
                     AND tipo = 'criar'
@@ -327,37 +327,50 @@ abstract class NetafimDatabase : RoomDatabase() {
                             cursor.getInt(1),
                             cursor.getString(2),
                             cursor.getString(3),
+                            cursor.getString(4),
                         )
                     }
                 }
 
                 candidatas.forEach { candidata ->
-                    val payload = runCatching { JSONObject(candidata.campos) }.getOrNull() ?: return@forEach
-                    val motivo = payload.optString("motivo")
                     val detalhes = JSONObject()
-                    val campoDescricao = when (motivo) {
-                        "pos_venda", "digital_farming", "duvidas" -> "descricao_problema"
-                        "entrega_tecnica", "treinamento" -> "necessidade"
-                        else -> null
-                    }
-
-                    if (campoDescricao != null) {
-                        val descricao = payload.opt(campoDescricao) as? String
-                        if (descricao.isNullOrBlank()) {
-                            detalhes.put(
-                                campoDescricao,
-                                "Obrigatório quando o motivo é $motivo.",
-                            )
+                    val payload = runCatching { JSONObject(candidata.campos) }.getOrNull()
+                    if (payload == null) {
+                        detalhes.put("payload", "O payload da abertura não é um objeto JSON válido.")
+                    } else {
+                        val idPayload = payload.opt("id_atendimento") as? String
+                        if (idPayload != candidata.idAtendimento) {
+                            detalhes.put("id_atendimento", "O identificador do payload não corresponde à operação.")
                         }
-                    }
 
-                    if (motivo == "pos_venda" || motivo == "digital_farming") {
-                        val problemas = payload.optJSONArray("problemas")
-                        if (problemas == null || problemas.length() == 0) {
+                        val motivo = payload.opt("motivo") as? String
+                        val campoDescricao = when (motivo) {
+                            "pos_venda", "digital_farming", "duvidas" -> "descricao_problema"
+                            "entrega_tecnica", "treinamento" -> "necessidade"
+                            else -> null
+                        }
+                        if (campoDescricao == null) {
+                            detalhes.put("motivo", "O motivo não é válido para a abertura atual.")
+                        } else {
+                            val descricao = payload.opt(campoDescricao) as? String
+                            if (descricao.isNullOrBlank()) {
+                                detalhes.put(campoDescricao, "Obrigatório quando o motivo é $motivo.")
+                            }
+                        }
+
+                        val exigeProblemas = motivo == "pos_venda" || motivo == "digital_farming"
+                        val listaProblemas = payload.opt("problemas") as? JSONArray
+                        if (exigeProblemas && (listaProblemas == null || listaProblemas.length() == 0)) {
                             detalhes.put(
                                 "problemas",
                                 "Obrigatório com ao menos um item quando o motivo é $motivo.",
                             )
+                        } else if (listaProblemas != null && !problemasDaAberturaValidos(listaProblemas)) {
+                            detalhes.put("problemas", "A lista de problemas está fora do contrato da abertura.")
+                        } else if (!exigeProblemas && payload.has("problemas") &&
+                            (listaProblemas == null || listaProblemas.length() > 0)
+                        ) {
+                            detalhes.put("problemas", "Problemas não se aplicam ao motivo $motivo.")
                         }
                     }
 
@@ -400,10 +413,34 @@ abstract class NetafimDatabase : RoomDatabase() {
                     )
                 }
             }
+
+            private fun problemasDaAberturaValidos(problemas: JSONArray): Boolean {
+                if (problemas.length() > 30) return false
+                val pares = mutableSetOf<Pair<Int, Int?>>()
+                for (indice in 0 until problemas.length()) {
+                    val problema = problemas.optJSONObject(indice) ?: return false
+                    val idCategoria = problema.inteiroPositivo("id_categoria") ?: return false
+                    val idSubcategoria = if (!problema.has("id_subcategoria") ||
+                        problema.isNull("id_subcategoria")
+                    ) {
+                        null
+                    } else {
+                        problema.inteiroPositivo("id_subcategoria") ?: return false
+                    }
+                    if (!pares.add(idCategoria to idSubcategoria)) return false
+                }
+                return true
+            }
+
+            private fun JSONObject.inteiroPositivo(chave: String): Int? {
+                val numero = opt(chave) as? Number ?: return null
+                val valor = numero.toLong()
+                if (valor <= 0 || valor > Int.MAX_VALUE || numero.toDouble() != valor.toDouble()) return null
+                return valor.toInt()
+            }
         }
 
-        // Instância do banco de dados.
-        @Volatile // Garantia de visibilidade entre threads, evitando problemas de concorrência.
+        @Volatile // Publica a instância do banco entre threads.
         private var INSTANCE: NetafimDatabase? = null
 
         /**
