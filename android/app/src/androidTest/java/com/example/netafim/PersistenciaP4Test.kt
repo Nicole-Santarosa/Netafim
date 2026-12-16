@@ -416,6 +416,7 @@ class PersistenciaP4Test {
                 tipoVenda = TipoVenda.VENDA_REGULAR,
                 culturas = setOf(3),
                 abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                descricao = "Preciso esclarecer uma dúvida.",
             )
         )
         assertEquals(ResultadoDaAcao.Sucesso, resultado)
@@ -434,6 +435,7 @@ class PersistenciaP4Test {
                 tipoVenda = TipoVenda.VENDA_REGULAR,
                 culturas = setOf(3),
                 abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                descricao = "Preciso esclarecer uma dúvida.",
             )
         ))
         val item = repository.observarAtendimento(id).first()!!.item
@@ -614,6 +616,16 @@ class PersistenciaP4Test {
             usuarioDonoIdAtual = { 1 },
             usuarioDonoIdFlow = flowOf(1),
         )
+        repository.atualizarCatalogoProblemas(
+            listOf(
+                CategoriaDeProblema(
+                    id = 12,
+                    nome = "Sistema hidráulico",
+                    aplicavelA = MotivoAtendimento.DIGITAL_FARMING,
+                    subcategorias = listOf(SubcategoriaDeProblema(34, "Falha de conectividade")),
+                ),
+            ),
+        )
 
         val dadosParaCorrecao = repository.observarAberturaParaCorrecao(id).first()
         assertEquals(MotivoAtendimento.DIGITAL_FARMING, dadosParaCorrecao?.motivo)
@@ -679,6 +691,38 @@ class PersistenciaP4Test {
     }
 
     @Test
+    fun completarDescricaoNaoReativaErroSemClassificacaoDeAberturaIncompativel() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val diagnostico = """{"descricao_problema":"Informe a descrição."}"""
+        criarCriacaoSemTipoVenda(
+            usuarioDonoId = 1,
+            idAtendimento = id,
+            idOperacao = idOperacao,
+            detalhesErroJson = diagnostico,
+            estado = SyncOperationStatus.ERRO,
+            codigoErro = "falha_local",
+        )
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+
+        val resultado = repository.completarDescricaoEProblemasDaAbertura(
+            id = id,
+            descricao = "Descrição corrigida",
+        )
+
+        val operacao = database.syncOperationDao().buscarPorId(1, idOperacao)!!
+        assertTrue(resultado is ResultadoDaAcao.RegraRecusada)
+        assertEquals(SyncOperationStatus.ERRO, operacao.estado)
+        assertEquals("falha_local", operacao.codigoErro)
+        assertEquals(diagnostico, operacao.detalhesErroJson)
+        assertEquals(4, operacao.tentativas)
+    }
+
+    @Test
     fun payloadDeAberturaUsaCamposDoContratoAtual() = runBlocking {
         val repository = AtendimentoRepository(
             banco = database,
@@ -686,6 +730,16 @@ class PersistenciaP4Test {
             usuarioDonoIdFlow = flowOf(1),
         )
         repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        repository.atualizarCatalogoProblemas(
+            listOf(
+                CategoriaDeProblema(
+                    id = 12,
+                    nome = "Sistema hidráulico",
+                    aplicavelA = MotivoAtendimento.POS_VENDA,
+                    subcategorias = listOf(SubcategoriaDeProblema(34, "Vazamento")),
+                ),
+            ),
+        )
         val id = UUID.randomUUID().toString()
 
         assertEquals(
@@ -719,6 +773,138 @@ class PersistenciaP4Test {
         assertFalse(payload.has("numero_projeto_br"))
     }
 
+    @Test
+    fun aberturaRejeitaCategoriaDesconhecidaESubcategoriaDeOutraCategoria() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        repository.atualizarCatalogoProblemas(
+            listOf(
+                CategoriaDeProblema(
+                    id = 12,
+                    nome = "Sistema hidráulico",
+                    aplicavelA = MotivoAtendimento.POS_VENDA,
+                    subcategorias = listOf(SubcategoriaDeProblema(34, "Vazamento")),
+                ),
+            ),
+        )
+
+        suspend fun abrir(id: String, problema: ProblemaDaSolicitacao) = repository.abrirAtendimento(
+            SolicitacaoDeAbertura(
+                id = id,
+                origem = OrigemAtendimento.NETAFIM,
+                motivo = MotivoAtendimento.POS_VENDA,
+                idCliente = null,
+                idDistribuidorOrigem = null,
+                nomeProdutor = "Produtor",
+                nomeFazenda = "",
+                cidade = "Jaú",
+                areaSetor = AreaDoSetor.COMERCIAL,
+                contato = "14999990000",
+                tipoVenda = TipoVenda.VENDA_REGULAR,
+                culturas = setOf(3),
+                abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                descricao = "Vazamento no sistema",
+                problemas = listOf(problema),
+            ),
+        )
+
+        val idCategoriaDesconhecida = UUID.randomUUID().toString()
+        val idSubcategoriaDeOutraCategoria = UUID.randomUUID().toString()
+        val categoriaDesconhecida = abrir(idCategoriaDesconhecida, ProblemaDaSolicitacao(99, null))
+        val subcategoriaDeOutraCategoria = abrir(
+            idSubcategoriaDeOutraCategoria,
+            ProblemaDaSolicitacao(12, 99),
+        )
+
+        assertTrue(categoriaDesconhecida is ResultadoDaAcao.DadosInvalidos)
+        assertTrue(subcategoriaDeOutraCategoria is ResultadoDaAcao.DadosInvalidos)
+        assertNull(database.atendimentoDao().buscarPorId(1, idCategoriaDesconhecida))
+        assertNull(database.atendimentoDao().buscarPorId(1, idSubcategoriaDeOutraCategoria))
+        assertEquals(0, database.syncOperationDao().contarOperacoesDeAtendimentoDoUsuario(1))
+    }
+
+    @Test
+    fun aberturaValidaDescricaoObrigatoriaEMapeiaNecessidadePeloMotivo() = runBlocking {
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { 1 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        val idSemDescricao = UUID.randomUUID().toString()
+        val base = SolicitacaoDeAbertura(
+            id = idSemDescricao,
+            origem = OrigemAtendimento.NETAFIM,
+            motivo = MotivoAtendimento.DUVIDAS,
+            idCliente = null,
+            idDistribuidorOrigem = null,
+            nomeProdutor = "Produtor",
+            nomeFazenda = "",
+            cidade = "Jaú",
+            areaSetor = AreaDoSetor.COMERCIAL,
+            contato = "14999990000",
+            tipoVenda = TipoVenda.VENDA_REGULAR,
+            culturas = setOf(3),
+            abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+        )
+        assertTrue(repository.abrirAtendimento(base) is ResultadoDaAcao.DadosInvalidos)
+        assertNull(database.atendimentoDao().buscarPorId(1, base.id))
+
+        val idTreinamento = UUID.randomUUID().toString()
+        val treinamento = repository.abrirAtendimento(
+            base.copy(
+                id = idTreinamento,
+                motivo = MotivoAtendimento.TREINAMENTO,
+                descricao = "Capacitação do time de campo",
+            ),
+        )
+        assertEquals(ResultadoDaAcao.Sucesso, treinamento)
+        val payload = org.json.JSONObject(database.syncOperationDao().listarDoAtendimento(1, idTreinamento).single().campos)
+        assertEquals("Capacitação do time de campo", payload.getString("necessidade"))
+        assertFalse(payload.has("descricao_problema"))
+        assertFalse(payload.has("problemas"))
+    }
+
+    @Test
+    fun aberturaUsaOMesmoUsuarioNoRegistroLocalESnapshot() = runBlocking {
+        var leiturasDoUsuario = 0
+        val repository = AtendimentoRepository(
+            banco = database,
+            usuarioDonoIdAtual = { if (leiturasDoUsuario++ == 0) 1 else 2 },
+            usuarioDonoIdFlow = flowOf(1),
+        )
+        repository.atualizarCatalogoCulturas(listOf(Cultura(3, "Soja")))
+        val id = UUID.randomUUID().toString()
+
+        val resultado = repository.abrirAtendimento(
+            SolicitacaoDeAbertura(
+                id = id,
+                origem = OrigemAtendimento.NETAFIM,
+                motivo = MotivoAtendimento.DUVIDAS,
+                idCliente = null,
+                idDistribuidorOrigem = null,
+                nomeProdutor = "Produtor",
+                nomeFazenda = "",
+                cidade = "Jaú",
+                areaSetor = AreaDoSetor.COMERCIAL,
+                contato = "14999990000",
+                tipoVenda = TipoVenda.VENDA_REGULAR,
+                culturas = setOf(3),
+                abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                descricao = "Preciso esclarecer uma dúvida.",
+            ),
+        )
+
+        val atendimento = database.atendimentoDao().buscarPorId(1, id)!!
+        assertEquals(ResultadoDaAcao.Sucesso, resultado)
+        assertEquals(1, leiturasDoUsuario)
+        assertEquals(1, org.json.JSONObject(atendimento.dadosJson).getInt("id_solicitante"))
+    }
+
 
     @Test
     // Testa se o campo data_abertura é preservado no payload mesmo que seja diferente do horário atual.
@@ -750,16 +936,31 @@ class PersistenciaP4Test {
                     tipoVenda = TipoVenda.VENDA_REGULAR,
                     culturas = setOf(3),
                     abertoEm = dataOriginal,
+                    descricao = "Preciso esclarecer uma dúvida.",
                 )
             ),
         )
 
+        val operacaoOriginal = database.syncOperationDao().listarDoAtendimento(1, id).single()
         val payload = org.json.JSONObject(
-            database.syncOperationDao()
-                .listarDoAtendimento(1, id).single().campos
+            operacaoOriginal.campos
         )
 
         assertEquals(dataOriginal.toString(), payload.getString("data_abertura"))
+        assertEquals(
+            dataOriginal.toString(),
+            org.json.JSONObject(database.atendimentoDao().buscarPorId(1, id)!!.dadosJson)
+                .getString("data_abertura"),
+        )
+
+        val fila = SyncOperationRepository(database.syncOperationDao())
+        val primeiraTentativa = fila.pendentes(1).single()
+        fila.marcarEmProcessamento(1, primeiraTentativa.idOperacao)
+        fila.devolverParaPendente(1, primeiraTentativa.idOperacao)
+        val retry = fila.pendentes(1).single()
+        assertEquals(primeiraTentativa.idOperacao, retry.idOperacao)
+        assertEquals(primeiraTentativa.payloadJson, retry.payloadJson)
+        assertEquals(dataOriginal.toString(), org.json.JSONObject(retry.payloadJson).getString("data_abertura"))
     }
 
     @Test
@@ -791,6 +992,7 @@ class PersistenciaP4Test {
                     tipoVenda = TipoVenda.PROJETO,
                     culturas = setOf(3),
                     abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                    descricao = "Preciso esclarecer uma dúvida.",
                     numeroProjetoBr = "BR-12345",
                 )
             ),
@@ -833,6 +1035,7 @@ class PersistenciaP4Test {
                     tipoVenda = TipoVenda.PROJETO,
                     culturas = setOf(3),
                     abertoEm = Instant.parse("2026-12-01T13:00:00Z"),
+                    descricao = "Preciso esclarecer uma dúvida.",
                 )
             ),
         )
@@ -920,6 +1123,26 @@ class PersistenciaP4Test {
             categoria.subcategorias,
             repository.observarSubcategoriasDaCategoria(10).first(),
         )
+    }
+
+    @Test
+    fun atualizarCatalogoComCategoriaInvalidaPreservaDadosAnteriores() = runBlocking {
+        val repository = AtendimentoRepository(database)
+        val categoria = CategoriaDeProblema(
+            id = 10,
+            nome = "Bombeamento",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = listOf(SubcategoriaDeProblema(101, "Sucção")),
+        )
+        repository.atualizarCatalogoProblemas(listOf(categoria))
+
+        val erro = runCatching {
+            repository.atualizarCatalogoProblemas(listOf(categoria.copy(id = -1)))
+        }
+
+        assertTrue(erro.isFailure)
+        assertEquals(listOf(categoria), repository.observarCategoriasDeProblema(MotivoAtendimento.POS_VENDA).first())
+        assertEquals(categoria.subcategorias, repository.observarSubcategoriasDaCategoria(10).first())
     }
 
     // Impede reativar uma criação quando o diagnóstico também contém erros de outros campos.
@@ -1013,6 +1236,8 @@ class PersistenciaP4Test {
         idAtendimento: String,
         idOperacao: String,
         detalhesErroJson: String = """{"tipo_venda":"Informe o tipo de venda."}""",
+        estado: String = SyncOperationStatus.REJEITADA,
+        codigoErro: String? = null,
     ) {
         database.atendimentoDao().salvarLocalmente(
             AtendimentoEntity(
@@ -1036,8 +1261,9 @@ class PersistenciaP4Test {
                 campos = """{"id_atendimento":"$idAtendimento","origem":"netafim","motivo":"duvidas"}""",
                 feitoEm = "2026-12-01T10:00:00Z",
                 tentativas = 4,
-                estado = SyncOperationStatus.REJEITADA,
+                estado = estado,
                 idAtendimento = idAtendimento,
+                codigoErro = codigoErro,
                 mensagemErro = "Informe o tipo de venda.",
                 detalhesErroJson = detalhesErroJson,
                 httpStatus = 400,

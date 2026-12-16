@@ -49,11 +49,13 @@ class AtendimentoAberturaMigrationTest {
         val payloadProblemaNaoObrigatorio = """{"id_atendimento":"a-treinamento","motivo":"treinamento","necessidade":"Treinamento de uso"}"""
         val payloadDuvidasSemDescricao = """{"id_atendimento":"a-duvidas","motivo":"duvidas"}"""
         val payloadInterrompido = """{"id_atendimento":"a-interrompido","motivo":"digital_farming","descricao_problema":"Falha"}"""
+        val payloadMotivoNaoPermitido = """{"id_atendimento":"a-motivo-invalido","motivo":"programacao_feiras"}"""
         val payloadOperacaoAlheia = """{"id_atendimento":"a-alheio","motivo":"pos_venda"}"""
 
         listOf(
             "a-compativel", "a-sem-descricao", "a-pos-venda", "a-digital",
-            "a-treinamento", "a-duvidas", "a-interrompido", "a-alheio",
+            "a-treinamento", "a-duvidas", "a-interrompido", "a-motivo-invalido",
+            "a-json-invalido", "a-alheio",
         ).forEach { inserirAtendimento(sqlite, it) }
         inserirOperacao(sqlite, "op-compativel", "a-compativel", payloadCompativel)
         inserirOperacao(sqlite, "op-sem-descricao", "a-sem-descricao", payloadSemDescricao)
@@ -61,6 +63,8 @@ class AtendimentoAberturaMigrationTest {
         inserirOperacao(sqlite, "op-digital", "a-digital", payloadDigitalSemDescricaoNemProblema)
         inserirOperacao(sqlite, "op-treinamento", "a-treinamento", payloadProblemaNaoObrigatorio)
         inserirOperacao(sqlite, "op-duvidas", "a-duvidas", payloadDuvidasSemDescricao)
+        inserirOperacao(sqlite, "op-motivo-invalido", "a-motivo-invalido", payloadMotivoNaoPermitido)
+        inserirOperacao(sqlite, "op-json-invalido", "a-json-invalido", "{invalido")
         inserirOperacao(
             sqlite,
             "op-interrompido",
@@ -91,6 +95,8 @@ class AtendimentoAberturaMigrationTest {
         assertOperacaoComErro("op-sem-descricao", payloadSemDescricao, "necessidade")
         assertOperacaoComErro("op-pos-venda", payloadPosVendaSemProblema, "problemas")
         assertOperacaoComErro("op-duvidas", payloadDuvidasSemDescricao, "descricao_problema")
+        assertOperacaoComErro("op-motivo-invalido", payloadMotivoNaoPermitido, "motivo")
+        assertOperacaoComErro("op-json-invalido", "{invalido", "payload")
         assertOperacaoComErro(
             "op-digital",
             payloadDigitalSemDescricaoNemProblema,
@@ -102,7 +108,7 @@ class AtendimentoAberturaMigrationTest {
 
         db.query("SELECT COUNT(*) FROM ATENDIMENTO_LOCAL").use {
             assertTrue(it.moveToFirst())
-            assertEquals(8, it.getInt(0))
+            assertEquals(10, it.getInt(0))
         }
         db.query(
             "SELECT dadosJson FROM ATENDIMENTO_LOCAL WHERE idAtendimento = 'a-digital'"
@@ -110,14 +116,14 @@ class AtendimentoAberturaMigrationTest {
             assertTrue(it.moveToFirst())
             assertEquals("{}", it.getString(0))
         }
-        assertEquals(8, database.syncOperationDao().contarOperacoes(77))
+        assertEquals(10, database.syncOperationDao().contarOperacoes(77))
 
         val diagnosticoAntes = buscarDiagnostico("op-digital")
         val dataErroAntes = buscarDataErro("op-digital")
         NetafimDatabase.MIGRATION_7_8.migrate(db)
         assertEquals(diagnosticoAntes, buscarDiagnostico("op-digital"))
         assertEquals(dataErroAntes, buscarDataErro("op-digital"))
-        assertEquals(8, database.syncOperationDao().contarOperacoes(77))
+        assertEquals(10, database.syncOperationDao().contarOperacoes(77))
     }
 
     @Test
@@ -152,6 +158,7 @@ class AtendimentoAberturaMigrationTest {
         assertEquals(idOperacao, operacao.idOperacao)
         assertEquals(77, operacao.usuarioDonoId)
         assertEquals(payload, operacao.campos)
+        assertEquals(2, operacao.tentativas)
         assertEquals(estado, operacao.estado)
         assertEquals(idAtendimentoDaOperacao(idOperacao), operacao.idAtendimento)
         assertEquals(null, operacao.codigoErro)
@@ -162,6 +169,7 @@ class AtendimentoAberturaMigrationTest {
         assertEquals(idOperacao, operacao.idOperacao)
         assertEquals(77, operacao.usuarioDonoId)
         assertEquals(payload, operacao.campos)
+        assertEquals(2, operacao.tentativas)
         assertEquals(SyncOperationStatus.ERRO, operacao.estado)
         assertEquals(idAtendimentoDaOperacao(idOperacao), operacao.idAtendimento)
         assertEquals("abertura_incompativel", operacao.codigoErro)
@@ -182,6 +190,8 @@ class AtendimentoAberturaMigrationTest {
         "op-treinamento" -> "a-treinamento"
         "op-duvidas" -> "a-duvidas"
         "op-interrompido" -> "a-interrompido"
+        "op-motivo-invalido" -> "a-motivo-invalido"
+        "op-json-invalido" -> "a-json-invalido"
         "op-alheio" -> "a-alheio"
         else -> error("Operação não mapeada: $idOperacao")
     }
