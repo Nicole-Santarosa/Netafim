@@ -1,6 +1,6 @@
 # Segurança e permissões: App Netafim
 
-> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`: base `infra/db/base/001_schema_inicial.sql`, migrações em `infra/db/migracoes/`, `backend/apps/contas/` e `backend/config/settings.py`.
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main` (estado da migração 026 atualizado em 16/12/2026): base `infra/db/base/001_schema_inicial.sql`, migrações em `infra/db/migracoes/`, `backend/apps/contas/` e `backend/config/settings.py`.
 >
 > Estados usados neste texto:
 > - **na base**: está em `001_schema_inicial.sql`, que já está aplicada no Supabase (`infra/db/README.md`).
@@ -101,7 +101,10 @@ Conferidas nos gatilhos da base, salvo indicação:
 - Assinatura gravada não muda, só pode ser excluída logicamente.
 - A assinatura do cliente não exige conta (`id_usuario` só é obrigatório para especialista).
 
-### Proteções da migração 026 (**não aplicada**)
+### Proteções da migração 026 (aplicada em 13/12/2026)
+
+Aplicada no Supabase igual ao arquivo da `main` (`b1653c9`), sem relatório, evidência ou assinatura no banco antes; registro no PR #86. Em 16/12/2026, conferido só com leitura: `trg_relatorio_final_exclusao`, `trg_evidencia_final` e `trg_assinatura_final` existem e estão ativos.
+
 - Exclusão lógica de relatório finalizado só pelo Netafim Admin ou pelo sistema.
 - Com o relatório finalizado, evidência nova ou mudança de conteúdo da evidência, e assinatura nova ou excluída, só pelo Netafim Admin ou pelo sistema.
 - A assinatura do especialista só pode ser gravada por ele mesmo.
@@ -153,8 +156,9 @@ A detalhar e validar: criptografia local no Android, armazenamento seguro de tok
 - [x] Autocadastro não define vínculo nem perfil (policy e gatilho na base).
 - [x] RLS ligado nas 41 tabelas da base, com policies só para `app_django`.
 - [ ] Isolamento entre clientes e distribuidores testado no Supabase (há testes no banco local, como `apps/atendimentos/tests/test_rls_perfis.py`).
-- [ ] Migrações 021, 024 e 026 aplicadas.
-- [x] Relatório finalizado protegido no conteúdo (base). Exclusão, evidências e assinaturas: depende da 026.
+- [x] Migração 026 aplicada (13/12/2026).
+- [ ] Migrações 021 e 024 aplicadas.
+- [x] Relatório finalizado protegido no conteúdo (base) e na exclusão, evidências e assinaturas (026).
 - [x] Assinatura com versão e hash calculados pelo banco.
 - [ ] Arquivos privados e download condicionado à varredura.
 - [x] Auditoria somente inserção e encadeada.

@@ -4,7 +4,7 @@
 >
 > **Objetivo:** registrar as regras de integridade, os estados do atendimento, a visibilidade por perfil, a proteção de relatórios, arquivos e auditoria, e onde cada regra está no banco.
 >
-> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`.
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026.
 
 ## 1. Princípios
 
@@ -43,8 +43,8 @@ Salvo indicação, tudo nesta tabela está na base.
 | Especialista responsável | RELATORIO_ESPECIALISTA | Índice único parcial: no máximo um responsável. Constraint trigger adiado: pelo menos um no relatório finalizado |
 | Finalização de relatório | RELATORIO_ATENDIMENTO | `fn_valida_finalizacao`: campos exigidos pelo motivo, responsável, evidências e assinaturas do conteúdo atual |
 | Edição após finalização | RELATORIO_ATENDIMENTO, RELATORIO_VERSAO | Só o Netafim Admin edita o conteúdo; a versão anterior vai para RELATORIO_VERSAO, que é somente inserção |
-| Exclusão de relatório finalizado, evidências e assinaturas depois da finalização | RELATORIO_ATENDIMENTO, EVIDENCIA, ASSINATURA | Migração 026 (**não aplicada**): só Netafim Admin ou sistema |
-| Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho exige que seja o responsável. A 026 (**não aplicada**) exige também que ele mesmo grave |
+| Exclusão de relatório finalizado, evidências e assinaturas depois da finalização | RELATORIO_ATENDIMENTO, EVIDENCIA, ASSINATURA | Migração 026 (aplicada em 13/12/2026): só Netafim Admin ou sistema |
+| Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho exige que seja o responsável. A 026 (aplicada em 13/12/2026) exige também que ele mesmo grave |
 | Integridade da assinatura | ASSINATURA | O banco calcula versão e hash e recusa alteração do que foi assinado. Índice único parcial por atendimento, tipo de assinante e versão |
 | Evidências | EVIDENCIA | CHECK de etapa, tipo, origem, tamanho, MIME, hash e formato da `storage_key` |
 | Respostas únicas | RESPOSTA_SATISFACAO, RESPOSTA_PERGUNTA_FORMULARIO | UNIQUE por pesquisa e pergunta, e por atendimento e pergunta |
@@ -159,7 +159,7 @@ Na base:
 - O especialista que assina precisa ser o responsável em RELATORIO_ESPECIALISTA.
 - Assinaturas anteriores ficam depois de uma edição administrativa. Se a edição exige nova assinatura continua pendente (pendência 8 do MER/DER).
 
-Migração 026 (**não aplicada**):
+Migração 026, aplicada no Supabase em 13/12/2026, igual ao arquivo da `main` (registro no PR #86; gatilhos conferidos ativos em 16/12/2026, só com leitura):
 - exclusão lógica de relatório finalizado só pelo Netafim Admin ou pelo sistema;
 - com o relatório finalizado, evidência nova, mudança de conteúdo da evidência e assinatura nova ou excluída só pelo Netafim Admin ou pelo sistema;
 - assinatura do especialista gravada só por ele mesmo.
@@ -242,7 +242,8 @@ Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos
 - [x] Gatilhos de transição de status e de finalização existem na base.
 - [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
 - [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
-- [ ] Migrações 012, 021, 022, 024 e 026 aplicadas no Supabase.
+- [x] Migração 026 aplicada no Supabase (13/12/2026).
+- [ ] Migrações 012, 021, 022 e 024 aplicadas no Supabase.
 - [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
 - [x] Histórico e auditoria somente inserção.
 - [ ] Arquivos privados não servidos sem autorização e sem varredura limpa.
