@@ -91,9 +91,10 @@ class CoordenadorDoCiclo(
     }
 
     private suspend fun enviarLote(usuario: Int, lote: List<OperacaoNaFila>): Etapa {
-        /** Operações que o coordenador conseguiu marcar como em processamento e que ainda não têm
-           destino definido pela camada local. É só esta lista que volta para pendente quando o lote
-           para no meio. Se a marcação falhar, a operação não entra na lista e não é devolvida. */
+        // Operações que o coordenador já marcou como em processamento e que ainda não têm destino definido pela
+        // camada local. Só esta lista volta para pendente quando o lote para no meio. A operação só entra aqui
+        // depois de marcarEmProcessamento terminar sem erro: se a marcação falhar, ela nunca saiu de pendente,
+        // não entra na lista e por isso não é devolvida nem ganha tentativa.
         val semResultado = mutableListOf<OperacaoNaFila>()
         // A operação que está sendo tratada no momento, para dizer qual ficou sem concluir se algo lançar.
         // Começa na primeira do lote, que é a resposta certa se a falha vier antes de qualquer uma.
@@ -153,8 +154,9 @@ class CoordenadorDoCiclo(
                     ResultadoDaAplicacaoLocal.Aplicado, ResultadoDaAplicacaoLocal.JaAplicado ->
                         semResultado -= operacao
 
-                    /** Resposta obsoleta: a operação não existe mais ou já deixou de estar em processamento.
-                        Preserva o estado atual e continua com as outras operações do lote. */
+                    // Resposta obsoleta: a operação não existe mais ou já deixou de estar em processamento, e a
+                    // camada local descartou o resultado sem mexer em nada. Ela sai da lista porque não há o que
+                    // devolver (a fila recusaria), e o lote segue com as outras operações.
                     ResultadoDaAplicacaoLocal.RespostaObsoleta -> semResultado -= operacao
 
                     // Resultado diferente do já gravado para o mesmo id: defeito, a operação vai para erro e
