@@ -71,6 +71,8 @@ junit.xml
 # Django runtime files
 staticfiles/
 media/
+# Arquivos de evidências e assinaturas gravados localmente pela API (backend/armazenamento)
+armazenamento/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal

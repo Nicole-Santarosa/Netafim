@@ -1,0 +1,149 @@
+"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.2.0).
+
+As views só leem a entrada, chamam o serviço e escolhem o status HTTP. Quem é o usuário e o que
+ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autenticação JWT dentro da
+transação da requisição (ATOMIC_REQUESTS).
+"""
+
+import json
+
+from django.db.transaction import non_atomic_requests
+from django.utils.decorators import method_decorator
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.relatorios import armazenamento, servicos
+from apps.relatorios.serializers import (
+    AssinaturaEntradaSerializer,
+    AssinaturaSerializer,
+    EvidenciaEntradaSerializer,
+    EvidenciaSerializer,
+    RelatorioEntradaSerializer,
+    RelatorioSerializer,
+)
+
+
+def _criado_ou_ok(criado: bool) -> int:
+    return status.HTTP_201_CREATED if criado else status.HTTP_200_OK
+
+
+class RelatorioView(APIView):
+    """GET devolve o relatório do atendimento; PUT cria ou atualiza o rascunho."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["relatorio"], responses=RelatorioSerializer)
+    def get(self, request, id_atendimento):
+        return Response(RelatorioSerializer(servicos.obter_relatorio(id_atendimento)).data)
+
+    @extend_schema(
+        tags=["relatorio"],
+        request=RelatorioEntradaSerializer,
+        responses={200: RelatorioSerializer, 201: RelatorioSerializer},
+    )
+    def put(self, request, id_atendimento):
+        entrada = RelatorioEntradaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        relatorio, criado = servicos.salvar_relatorio(
+            id_atendimento, entrada.validated_data, request.user
+        )
+        return Response(RelatorioSerializer(relatorio).data, status=_criado_ou_ok(criado))
+
+
+class FinalizarRelatorioView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["relatorio"], request=None, responses=RelatorioSerializer)
+    def post(self, request, id_atendimento):
+        relatorio = servicos.finalizar_relatorio(id_atendimento)
+        return Response(RelatorioSerializer(relatorio).data)
+
+
+class EvidenciasView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["evidencias"],
+        request=EvidenciaEntradaSerializer,
+        responses={200: EvidenciaSerializer, 201: EvidenciaSerializer},
+    )
+    def post(self, request, id_atendimento):
+        entrada = EvidenciaEntradaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        evidencia, criada = servicos.registrar_evidencia(id_atendimento, entrada.validated_data)
+        return Response(EvidenciaSerializer(evidencia).data, status=_criado_ou_ok(criada))
+
+
+@method_decorator(non_atomic_requests, name="dispatch")
+class _ViewQueGravaArquivo(APIView):
+    """Troca a transação do ATOMIC_REQUESTS por uma que apaga o arquivo se não for confirmada.
+
+    A autenticação roda dentro do ``super().dispatch``, então o ator do RLS vale como nas demais.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        with armazenamento.transacao_com_arquivos() as self.transacao:
+            return super().dispatch(request, *args, **kwargs)
+
+
+class ArquivoDaEvidenciaView(_ViewQueGravaArquivo):
+    """Recebe os bytes da evidência no corpo, sem parser: o arquivo é lido em blocos direto da
+    requisição, para um vídeo grande não ser carregado inteiro na memória."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["evidencias"],
+        request={"application/octet-stream": {"type": "string", "format": "binary"}},
+        responses={
+            200: EvidenciaSerializer,
+            422: OpenApiResponse(description="arquivo_divergente"),
+        },
+    )
+    def put(self, request, id_evidencia):
+        evidencia, conferiu = servicos.receber_arquivo(
+            id_evidencia, request._request, request.content_type, self.transacao
+        )
+        if not conferiu:
+            # Resposta direta (sem exceção) para a marcação de erro e a tentativa ficarem gravadas.
+            return Response(
+                {
+                    "codigo": "arquivo_divergente",
+                    "detail": "O tamanho ou o SHA-256 do arquivo não bate com o registrado.",
+                },
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        return Response(EvidenciaSerializer(evidencia).data)
+
+
+class AssinaturasView(_ViewQueGravaArquivo):
+    """Assinatura em multipart: a parte ``dados`` (JSON) e, no desenho, a parte ``imagem``."""
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(
+        tags=["assinaturas"],
+        request={"multipart/form-data": {"type": "object"}},
+        responses={200: AssinaturaSerializer, 201: AssinaturaSerializer},
+    )
+    def post(self, request, id_atendimento):
+        try:
+            dados = json.loads(request.data.get("dados") or "")
+        except (TypeError, ValueError):
+            raise ValidationError({"dados": ["Envie os dados da assinatura em JSON."]}) from None
+        entrada = AssinaturaEntradaSerializer(data=dados)
+        entrada.is_valid(raise_exception=True)
+        assinatura, criada = servicos.registrar_assinatura(
+            id_atendimento,
+            entrada.validated_data,
+            request.FILES.get("imagem"),
+            request.user.pk,
+            self.transacao,
+        )
+        return Response(AssinaturaSerializer(assinatura).data, status=_criado_ou_ok(criada))

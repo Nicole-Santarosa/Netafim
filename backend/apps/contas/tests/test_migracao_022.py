@@ -1,7 +1,7 @@
 """Migração 022: quem pode responder a pesquisa de satisfação é conferido pelo banco.
 
-Cada teste usa um banco novo (fixture do conftest) e aplica nele a 013, a 012 e a 022, na ordem
-em que seriam aplicadas. A função é chamada como ``app_django``, o papel da API.
+Cada teste usa um banco novo (fixture do conftest), que já vem com todas as migrações. Os testes do
+próprio script desfazem a 022 antes. A função é chamada como ``app_django``, o papel da API.
 """
 
 import itertools
@@ -15,27 +15,45 @@ from psycopg.conninfo import make_conninfo
 
 from .conftest import MIGRACOES, RETRATO, SENHA_APP_DJANGO, _conninfo
 
-M013 = MIGRACOES / "013_trava_situacao_projeto.sql"
-M012 = MIGRACOES / "012_prazo_avaliacao_30_dias.sql"
 M022 = MIGRACOES / "022_resposta_pesquisa_validada.sql"
 
 ASSINATURA = "public.fn_registrar_resposta_pesquisa(integer,text,smallint,jsonb)"
 MD5_DA_FUNCAO = "select md5(replace(prosrc, chr(13), '')) from pg_proc where oid = %s::regprocedure"
 
+# Corpo da função na base, o mesmo MD5 que a guarda da 022 aceita.
+MD5_DA_BASE = "2da7c4ee3b6c7d2cfa79f4b49d4f2460"
+
 _protocolo = itertools.count(1)
 
 
+def _funcao_da_base(inicio_da_funcao: str) -> str:
+    """Texto da função no retrato, com "or replace"."""
+    base = RETRATO.read_text(encoding="utf-8")
+    inicio = base.index(inicio_da_funcao)
+    funcao = base[inicio : base.index("\n$$;", inicio) + 4]
+    return funcao.replace("create function", "create or replace function", 1)
+
+
+def _desfazer_022(sql) -> None:
+    """O roteiro de desfazer do cabeçalho da 022."""
+    sql.executar(_funcao_da_base("create function fn_registrar_resposta_pesquisa("))
+    sql.executar(
+        "alter table public.pesquisa_satisfacao drop constraint if exists ck_pesquisa_respondente"
+    )
+    sql.executar("grant insert on public.pesquisa_satisfacao to app_django")
+    sql.executar("drop trigger if exists trg_atendimento_conclusao on public.atendimento")
+    sql.executar("drop function if exists public.fn_atendimento_protege_conclusao()")
+
+
 @pytest.fixture
-def base_012(banco_sql):
-    banco_sql.executar(M013.read_text(encoding="utf-8"))
-    banco_sql.executar(M012.read_text(encoding="utf-8"))
+def com_022(banco_sql):
     return banco_sql
 
 
 @pytest.fixture
-def com_022(base_012):
-    base_012.executar(M022.read_text(encoding="utf-8"))
-    return base_012
+def sem_022(banco_sql):
+    _desfazer_022(banco_sql)
+    return banco_sql
 
 
 @pytest.fixture
@@ -256,40 +274,27 @@ def test_respondente_so_com_data_de_resposta(com_022, solicitante):
     )
 
 
-def test_exige_a_012_antes(banco_sql):
-    banco_sql.executar(M013.read_text(encoding="utf-8"))
-    antes = banco_sql.um(MD5_DA_FUNCAO, ASSINATURA)
+def test_exige_a_012_antes(sem_022):
+    sem_022.executar(_funcao_da_base("create function fn_prazo_avaliacao_dias("))  # prazo de 7
 
     with pytest.raises(psycopg.errors.RaiseException, match="aplique a 012"):
-        banco_sql.executar(M022.read_text(encoding="utf-8"))
-    banco_sql.executar("rollback")
+        sem_022.executar(M022.read_text(encoding="utf-8"))
+    sem_022.executar("rollback")
 
-    assert banco_sql.um(MD5_DA_FUNCAO, ASSINATURA) == antes
+    assert sem_022.um(MD5_DA_FUNCAO, ASSINATURA) == MD5_DA_BASE
 
 
-def test_pode_repetir_e_o_desfazer_volta_a_funcao_da_base(base_012):
-    original = base_012.um(MD5_DA_FUNCAO, ASSINATURA)
-    base_012.executar(M022.read_text(encoding="utf-8"))
-    base_012.executar(M022.read_text(encoding="utf-8"))
-    assert base_012.um(MD5_DA_FUNCAO, ASSINATURA) != original
-
-    # o roteiro do cabeçalho: função da base com "or replace", sem a restrição e com o INSERT
-    base = RETRATO.read_text(encoding="utf-8")
-    inicio = base.index("create function fn_registrar_resposta_pesquisa(")
-    funcao = base[inicio : base.index("\n$$;", inicio) + 4]
-    base_012.executar(funcao.replace("create function", "create or replace function", 1))
-    base_012.executar(
-        "alter table public.pesquisa_satisfacao drop constraint if exists ck_pesquisa_respondente"
-    )
-    base_012.executar("grant insert on public.pesquisa_satisfacao to app_django")
-    base_012.executar("drop trigger if exists trg_atendimento_conclusao on public.atendimento")
-    base_012.executar("drop function if exists public.fn_atendimento_protege_conclusao()")
-
-    assert base_012.um(MD5_DA_FUNCAO, ASSINATURA) == original
-    assert base_012.um(
+def test_pode_repetir_e_o_desfazer_volta_a_funcao_da_base(sem_022):
+    assert sem_022.um(MD5_DA_FUNCAO, ASSINATURA) == MD5_DA_BASE
+    assert sem_022.um(
         "select has_table_privilege('app_django', 'public.pesquisa_satisfacao', 'INSERT')"
     )
-    base_012.executar(M022.read_text(encoding="utf-8"))  # reaplica depois de desfazer
+
+    sem_022.executar(M022.read_text(encoding="utf-8"))  # reaplica depois de desfazer
+    aplicada = sem_022.um(MD5_DA_FUNCAO, ASSINATURA)
+    assert aplicada != MD5_DA_BASE
+    sem_022.executar(M022.read_text(encoding="utf-8"))
+    assert sem_022.um(MD5_DA_FUNCAO, ASSINATURA) == aplicada
 
 
 # --------------------------------------------------------------------------- data_conclusao

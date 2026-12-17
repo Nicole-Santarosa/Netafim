@@ -136,9 +136,16 @@ def test_login_com_sucesso_zera_falhas_e_grava_ultimo_acesso(api, netafim_usuari
 
 
 def test_login_e_falha_ficam_na_trilha_de_auditoria(api, netafim_usuario, banco_sql):
+    # Preparar os dados já grava eventos (a 016 audita os domínios): só contam os do login.
+    antes = banco_sql.um("select coalesce(max(id_evento), 0) from log_auditoria")
     logar(api, netafim_usuario, senha="errada-123")
     logar(api, netafim_usuario)
-    acoes = [a for (a,) in banco_sql.todos("select acao from log_auditoria order by id_evento")]
+    acoes = [
+        a
+        for (a,) in banco_sql.todos(
+            "select acao from log_auditoria where id_evento > %s order by id_evento", antes
+        )
+    ]
     assert acoes == ["login_falha", "login_sucesso"]
 
 
@@ -338,8 +345,8 @@ def test_alterar_senha(api, como, netafim_usuario):
     assert logar(api, netafim_usuario, senha="Gotejamento#Novo2026").status_code == 200
 
 
-def test_alterar_senha_encerra_as_outras_sessoes(api, como, netafim_usuario, com_revogar_tokens):
-    """Com fn_revogar_tokens_usuario no banco (proposta), a troca de senha encerra as sessões."""
+def test_alterar_senha_encerra_as_outras_sessoes(api, como, netafim_usuario):
+    """Com fn_revogar_tokens_usuario no banco (001), a troca de senha encerra as sessões."""
     refresh = logar(api, netafim_usuario).data["refresh"]
     como(netafim_usuario).post(
         reverse("me-senha"),
@@ -350,9 +357,10 @@ def test_alterar_senha_encerra_as_outras_sessoes(api, como, netafim_usuario, com
 
 
 def test_sem_a_funcao_do_banco_a_troca_de_senha_funciona_e_avisa(
-    api, como, netafim_usuario, caplog
+    api, como, banco_sql, netafim_usuario, caplog
 ):
-    """Hoje o banco não tem fn_revogar_tokens_usuario: a troca funciona e o aviso fica no log."""
+    """Num banco sem a 001, a troca de senha funciona e o aviso fica no log."""
+    banco_sql.executar("drop function fn_revogar_tokens_usuario(integer, text)")
     refresh = logar(api, netafim_usuario).data["refresh"]
     r = como(netafim_usuario).post(
         reverse("me-senha"),
