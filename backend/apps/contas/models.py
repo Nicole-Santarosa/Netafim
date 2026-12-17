@@ -155,6 +155,40 @@ class Cliente(ComTimestamps, Sincronizavel):
         return self.nome
 
 
+class Propriedade(ComTimestamps, Sincronizavel):
+    """
+    Fazenda (propriedade) de um cliente. O atendimento aponta para ela por ``id_propriedade``,
+    com FK composta (id_propriedade, id_cliente): por isso o cliente da fazenda não muda depois
+    de criada. O RLS do banco libera a leitura para quem enxerga o cliente e a escrita só para
+    quem, além disso, tem ``abrir_atendimento``. O ``app_django`` não tem DELETE: a exclusão
+    é lógica (deletado_em).
+    """
+
+    id_propriedade = models.AutoField(primary_key=True)
+    cliente = models.ForeignKey(
+        Cliente,
+        on_delete=models.PROTECT,
+        db_column="id_cliente",
+        related_name="propriedades",
+    )
+    nome_fazenda = models.CharField(max_length=150)
+    localizacao = models.CharField(max_length=200)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
+    objects = SemExcluidosManager()
+    todos = models.Manager()
+
+    class Meta:
+        managed = False
+        db_table = "propriedade"
+        ordering = ["nome_fazenda", "id_propriedade"]
+        base_manager_name = "todos"
+
+    def __str__(self) -> str:
+        return self.nome_fazenda
+
+
 # --------------------------------------------------------------------------- usuário
 
 

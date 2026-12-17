@@ -2,11 +2,14 @@ package com.example.netafim.acesso.dados
 
 import com.example.netafim.acesso.dominio.Aparelho
 import com.example.netafim.acesso.dominio.Dominio
+import com.example.netafim.acesso.dominio.Fazenda
 import com.example.netafim.acesso.dominio.Organizacao
 import com.example.netafim.acesso.dominio.Perfil
 import com.example.netafim.acesso.dominio.Usuario
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 // Contrato: docs/api/acesso-openapi.yaml (gerado pelo back-end).
 
@@ -309,3 +312,23 @@ data class DominioRequisicao(
 
 @Serializable
 data class DominioAtivoRequisicao(val ativo: Boolean)
+
+/** Fazenda como a API devolve (`/propriedades`). Latitude e longitude vêm como número; guardamos o texto. */
+@Serializable
+data class PropriedadeDto(
+    @SerialName("id_propriedade") val idPropriedade: Int,
+    @SerialName("id_cliente") val idCliente: Int,
+    @SerialName("nome_fazenda") val nomeFazenda: String,
+    val localizacao: String,
+    val latitude: JsonPrimitive? = null,
+    val longitude: JsonPrimitive? = null,
+) {
+    fun paraDominio() = Fazenda(
+        id = idPropriedade,
+        idCliente = idCliente,
+        nome = nomeFazenda,
+        localizacao = localizacao,
+        latitude = latitude?.takeUnless { it is JsonNull }?.content,
+        longitude = longitude?.takeUnless { it is JsonNull }?.content,
+    )
+}

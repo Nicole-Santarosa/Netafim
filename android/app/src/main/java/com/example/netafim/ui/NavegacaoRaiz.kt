@@ -36,11 +36,13 @@ import com.example.netafim.acesso.ui.telaAprovacao
 import com.example.netafim.acesso.ui.telaPerfil
 import com.example.netafim.acesso.ui.telasFilaPrivacidade
 import com.example.netafim.acesso.ui.telaDominios
+import com.example.netafim.acesso.ui.telasFazendas
 import com.example.netafim.acesso.ui.telasPermissoes
 import com.example.netafim.acesso.ui.telasPrivacidade
 import com.example.netafim.acesso.ui.telasUsuarios
 import com.example.netafim.acesso.dominio.podeAtenderPedidosLgpd
 import com.example.netafim.acesso.dominio.podeGerenciarDominios
+import com.example.netafim.acesso.dominio.podeVerFazendas
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
@@ -149,6 +151,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telasUsuarios(navController)
         telasPermissoes(navController)
         telaDominios(navController)
+        telasFazendas(navController)
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
         telaNotificacoes()
@@ -203,12 +206,14 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 podeGerenciarPermissoes = usuario?.podeGerenciarPermissoes() == true,
                 podeAtenderPedidosLgpd = usuario?.podeAtenderPedidosLgpd() == true,
                 podeGerenciarDominios = usuario?.podeGerenciarDominios() == true,
+                podeVerFazendas = usuario?.podeVerFazendas() == true,
                 aoAbrirPerfil = { navController.navigate(RotasAcesso.PERFIL) },
                 aoAbrirUsuarios = { navController.navigate(RotasAcesso.USUARIOS) },
                 aoAbrirAprovacao = { navController.navigate(RotasAcesso.APROVACAO) },
                 aoAbrirPermissoes = { navController.navigate(RotasAcesso.PERMISSOES) },
                 aoAbrirPedidosPrivacidade = { navController.navigate(RotasAcesso.FILA_PRIVACIDADE) },
                 aoAbrirDominios = { navController.navigate(RotasAcesso.DOMINIOS) },
+                aoAbrirFazendas = { navController.navigate(RotasAcesso.CLIENTES) },
                 notificacoesNaoLidas = naoLidas ?: 0,
                 aoAbrirNotificacoes = { navController.navigate(RotasNotificacoes.NOTIFICACOES) },
                 // TEMPORÁRIO: atalhos que só existem em debug e abrem o relatório com um

@@ -28,6 +28,7 @@ from ..models import (
     Perfil,
     PerfilPermissao,
     Permissao,
+    Propriedade,
 )
 from ..servicos import auditoria, mfa, titular, usuarios
 from ..servicos.auditoria import Acao
@@ -251,15 +252,68 @@ class ClienteViewSet(SoftDeleteMixin, viewsets.ModelViewSet):
         return [SomenteNetafimAdmin()]
 
     def get_queryset(self):
-        u = self.request.user
-        qs = Cliente.objects.select_related("distribuidor")
-        if u.tipo_organizacao == TipoOrganizacao.NETAFIM:
-            return qs
-        if u.tipo_organizacao == TipoOrganizacao.DISTRIBUIDOR:
-            return qs.filter(distribuidor_id=u.distribuidor_id)
-        if u.tipo_organizacao == TipoOrganizacao.CLIENTE:
-            return qs.filter(pk=u.cliente_id)
-        return qs.none()
+        return clientes_visiveis(self.request.user).select_related("distribuidor")
+
+
+def clientes_visiveis(u):
+    """Clientes que o usuário enxerga (mesma regra de ``app_cliente_visivel`` no banco)."""
+    qs = Cliente.objects.all()
+    if u.tipo_organizacao == TipoOrganizacao.NETAFIM:
+        return qs
+    if u.tipo_organizacao == TipoOrganizacao.DISTRIBUIDOR:
+        return qs.filter(distribuidor_id=u.distribuidor_id)
+    if u.tipo_organizacao == TipoOrganizacao.CLIENTE:
+        return qs.filter(pk=u.cliente_id)
+    return qs.none()
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "id_cliente", OpenApiTypes.INT, description="Só as fazendas deste cliente"
+            )
+        ]
+    ),
+)
+@extend_schema(tags=["organizacoes"])
+class PropriedadeViewSet(viewsets.ModelViewSet):
+    """
+    Fazendas (propriedades) dos clientes. Lê quem enxerga o cliente; cadastra, altera e exclui
+    quem, além disso, tem ``abrir_atendimento`` (as mesmas regras do RLS de ``propriedade``).
+    A exclusão é lógica: o atendimento que já aponta para a fazenda continua válido.
+    """
+
+    serializer_class = s.PropriedadeSerializer
+    queryset = Propriedade.objects.all()
+    lookup_field = "id_propriedade"
+    lookup_value_regex = r"\d+"
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsAuthenticated()]
+        return [RequerPermissao.de(P.ABRIR_ATENDIMENTO)()]
+
+    def get_queryset(self):
+        qs = Propriedade.objects.filter(cliente__in=clientes_visiveis(self.request.user))
+        if self.action == "list":
+            id_cliente = self.request.query_params.get("id_cliente")
+            if id_cliente is not None:
+                if not id_cliente.isdigit():
+                    raise ErroNegocio("id_cliente inválido.", "parametro_invalido")
+                qs = qs.filter(cliente_id=int(id_cliente))
+        return qs
+
+    def get_serializer_context(self):
+        contexto = super().get_serializer_context()
+        if getattr(self.request, "user", None) is not None:
+            contexto["clientes"] = clientes_visiveis(self.request.user)
+        return contexto
+
+    def perform_destroy(self, instancia):
+        instancia.deletado_em = timezone.now()
+        instancia.save(update_fields=["deletado_em", "data_atualizacao"])
 
 
 # --------------------------------------------------------------------------- perfis
