@@ -1,7 +1,7 @@
 # Estados de sincronização
 
 > **Escopo:** estados locais do aplicativo Android/Room e estados das operações da fila.  
-> **Referência de implementação:** branch `feature/p4-abertura-offline`, conforme os arquivos revistos em 16/12/2026.
+> **Referência de implementação:** branch `feature/p4-abertura-offline`, conforme os arquivos revistos em 17/12/2026.
 >
 > **Última revisão documental:** 16/12/2026.
 >
@@ -76,7 +76,7 @@ A fila local está representada por `SyncOperationEntity`, na tabela Room `OPERA
 | Valor | Significado | Tratamento esperado |
 |---|---|---|
 | `pendente` | Operação registrada localmente e aguardando envio. | Elegível para processamento/envio. |
-| `em_processamento` | Operação em preparação ou processamento para envio. | Evitar processamento concorrente indevido e recuperar operações interrompidas conforme a lógica do coordenador. |
+| `em_processamento` | Operação em preparação ou processamento para envio. | Evitar processamento concorrente indevido. A volta para `pendente` acontece por dois caminhos distintos: (a) o coordenador do ciclo devolve para `pendente`, somando uma tentativa, as operações que ele marcou e ainda não resolveu quando há falha de transporte, cancelamento do ciclo, falha local ao aplicar um resultado ou exceção inesperada; a operação cuja marcação em processamento falhou nunca saiu de `pendente` e por isso não é devolvida; (b) ao abrir o banco, o callback `RECUPERAR_OPERACOES_EM_PROCESSAMENTO` (`NetafimDatabase`) volta para `pendente` toda operação que ficou em `em_processamento`, por exemplo quando o aplicativo foi encerrado no meio do ciclo. Esse callback altera só o estado e preserva UUID, payload e `tentativas`, sem somar tentativa. |
 | `conflito` | O servidor identificou divergência de versão. | Preservar a operação e encaminhá-la ao tratamento de conflito. |
 | `rejeitado` | O servidor recusou a operação por regra de negócio ou validação. | Não reenviar automaticamente sem correção ou descarte. |
 | `erro` | Falha terminal local, resultado desconhecido ou abertura antiga classificada como incompatível. | Preservar a operação e o diagnóstico; não enviar automaticamente. |
@@ -114,10 +114,12 @@ As situações abaixo descrevem o comportamento esperado a partir dos estados e 
 |---|---|---|
 | Atendimento criado/alterado localmente e operação enfileirada | `pendente_envio` | `pendente` |
 | Operação selecionada para execução | Permanece conforme a operação local | `em_processamento` |
-| PUSH confirma aplicação (`aplicado`) | `sincronizado`, após persistir o registro retornado | Operação pode ser removida após a confirmação persistida |
-| PUSH confirma duplicidade idempotente (`duplicado`, quando previsto pelo contrato efetivo) | `sincronizado`, após persistir o registro retornado | Operação pode ser removida após a confirmação persistida |
-| PUSH identifica conflito de versão/conteúdo | `conflito` | `conflito` |
-| PUSH rejeita uma operação por validação, permissão ou regra de negócio | `erro` | `rejeitado` |
+| PUSH confirma a operação (`criado` ou `atualizado`) | `sincronizado`, após persistir o registro retornado | Operação removida da fila na mesma transação que grava o registro |
+| PUSH devolve `duplicado` com `comparacao: igual` (reenvio da mesma criação, sucesso idempotente) | `sincronizado`, após persistir o registro retornado | Operação removida da fila na mesma transação que grava o registro |
+| PUSH devolve `duplicado` com `comparacao: diferente` (mesmo id com dados diferentes) | `conflito`, com o registro do servidor guardado em `CONFLITO_SYNC` | `conflito` |
+| PUSH devolve `conflito_de_versao` | `conflito`, com o registro do servidor guardado em `CONFLITO_SYNC` | `conflito` |
+| PUSH devolve `rejeitado` por validação, permissão, inexistência ou regra de negócio | `erro`, com os dados locais preservados | `rejeitado` na maioria dos casos (400, 403, 404 e 422), guardando código, mensagem, campos e status HTTP. Fica `erro` nos três casos que `registrarErroPush` trata assim: `rejeitado` 409 `duplicado` sem registro visível, `operacao_reutilizada` e resultado desconhecido |
+| Resposta obsoleta (`RespostaObsoleta`): ainda não há resultado gravado para a operação e ela não existe mais na fila ou já não está em `em_processamento` | Não muda | Não muda: o resultado é descartado sem alterar nada no aparelho, e o coordenador segue o ciclo com as demais operações do lote |
 | Migration identifica uma abertura pendente/em processamento incompatível | O registro e o `statusLocal` são preservados | `erro`, `codigoErro = abertura_incompativel`; não reenvia até correção |
 | Correção aceita para uma abertura incompatível | `pendente_envio` | A mesma operação e UUID voltam a `pendente`, com os campos corrigidos e a `data_abertura` original |
 | Falha de rede, timeout ou erro de servidor sem resposta aplicável | Preservar os dados e o estado pendente | Manter a operação para retry, com o mesmo `idOperacao` |
@@ -147,7 +149,7 @@ Falha de transporte não equivale a `rejeitado`:
 - **Pedido PULL inválido (400):** corrigir os parâmetros antes de repetir; reenviar o mesmo pedido inválido não resolve.
 - **Lote PUSH inválido:** a requisição inteira foi recusada antes do processamento das operações; corrigir a montagem do lote. Não marcar todas as operações como aplicadas nem removê-las.
 
-O contador `tentativas` da fila registra tentativas de envio. A política exata de backoff, limites, retomada e classificação de falhas deve seguir o coordenador de sincronização e a documentação técnica vigente, sem inventar novos valores de estado.
+O contador `tentativas` da fila conta as devoluções de `em_processamento` para `pendente` feitas pelo coordenador (`devolverParaPendente`, que soma 1 no mesmo `UPDATE`). A recuperação feita ao abrir o banco também volta a operação para `pendente`, mas não soma tentativa. A política exata de backoff, limites, retomada e classificação de falhas deve seguir o coordenador de sincronização e a documentação técnica vigente, sem inventar novos valores de estado.
 
 ## 11. Escopo e limitações conhecidas
 
@@ -171,8 +173,9 @@ Também não se deve inferir que:
 - `android/app/src/main/java/com/example/netafim/data/repository/SyncOperationRepository.kt` — operações de persistência da fila.
 - `android/app/src/main/java/com/example/netafim/data/sync/SyncConflictEntity.kt` — cópias locais e do servidor para conflitos.
 - `android/app/src/main/java/com/example/netafim/data/repository/SyncConflictRepository.kt` — persistência e consulta de conflitos.
-- `docs/sincronizacao/contrato-sincronizacao-proposta.md` — proposta inicial do contrato; conferir seu status antes de tratar qualquer ponto como decisão vigente.
-- `docs/sincronizacao/fluxo-push-pull.md` e `docs/sincronizacao/tratamento-conflitos.md` — documentos relacionados que também precisam permanecer coerentes com o contrato/API atual.
+- `docs/api/sync.md`: contrato vigente da sincronização (rotas, resultados do PUSH, cursor do PULL e tratamento de cada resultado no aparelho).
+- `docs/sincronizacao/estrategia-idempotencia.md`: identificadores estáveis, reenvio e regras de idempotência do aplicativo.
+- `docs/sincronizacao/tratamento-conflitos.md`: como os conflitos do PUSH são registrados e preservados no aparelho.
 - Documentação técnica consolidada do projeto — referência para separar código, decisões, validações e pendências.
 
 ## 13. Manutenção

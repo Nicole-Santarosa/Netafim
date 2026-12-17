@@ -1,6 +1,6 @@
 # Estratégia de idempotência da sincronização
 
-> **Estado em 15/12/2026:** parcialmente implementada. A criação de atendimentos é idempotente pelo UUID do atendimento e pela comparação do conteúdo. O Android persiste um `id_operacao` estável na fila e reaproveita esse identificador em reenvios. A persistência de operações processadas no servidor (`sync_operacao`) está especificada em migração, mas a migração não foi aplicada e o `push` ainda não consulta nem grava essa tabela.
+> **Estado em 17/12/2026:** parcialmente implementada. A criação de atendimentos é idempotente pelo UUID do atendimento e pela comparação do conteúdo. O Android persiste um `id_operacao` estável na fila e reaproveita esse identificador em reenvios. A persistência de operações processadas no servidor (`sync_operacao`) está especificada em migração, mas a migração não foi aplicada e o `push` ainda não consulta nem grava essa tabela.
 >
 > Este documento complementa `docs/api/sync.md`. Em caso de divergência, o contrato da API descreve o comportamento HTTP efetivamente implementado; esta página registra o objetivo, as garantias disponíveis e as limitações. Não trate as propostas como funcionalidades entregues.
 
@@ -65,6 +65,8 @@ Regras para o aplicativo:
 - gerar o UUID da operação uma única vez;
 - reenviar com o mesmo `id_operacao` e o mesmo conteúdo lógico;
 - não substituir uma operação já em processamento ou concluída por uma nova tentativa;
+- marcar como em processamento as operações do lote antes de enviá-lo; se a marcação de uma operação falhar, ela continua `pendente`, não é devolvida pelo coordenador e não ganha tentativa;
+- descartar uma resposta obsoleta (`RespostaObsoleta`, quando a operação não existe mais na fila ou já não está em processamento) sem alterar o estado local, seguindo o ciclo com as demais operações;
 - só encerrar/remover a operação após o resultado definitivo ter sido aplicado localmente;
 - manter dados locais quando houver falha de transporte ou falha de persistência ao aplicar a resposta;
 - não reenviar automaticamente operações rejeitadas, em erro ou em conflito sem a correção/revisão prevista;
@@ -145,9 +147,8 @@ Os testes devem distinguir o que já é coberto pelo backend atual, pelo Room e 
 
 ## 10. Fontes e documentos relacionados
 
-- `docs/api/sync.md` — contrato efetivo das rotas, formatos e limitações atuais.
+- `docs/api/sync.md`: contrato vigente da sincronização, com as rotas, os formatos, os resultados do PUSH e as limitações atuais.
 - `infra/db/migracoes/020_sync_operacao.sql` — estrutura SQL proposta para operações processadas.
 - `infra/db/README.md` — estado de aplicação das migrações no banco compartilhado.
 - `android/core/sincronizacao` — transporte e coordenação do ciclo PUSH/PULL.
-- `android/app/.../SyncOperationRepository.kt` e `SyncOperationDao.kt` — persistência e seleção da fila local.
-- `docs/sincronizacao/contrato-sincronizacao-proposta.md` — rascunho histórico v0.1; não usar seus nomes e status antigos como contrato vigente.
+- `android/app/src/main/java/com/example/netafim/data/repository/SyncOperationRepository.kt` e `android/app/src/main/java/com/example/netafim/data/sync/SyncOperationDao.kt`: persistência e seleção da fila local.

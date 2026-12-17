@@ -88,10 +88,10 @@ O app deve distinguir os valores do campo `resultado`:
 | `duplicado` com `comparacao: igual` | Criação já existente com o mesmo conteúdo | Tratar como sucesso idempotente. |
 | `duplicado` com `comparacao: diferente` | Mesmo UUID visível, conteúdo divergente | Tratar como conflito de conteúdo. |
 | `conflito_de_versao` | `versao_esperada` difere da versão atual | Preservar intenção local e `registro_servidor`; revisão manual. |
-| `rejeitado` | Validação, permissão, regra de negócio ou registro invisível | Mostrar `detail` e, quando presentes, `campos`/`codigo`; marcar como erro e não repetir sem correção. |
+| `rejeitado` | Validação, permissão, regra de negócio ou registro invisível | Mostrar `detail` e, quando presentes, `campos`/`codigo`. O atendimento vai para `erro` com os dados preservados; a operação vai para `rejeitado`, ou para `erro` no caso do 409 `duplicado` sem registro visível. Não repetir sem correção. |
 | Classificação local `abertura_incompativel` | A migration Room encontrou payload de abertura antigo incompatível; não é resultado HTTP nem conflito do servidor | Preservar atendimento, UUID e payload; manter a operação em `erro` sem retry automático. Campos corrigíveis podem ser editados na camada local, que reativa a mesma operação após persistir a correção. |
 
-Falhas de comunicação ou de lote inteiro não são rejeições individuais: sem uma resposta válida do PUSH, a fila deve permanecer intacta e a operação deve ser reenviada com o mesmo `id_operacao`.
+Falhas de comunicação ou de lote inteiro não são rejeições individuais: sem uma resposta válida do PUSH, nenhuma operação do lote é descartada. O coordenador devolve para `pendente` as operações que tinha marcado em processamento, somando uma tentativa em cada uma, e elas são reenviadas no próximo ciclo com o mesmo `id_operacao`.
 
 ## 6. Limitações conhecidas e decisões fora da v1
 
@@ -99,7 +99,7 @@ Falhas de comunicação ou de lote inteiro não são rejeições individuais: se
 - **Resolução administrativa:** não há tela nem rota para Netafim Admin resolver conflitos. A resolução administrativa permanece fora da v1.
 - **Idempotência de atualizações:** `id_operacao` é atualmente um identificador de correlação, não uma chave de deduplicação no servidor. Se uma atualização for aplicada e a resposta se perder, o reenvio pode retornar um `conflito_de_versao` que não representa uma segunda alteração aplicada. O app deve considerar `registro_servidor`, mas a API ainda não recupera a resposta original da operação.
 - **Tabela `sync_operacao`:** a migração 020 está versionada na main, mas, conforme o estado registrado em `docs/api/sync.md` em 10/12/2026, não foi aplicada e o `push.py` não usa a tabela. Portanto, não se deve documentar `operacao_reutilizada` como resultado efetivamente retornado hoje.
-- **Cursor e PULL:** as limitações de entrega incremental, sobreposição de cursor e resincronização completa estão descritas no documento de fluxo e em `docs/api/sync.md`; não são resolvidas pela política de conflitos deste arquivo.
+- **Cursor e PULL:** as limitações de entrega incremental, sobreposição de cursor e resincronização completa estão descritas em `docs/api/sync.md`; não são resolvidas pela política de conflitos deste arquivo.
 
 ## 7. Referências e precedência
 
