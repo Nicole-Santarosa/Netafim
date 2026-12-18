@@ -169,6 +169,6 @@ Estas diferenças ainda não foram combinadas com o grupo.
 ### 5.7 Estado e verificação
 
 - Implementado na branch `rafael-formulario-abertura`, não mesclado, com estado de 18/12/2026.
-- Os testes unitários de domínio e do ViewModel passam. Em 18/12/2026 eram 329 testes em `:feature:atendimento` e 905 no total.
+- Os testes unitários de domínio e do ViewModel passam. Em 18/12/2026, com a main já mesclada na branch, eram 329 testes em `:feature:atendimento` e 916 no total (módulos Android e JVM), sem falhas.
 - Visual conferido nas prévias do Android Studio em 18/12/2026, sem emulador.
 - Pendente: o fluxo real no emulador (Android 16 ou inferior), com o Rodrigo.
