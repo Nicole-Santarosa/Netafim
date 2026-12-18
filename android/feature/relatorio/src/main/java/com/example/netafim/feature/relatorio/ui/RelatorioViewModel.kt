@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
 import com.example.netafim.feature.relatorio.domain.ValidadorRelatorio
+import com.example.netafim.feature.relatorio.domain.idDoResponsavel
 import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
@@ -13,6 +14,7 @@ import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.RelatorioUiState
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
+import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.model.etapasDoRelatorio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,19 @@ class RelatorioViewModel(
                 salvoComSucesso = false,
                 mensagemErro = null,
                 mensagemAviso = null
+            )
+        }
+    }
+
+    // Guarda quem está logado e calcula quem é o especialista responsável do atendimento.
+    fun definirUsuario(usuario: UsuarioDoRelatorio?, idTecnicoResponsavel: Int?) {
+        _uiState.update {
+            it.copy(
+                usuarioLogado = usuario,
+                usuarioDefinido = true,
+                idResponsavel = idDoResponsavel(idTecnicoResponsavel, usuario),
+                semResponsavel = idTecnicoResponsavel == null &&
+                    usuario != null && !usuario.daNetafimOuDistribuidor
             )
         }
     }
@@ -259,9 +274,19 @@ class RelatorioViewModel(
 
     // nomeAssinante sem valor padrão de propósito: quem chama tem que mandar o nome, que o
     // banco grava em nome_assinante (NOT NULL, linha 662). Sem nome a assinatura não é confirmada.
+    // Só o especialista responsável assina, e o nome gravado é sempre o do usuário logado: o
+    // texto recebido em nomeAssinante é ignorado.
     fun confirmarAssinaturaEspecialista(caminhoImagemLocal: String?, nomeAssinante: String) {
+        val estado = _uiState.value
+        val usuario = estado.usuarioLogado
+        if (usuario == null || !estado.podeAssinarComoEspecialista) {
+            _uiState.update {
+                it.copy(mensagemErro = avisoDeBloqueioDoEspecialista(it), salvoComSucesso = false)
+            }
+            return
+        }
         val arquivoOk = verificadorArquivo(caminhoImagemLocal)
-        val nome = nomeAssinante.trim()
+        val nome = usuario.nome.trim()
         val confirmada = arquivoOk && nome.isNotEmpty()
         // O relógio é lido uma única vez, fora do update, que pode rodar mais de uma vez.
         // Assinatura recusada não ganha data e hora.
@@ -288,7 +313,14 @@ class RelatorioViewModel(
         }
     }
 
+    // Limpar segue a mesma regra de assinar: quem não é o responsável não apaga a assinatura.
     fun limparAssinaturaEspecialista() {
+        if (!_uiState.value.podeAssinarComoEspecialista) {
+            _uiState.update {
+                it.copy(mensagemErro = avisoDeBloqueioDoEspecialista(it), salvoComSucesso = false)
+            }
+            return
+        }
         _uiState.update { atual ->
             atual.copy(
                 rascunho = atual.rascunho.copy(
@@ -509,6 +541,18 @@ class RelatorioViewModel(
         const val MENSAGEM_EVIDENCIA_INCOMPATIVEL =
             "Evidência em formato não aceito: foto e vídeo só pela câmera do app e PDF só como anexo extra."
         const val MENSAGEM_NOME_ASSINANTE = "Informe o nome de quem assina."
+        const val MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA = "Só o especialista responsável pode assinar."
+        const val MENSAGEM_ATENDIMENTO_SEM_RESPONSAVEL =
+            "Este atendimento não tem técnico atribuído. Sem técnico, só um usuário da Netafim ou de " +
+                "um distribuidor pode assinar como especialista."
+
+        // Por que a assinatura do especialista está bloqueada; a tela e as ações usam o mesmo texto.
+        fun avisoDeBloqueioDoEspecialista(estado: RelatorioUiState): String =
+            if (estado.semResponsavel) {
+                MENSAGEM_ATENDIMENTO_SEM_RESPONSAVEL
+            } else {
+                MENSAGEM_SOMENTE_RESPONSAVEL_ASSINA
+            }
         const val MENSAGEM_MOTIVO_NAO_INFORMADO =
             "Motivo do atendimento não informado. O relatório não pode ser salvo."
         const val MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL =
