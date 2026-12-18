@@ -1,6 +1,7 @@
 package com.example.netafim.atendimento.dominio
 
 import com.example.netafim.core.modelo.AreaDoSetor
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
@@ -64,6 +65,8 @@ enum class ErroCampo {
 
 // Um erro opcional por campo validado. Culturas, área e tipo de venda só têm o erro de obrigatório,
 // porque são escolhas de lista. Nos problemas, MUITO_LONGO quer dizer que passaram do limite de itens.
+// subitens diz que há categoria marcada ainda sem o subitem. Basta um erro para todas, porque a tela sabe quais
+// campos estão sem escolha.
 // O distribuidor não tem erro: é opcional em todas as origens.
 data class ErrosFormulario(
     val motivo: ErroCampo? = null,
@@ -77,11 +80,12 @@ data class ErrosFormulario(
     val numeroProjetoBr: ErroCampo? = null,
     val descricao: ErroCampo? = null,
     val problemas: ErroCampo? = null,
+    val subitens: ErroCampo? = null,
 ) {
     val valido: Boolean
         get() = motivo == null && cidade == null && nomeFazenda == null && culturas == null &&
             contato == null && nomeProdutor == null && areaSetor == null && tipoVenda == null &&
-            numeroProjetoBr == null && descricao == null && problemas == null
+            numeroProjetoBr == null && descricao == null && problemas == null && subitens == null
 }
 
 // Só Pós-venda e Digital Farming têm catálogo de problemas. Nesses dois a lista é obrigatória e nos outros a
@@ -99,14 +103,25 @@ fun MotivoAtendimento?.temCatalogoDeProblemas(): Boolean =
 // não tem catálogo, e o Nº do projeto, quando o tipo de venda não é Projeto.
 // contatoDaSessao é o telefone do cadastro, quando serve como contato. Com ele o campo não aparece na tela,
 // então o que houver em formulario.contato não é cobrado.
+// categorias é o catálogo de problemas, e nulo é diferente de vazio. Nulo quer dizer que quem chamou não informou
+// o catálogo: só dá para contar os pares do formulário, sem saber o que cada categoria pede. Uma lista, mesmo
+// vazia, é o catálogo conhecido: vale apenas o que está nele, e com ele vazio não há problema que sirva.
 fun validar(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento,
     contatoDaSessao: String? = null,
+    categorias: List<CategoriaDeProblema>? = null,
 ): ErrosFormulario {
     val ehCliente = origem == OrigemAtendimento.CLIENTE_FINAL
     val ehNetafim = origem == OrigemAtendimento.NETAFIM
     val pedeProdutor = ehNetafim || origem == OrigemAtendimento.DISTRIBUIDOR
+    val temCatalogo = formulario.motivo.temCatalogoDeProblemas()
+    // Nulo quando o catálogo não foi informado.
+    val porCategoria = categorias?.let { paresPorCategoriaMarcada(formulario.problemas, it) }
+    // Com o catálogo, o mínimo e o limite valem sobre o que a pessoa vê marcado e sobre o que de fato vai ser
+    // enviado. Sem ele, sobre os pares do formulário.
+    val semProblema = porCategoria?.isEmpty() ?: formulario.problemas.isEmpty()
+    val totalDeProblemas = porCategoria?.sumOf { it.size } ?: formulario.problemas.size
     return ErrosFormulario(
         // O motivo é obrigatório no contrato da API. DESCONHECIDO não é uma escolha possível (o seletor só
         // oferece os motivos da abertura), mas se chegasse aqui contaria como motivo não escolhido.
@@ -158,13 +173,35 @@ fun validar(
             null
         },
         problemas = when {
-            !formulario.motivo.temCatalogoDeProblemas() -> null
-            formulario.problemas.isEmpty() -> ErroCampo.OBRIGATORIO
-            formulario.problemas.size > LIMITE_DE_PROBLEMAS -> ErroCampo.MUITO_LONGO
+            !temCatalogo -> null
+            semProblema -> ErroCampo.OBRIGATORIO
+            totalDeProblemas > LIMITE_DE_PROBLEMAS -> ErroCampo.MUITO_LONGO
             else -> null
         },
+        subitens = if (temCatalogo && porCategoria?.any { it.isEmpty() } == true) ErroCampo.OBRIGATORIO else null,
     )
 }
+
+// O que a seleção de problemas vale diante do catálogo: uma lista para cada categoria marcada, com os pares que vão
+// para a API. Lista vazia dentro do resultado é categoria marcada que ainda espera o subitem.
+// Só entra categoria que está no catálogo. Um par de categoria que saiu dele é ignorado, porque o chip não é mais
+// desenhado: a pessoa não teria como desmarcar, e um erro sobre ele travaria o envio sem saída.
+// Da mesma forma, subitem que saiu do catálogo não conta. A categoria sem subitens vai com o subitem nulo, mesmo
+// que tenha sobrado no formulário um subitem de quando ela ainda tinha.
+private fun paresPorCategoriaMarcada(
+    problemas: Set<ProblemaDaSolicitacao>,
+    categorias: List<CategoriaDeProblema>,
+): List<List<ProblemaDaSolicitacao>> = categorias
+    .filter { categoria -> problemas.any { it.idCategoria == categoria.id } }
+    .map { categoria ->
+        if (categoria.subcategorias.isEmpty()) {
+            listOf(ProblemaDaSolicitacao(categoria.id, null))
+        } else {
+            categoria.subcategorias
+                .map { ProblemaDaSolicitacao(categoria.id, it.id) }
+                .filter { it in problemas }
+        }
+    }
 
 // Tipo de venda escolhido pelo usuário, e só ele: não há valor padrão nem regra por motivo (decisão da Netafim
 // de 18/11/2026, o tipo de venda é obrigatório em todo atendimento). Devolve nulo enquanto não houver escolha.
@@ -218,9 +255,31 @@ fun FormularioAbertura.limparParaOrigem(origem: OrigemAtendimento?): FormularioA
 fun FormularioAbertura.comCulturaAlternada(idCultura: Int): FormularioAbertura =
     copy(culturas = if (idCultura in culturas) culturas - idCultura else culturas + idCultura)
 
-// Mesma regra das culturas, para os problemas do catálogo.
-fun FormularioAbertura.comProblemaAlternado(problema: ProblemaDaSolicitacao): FormularioAbertura =
-    copy(problemas = if (problema in problemas) problemas - problema else problemas + problema)
+// Marca ou desmarca uma categoria de problema (o chip). Ao marcar entra o par sem subitem: é ele que guarda que a
+// categoria está marcada enquanto nenhum subitem foi escolhido, e é o que vai para a API nas categorias que não têm
+// subitem. Ao desmarcar saem todos os pares dela. As outras categorias não mudam.
+fun FormularioAbertura.comCategoriaAlternada(idCategoria: Int): FormularioAbertura {
+    val daCategoria = problemas.filter { it.idCategoria == idCategoria }.toSet()
+    val novos = if (daCategoria.isEmpty()) {
+        problemas + ProblemaDaSolicitacao(idCategoria, null)
+    } else {
+        problemas - daCategoria
+    }
+    return copy(problemas = novos)
+}
+
+// Marca ou desmarca um subitem, podendo haver vários da mesma categoria. O primeiro substitui o par sem subitem.
+// Ao desmarcar o último, o par sem subitem volta: tirar um subitem não é desistir da categoria, então o chip segue
+// marcado, à espera de outra escolha. Escolher um subitem de categoria desmarcada também a marca. As outras
+// categorias não mudam.
+fun FormularioAbertura.comSubitemAlternado(idCategoria: Int, idSubcategoria: Int): FormularioAbertura {
+    val par = ProblemaDaSolicitacao(idCategoria, idSubcategoria)
+    val semSubitem = ProblemaDaSolicitacao(idCategoria, null)
+    if (par !in problemas) return copy(problemas = problemas - semSubitem + par)
+    val restantes = problemas - par
+    val sobrouNaCategoria = restantes.any { it.idCategoria == idCategoria }
+    return copy(problemas = if (sobrouNaCategoria) restantes else restantes + semSubitem)
+}
 
 // Converte o formulário na solicitação que o repositório recebe. Só converte formulário válido para a
 // origem: a própria função roda validar antes e devolve nulo se houver qualquer erro, então não existe como
@@ -239,14 +298,17 @@ fun FormularioAbertura.comProblemaAlternado(problema: ProblemaDaSolicitacao): Fo
 // Pelo mesmo motivo, o Nº do projeto só vai em venda de projeto e os problemas só nos motivos com catálogo.
 // O contato é o da sessão quando ela tem um que serve, e o digitado quando não tem.
 // O texto digitado é aparado, que é o que o app deve enviar e o que validar mediu.
+// Com o catálogo informado (ver validar), só vão os problemas que existem nele, na ordem dele, e categoria sem o
+// subitem escolhido nunca chega à solicitação. Sem o catálogo, os pares do formulário vão como estão.
 fun comoSolicitacao(
     formulario: FormularioAbertura,
     id: String,
     origem: OrigemDaAbertura,
     abertoEm: Instant,
+    categorias: List<CategoriaDeProblema>? = null,
 ): SolicitacaoDeAbertura? {
     if (origem.origem == OrigemAtendimento.DESCONHECIDO) return null
-    if (!validar(formulario, origem.origem, origem.contatoDaSessao).valido) return null
+    if (!validar(formulario, origem.origem, origem.contatoDaSessao, categorias).valido) return null
     // Depois de validar, o motivo existe; o null aqui é só para o compilador.
     val motivo = formulario.motivo ?: return null
     val tipoVenda = tipoVendaEfetivo(formulario) ?: return null
@@ -269,6 +331,10 @@ fun comoSolicitacao(
         abertoEm = abertoEm,
         numeroProjetoBr = if (tipoVenda == TipoVenda.PROJETO) formulario.numeroProjetoBr.trim() else "",
         descricao = formulario.descricao.trim(),
-        problemas = if (motivo.temCatalogoDeProblemas()) formulario.problemas.toList() else emptyList(),
+        problemas = when {
+            !motivo.temCatalogoDeProblemas() -> emptyList()
+            categorias == null -> formulario.problemas.toList()
+            else -> paresPorCategoriaMarcada(formulario.problemas, categorias).flatten()
+        },
     )
 }

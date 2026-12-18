@@ -1,8 +1,10 @@
 package com.example.netafim.atendimento.dominio
 
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.TipoVenda
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -425,5 +427,109 @@ class FormularioAberturaTest {
         // Só contam os motivos reais (nulo e DESCONHECIDO não) combinados com os dois tipos de venda reais.
         val tiposReais = TipoVenda.entries.count { it != TipoVenda.DESCONHECIDO }
         assertEquals((MotivoAtendimento.entries.size - 1) * tiposReais, convertidos)
+    }
+
+    // ---- problemas conferidos com o catálogo
+
+    // Catálogo montado só para estes testes: uma categoria que pede subitem e uma que não tem nenhum.
+    private val bombeamento = CategoriaDeProblema(
+        id = 101,
+        nome = "Bombeamento",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(SubcategoriaDeProblema(1011, "Falta de pressão"), SubcategoriaDeProblema(1012, "Sucção")),
+    )
+    private val chaveDePartida = CategoriaDeProblema(102, "Chave de partida", MotivoAtendimento.POS_VENDA, emptyList())
+    private val catalogo = listOf(bombeamento, chaveDePartida)
+
+    private fun comProblemas(vararg pares: Pair<Int, Int?>) =
+        completo.copy(problemas = pares.map { ProblemaDaSolicitacao(it.first, it.second) }.toSet())
+
+    private fun validarComCatalogo(formulario: FormularioAbertura, categorias: List<CategoriaDeProblema>? = catalogo) =
+        validar(formulario, OrigemAtendimento.CLIENTE_FINAL, categorias = categorias)
+
+    private fun problemasEnviados(formulario: FormularioAbertura, categorias: List<CategoriaDeProblema>? = catalogo) =
+        comoSolicitacao(formulario, id, origemDoCliente, agora, categorias)?.problemas
+
+    @Test
+    fun categoriaComSubitensSemEscolhaFicaPendenteENaoViraSolicitacao() {
+        val formulario = comProblemas(101 to null)
+        val erros = validarComCatalogo(formulario)
+        assertEquals(ErroCampo.OBRIGATORIO, erros.subitens)
+        assertNull(erros.problemas)
+        assertFalse(erros.valido)
+        assertNull(problemasEnviados(formulario))
+    }
+
+    @Test
+    fun categoriaSemSubitensValeESaiComSubitemNulo() {
+        val formulario = comProblemas(102 to null)
+        assertTrue(validarComCatalogo(formulario).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(formulario))
+        // Um subitem que sobrou de quando a categoria tinha subitens não vai junto.
+        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(comProblemas(102 to 999)))
+    }
+
+    @Test
+    fun umaCategoriaPendenteEntreDuasBarraOEnvio() {
+        val formulario = comProblemas(101 to null, 102 to null)
+        assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(formulario).subitens)
+        assertNull(problemasEnviados(formulario))
+    }
+
+    @Test
+    fun subitemQueSaiuDoCatalogoContaComoPendente() {
+        assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(comProblemas(101 to 999)).subitens)
+        // Com outro subitem válido na mesma categoria, só o válido é enviado.
+        val formulario = comProblemas(101 to 999, 101 to 1012)
+        assertTrue(validarComCatalogo(formulario).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(101, 1012)), problemasEnviados(formulario))
+    }
+
+    @Test
+    fun categoriaForaDoCatalogoEIgnorada() {
+        val comValida = comProblemas(888 to null, 101 to 1011)
+        assertTrue(validarComCatalogo(comValida).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(101, 1011)), problemasEnviados(comValida))
+
+        val soEla = validarComCatalogo(comProblemas(888 to null))
+        assertEquals(ErroCampo.OBRIGATORIO, soEla.problemas)
+        assertNull(soEla.subitens)
+    }
+
+    @Test
+    fun semCatalogoNadaNovoEConferidoEComCatalogoVazioFaltaProblema() {
+        val pendente = comProblemas(101 to null)
+        assertTrue(validarComCatalogo(pendente, categorias = null).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(101, null)), problemasEnviados(pendente, categorias = null))
+
+        val vazio = validarComCatalogo(pendente, categorias = emptyList())
+        assertEquals(ErroCampo.OBRIGATORIO, vazio.problemas)
+        assertNull(vazio.subitens)
+    }
+
+    @Test
+    fun limiteDeProblemasContaSoOsParesQueVaoSerEnviados() {
+        val grande = CategoriaDeProblema(
+            id = 103,
+            nome = "Filtragem",
+            aplicavelA = MotivoAtendimento.POS_VENDA,
+            subcategorias = (1..LIMITE_DE_PROBLEMAS + 1).map { SubcategoriaDeProblema(2000 + it, "Item $it") },
+        )
+        val todos = grande.subcategorias.map { 103 to it.id }.toTypedArray<Pair<Int, Int?>>()
+        assertEquals(ErroCampo.MUITO_LONGO, validarComCatalogo(comProblemas(*todos), listOf(grande)).problemas)
+
+        // 30 válidos, mais um par de categoria que não existe e um subitem que saiu: nenhum dos dois conta.
+        val noLimite = comProblemas(*todos.take(LIMITE_DE_PROBLEMAS).toTypedArray(), 888 to null, 103 to 9999)
+        assertNull(validarComCatalogo(noLimite, listOf(grande)).problemas)
+        assertEquals(LIMITE_DE_PROBLEMAS, problemasEnviados(noLimite, listOf(grande))?.size)
+    }
+
+    @Test
+    fun motivoSemCatalogoIgnoraProblemasPendentes() {
+        val formulario = comProblemas(101 to null).copy(motivo = MotivoAtendimento.DUVIDAS)
+        val erros = validarComCatalogo(formulario)
+        assertNull(erros.problemas)
+        assertNull(erros.subitens)
+        assertEquals(emptyList<ProblemaDaSolicitacao>(), problemasEnviados(formulario))
     }
 }
