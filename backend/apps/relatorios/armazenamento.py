@@ -1,4 +1,4 @@
-"""Onde os arquivos das evidências e das assinaturas são gravados.
+"""Onde os arquivos das evidências, das assinaturas e dos PDFs do relatório são gravados.
 
 O contrato (docs/api/relatorios-openapi.yaml, x-decisoes) decide que o arquivo passa pela API e
 que o banco guarda só a ``storage_key``. O armazenamento definitivo (Object Storage, ADR-004)
@@ -9,8 +9,10 @@ só esta função, sem mexer nas rotas nem no banco.
 
 import logging
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.core import signing
 from django.core.files.storage import FileSystemStorage
 from django.db import Error as ErroDeBanco
 from django.db import connection, transaction
@@ -41,6 +43,48 @@ def existe(chave: str) -> bool:
     return _storage().exists(chave)
 
 
+def ler(chave: str) -> bytes:
+    """Conteúdo inteiro do arquivo da ``chave``. Usado para arquivos pequenos (PDF, assinatura e
+    foto do relatório); vídeo não passa por aqui."""
+    with _storage().open(chave, "rb") as arquivo:
+        return arquivo.read()
+
+
+def apagar(chave: str) -> None:
+    try:
+        _storage().delete(chave)
+    except OSError:
+        logger.exception("arquivo órfão: não foi possível apagar %s", chave)
+
+
+# ------------------------------------------------------------------ link temporário
+# Enquanto o arquivo fica numa pasta local, o link temporário é uma rota da própria API com um
+# token assinado pela SECRET_KEY (chave, nome do arquivo e hora de emissão). Com o Object
+# Storage definitivo, estas duas funções passam a devolver a URL pré-assinada do provedor.
+_SAL_DO_LINK = "relatorios.link-temporario"
+
+
+def validade_do_link() -> timedelta:
+    return timedelta(minutes=settings.RELATORIO_PDF_LINK_MINUTOS)
+
+
+def token_do_link(chave: str, nome_arquivo: str) -> str:
+    return signing.dumps({"chave": chave, "nome": nome_arquivo}, salt=_SAL_DO_LINK)
+
+
+def ler_token_do_link(token: str) -> tuple[str, str] | None:
+    """Chave e nome do arquivo de um token ainda válido; ``None`` se expirou ou foi alterado."""
+    try:
+        dados = signing.loads(token, salt=_SAL_DO_LINK, max_age=validade_do_link())
+    except signing.BadSignature:  # inclui SignatureExpired
+        return None
+    return dados["chave"], dados["nome"]
+
+
+def expiracao_do_link(agora: datetime) -> datetime:
+    return agora + validade_do_link()
+
+
 class TransacaoComArquivos:
     """Arquivos gravados e travas de uma transação (veja ``transacao_com_arquivos``)."""
 
@@ -64,12 +108,16 @@ class TransacaoComArquivos:
         self._gravados.append(chave)
         salvar(chave, arquivo)
 
+    def descartar(self, chave: str) -> None:
+        """Apaga um arquivo gravado nesta transação cuja parte no banco foi desfeita (savepoint),
+        enquanto o resto da transação continua."""
+        if chave in self._gravados:
+            self._gravados.remove(chave)
+        apagar(chave)
+
     def _apagar_gravados(self) -> None:
         for chave in self._gravados:
-            try:
-                _storage().delete(chave)
-            except OSError:
-                logger.exception("arquivo órfão: não foi possível apagar %s", chave)
+            apagar(chave)
 
     def _soltar_travas(self) -> None:
         try:

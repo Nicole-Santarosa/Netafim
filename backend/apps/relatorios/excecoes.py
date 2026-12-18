@@ -52,3 +52,11 @@ class TipoDeArquivoDiferente(ErroRegra):
             "tipo_de_midia_nao_suportado",
             f"O Content-Type precisa ser o mesmo registrado na evidência ({esperado}).",
         )
+
+
+class PdfEmGeracao(ErroRegra):
+    def __init__(self):
+        super().__init__(
+            "pdf_em_geracao",
+            "O relatório está finalizado, mas o PDF ainda não está pronto. Tente de novo depois.",
+        )

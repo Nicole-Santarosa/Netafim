@@ -1,9 +1,10 @@
-"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.4.0).
+"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.5.0).
 
 O banco é a fonte da verdade: RLS decide quem vê e quem altera, e os gatilhos decidem versão,
 hash da assinatura, finalização e a proteção do documento finalizado (migração 026). Este módulo
 só faz o que o banco não faz: idempotência pelos UUIDs do aparelho, concorrência otimista pela
-``versao``, geração da ``storage_key`` e conferência do arquivo recebido (tamanho e SHA-256).
+``versao``, geração da ``storage_key``, conferência do arquivo recebido (tamanho e SHA-256) e
+geração do PDF do relatório finalizado.
 
 As consultas são SQL direto porque as tabelas têm chave composta (relatorio_especialista) e
 colunas calculadas por gatilho; o Django não cria nem altera nenhuma delas. Os nomes de coluna
@@ -12,23 +13,30 @@ sempre como parâmetro (%s). Por isso o ``# noqa: S608``.
 """
 
 import hashlib
+import logging
 import tempfile
 from datetime import datetime
 from decimal import Decimal
 
 from django.core.files import File
-from django.db import connection
+from django.core.files.base import ContentFile
+from django.db import connection, transaction
+from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.contas.constantes import TipoOrganizacao
-from apps.relatorios import armazenamento
+from apps.relatorios import armazenamento, pdf
 from apps.relatorios.excecoes import (
     ArquivoGrandeDemais,
     ConflitoDeVersao,
     Duplicado,
+    PdfEmGeracao,
     SemPermissao,
     TipoDeArquivoDiferente,
 )
+from apps.relatorios.sinais import pdf_do_relatorio_gerado
+
+logger = logging.getLogger(__name__)
 
 MB = 1024 * 1024
 # Limites do contrato (x-decisoes): conferidos no registro dos metadados e no envio do arquivo.
@@ -92,6 +100,15 @@ COLUNAS_ASSINATURA = (
     "versao_relatorio_assinada",
     "conteudo_hash",
     "storage_key",
+)
+COLUNAS_PDF = (
+    "id_relatorio_pdf",
+    "id_relatorio",
+    "versao",
+    "storage_key",
+    "hash_arquivo",
+    "tamanho_bytes",
+    "data_geracao",
 )
 
 
@@ -331,8 +348,14 @@ def _trocar_especialistas(relatorio: dict, novos: list[dict], usuario) -> None:
             )
 
 
-def salvar_relatorio(id_atendimento, dados: dict, usuario) -> tuple[dict, bool]:
-    """Cria (``True`` no segundo valor) ou atualiza o rascunho. Idempotente pelo id_relatorio."""
+def salvar_relatorio(
+    id_atendimento, dados: dict, usuario, transacao: armazenamento.TransacaoComArquivos
+) -> tuple[dict, bool]:
+    """Cria (``True`` no segundo valor) ou atualiza o rascunho. Idempotente pelo id_relatorio.
+
+    Num relatório finalizado (só o Netafim Admin altera), uma mudança sobe a versão e gera o PDF
+    da versão nova.
+    """
     _exigir_atendimento_visivel(id_atendimento)
     atual = _relatorio_do_atendimento(id_atendimento, bloquear=True)
     campos = {c: dados[c] for c in CAMPOS_DO_RELATORIO if c in dados}
@@ -374,11 +397,17 @@ def salvar_relatorio(id_atendimento, dados: dict, usuario) -> tuple[dict, bool]:
         _trocar_especialistas(atual, dados["especialistas"], usuario)
     if "tipos_treinamento" in dados:
         _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"])
+    if atual["status"] == "finalizado":
+        gerar_pdf_se_pronto(id_atendimento, transacao)
     return _completo(_relatorio_do_atendimento(id_atendimento)), False
 
 
-def finalizar_relatorio(id_atendimento) -> dict:
-    """Pede ao banco para finalizar. Se faltar algo, o gatilho responde 23514 (vira 422)."""
+def finalizar_relatorio(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> dict:
+    """Pede ao banco para finalizar. Se faltar algo, o gatilho responde 23514 (vira 422).
+
+    Finalizado, gera o PDF se todos os arquivos das evidências já chegaram; senão, o PDF sai
+    quando chegar o último (``receber_arquivo``).
+    """
     _exigir_atendimento_visivel(id_atendimento)
     relatorio = _relatorio_do_atendimento(id_atendimento, bloquear=True)
     if relatorio is None:
@@ -406,6 +435,7 @@ def finalizar_relatorio(id_atendimento) -> dict:
                 [relatorio["id_relatorio"]],
             )
         relatorio = _relatorio_do_atendimento(id_atendimento)
+    gerar_pdf_se_pronto(id_atendimento, transacao)
     return _completo(relatorio)
 
 
@@ -532,6 +562,8 @@ def receber_arquivo(
             " where id_evidencia = %s",
             [id_evidencia],
         )
+    # Arquivo que chega depois da finalização pode ser o último que faltava para o PDF.
+    gerar_pdf_se_pronto(evidencia["id_atendimento"], transacao)
     return _evidencia(id_evidencia), True
 
 
@@ -616,3 +648,204 @@ def registrar_assinatura(
     if desenho:
         transacao.salvar(chave, imagem)
     return _sem_id_atendimento(_assinatura(dados["id_assinatura"])), True
+
+
+# --------------------------------------------------------------------------- PDF
+# Decisão do grupo no #57: o PDF é gerado pelo servidor depois da finalização. Cada versão do
+# relatório finalizado tem o seu PDF (uma linha em relatorio_pdf); os anteriores ficam guardados.
+# O PDF só sai quando todos os arquivos das evidências chegaram, porque as fotos entram nele.
+# Até lá, o GET do PDF responde 409 pdf_em_geracao.
+def chave_do_pdf(id_atendimento, versao: int) -> str:
+    return f"relatorios/{id_atendimento}/v{versao}.pdf"
+
+
+def nome_do_arquivo_pdf(protocolo: str, versao: int) -> str:
+    return f"relatorio-{protocolo}-v{versao}.pdf"
+
+
+def _pdf_da_versao(id_relatorio, versao: int) -> dict | None:
+    return _uma(
+        f"select {', '.join(COLUNAS_PDF)} from relatorio_pdf"  # noqa: S608
+        " where id_relatorio = %s and versao = %s order by id_relatorio_pdf desc limit 1",
+        id_relatorio,
+        versao,
+    )
+
+
+def _evidencias_pendentes(id_atendimento) -> bool:
+    return bool(
+        _uma(
+            "select 1 as ok from evidencia where id_atendimento = %s and deletado_em is null"
+            " and status_upload <> 'enviado' limit 1",
+            id_atendimento,
+        )
+    )
+
+
+def _dados_do_pdf(relatorio: dict) -> dict:
+    """Tudo o que o PDF mostra, lido com o ator da requisição (RLS)."""
+    id_atendimento = relatorio["id_atendimento"]
+    atendimento = _uma(
+        "select a.numero_protocolo, a.motivo, a.tipo_atendimento, a.nome_produtor,"
+        " a.nome_fazenda_informado, a.cidade, a.snapshot_cliente, a.snapshot_propriedade,"
+        " a.data_abertura, c.nome as nome_cliente, p.nome_fazenda"
+        " from atendimento a"
+        " left join cliente c on c.id_cliente = a.id_cliente"
+        " left join propriedade p on p.id_propriedade = a.id_propriedade"
+        " where a.id_atendimento = %s",
+        id_atendimento,
+    )
+    snapshot_cliente = atendimento["snapshot_cliente"] or {}
+    snapshot_propriedade = atendimento["snapshot_propriedade"] or {}
+    # O RLS de usuario só mostra alguns nomes a cada perfil; quem não aparece fica de fora.
+    especialistas = _linhas(
+        "select u.nome, e.papel from relatorio_especialista e"
+        " join usuario u on u.id_usuario = e.id_usuario"
+        " where e.id_relatorio = %s and e.deletado_em is null order by e.papel desc, u.nome",
+        relatorio["id_relatorio"],
+    )
+    tipos = _linhas(
+        "select t.nome from atendimento_tipo_treinamento a"
+        " join tipo_treinamento t on t.id_tipo_treinamento = a.id_tipo_treinamento"
+        " where a.id_atendimento = %s and a.deletado_em is null order by t.nome",
+        id_atendimento,
+    )
+    return {
+        "protocolo": atendimento["numero_protocolo"],
+        "motivo": atendimento["motivo"],
+        "tipo_atendimento": atendimento["tipo_atendimento"],
+        "cliente": snapshot_cliente.get("nome")
+        or atendimento["nome_cliente"]
+        or atendimento["nome_produtor"],
+        "fazenda": snapshot_propriedade.get("nome_fazenda")
+        or atendimento["nome_fazenda"]
+        or atendimento["nome_fazenda_informado"],
+        "cidade": atendimento["cidade"],
+        "data_abertura": atendimento["data_abertura"],
+        "data_finalizacao": relatorio["data_finalizacao"],
+        "versao": relatorio["versao"],
+        "relatorio": relatorio,
+        "especialistas": especialistas,
+        "tipos_treinamento": [t["nome"] for t in tipos],
+        "evidencias": _evidencias(id_atendimento),
+        "assinaturas": _assinaturas(id_atendimento),
+        "gerado_em": timezone.now(),
+    }
+
+
+def _ler_arquivo_ou_nada(chave: str) -> bytes | None:
+    try:
+        return armazenamento.ler(chave)
+    except OSError:
+        logger.warning("arquivo do relatório não encontrado no armazenamento: %s", chave)
+        return None
+
+
+def gerar_pdf_se_pronto(
+    id_atendimento, transacao: armazenamento.TransacaoComArquivos
+) -> dict | None:
+    """Gera o PDF da versão atual do relatório finalizado, se ainda não existe e se pode.
+
+    Devolve a linha de relatorio_pdf da versão atual, ou ``None`` quando o relatório não está
+    finalizado, quando falta arquivo de evidência ou quando a geração falhou. A falha não
+    derruba a operação que chamou (finalizar, enviar arquivo, ler o PDF): a geração roda num
+    savepoint, é registrada no log e tentada de novo na próxima oportunidade. O receptor de
+    ``pdf_do_relatorio_gerado`` roda dentro do mesmo savepoint (veja ``sinais.py``).
+    """
+    relatorio = _relatorio_do_atendimento(id_atendimento)
+    if relatorio is None or relatorio["status"] != "finalizado":
+        return None
+    # Duas requisições ao mesmo tempo (finalizar e enviar o último arquivo) geram um PDF só.
+    transacao.travar(f"pdf-do-relatorio:{relatorio['id_relatorio']}")
+    relatorio = _relatorio_do_atendimento(id_atendimento)
+    existente = _pdf_da_versao(relatorio["id_relatorio"], relatorio["versao"])
+    if existente is not None:
+        return existente
+    if _evidencias_pendentes(id_atendimento):
+        return None
+
+    chave = chave_do_pdf(id_atendimento, relatorio["versao"])
+    try:
+        with transaction.atomic():
+            conteudo = pdf.montar_pdf(_dados_do_pdf(relatorio), _ler_arquivo_ou_nada)
+            transacao.salvar(chave, ContentFile(conteudo))
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into relatorio_pdf (id_relatorio, versao, storage_key, hash_arquivo,"
+                    " tamanho_bytes) values (%s, %s, %s, %s, %s) returning id_relatorio_pdf",
+                    [
+                        relatorio["id_relatorio"],
+                        relatorio["versao"],
+                        chave,
+                        hashlib.sha256(conteudo).hexdigest(),
+                        len(conteudo),
+                    ],
+                )
+                id_relatorio_pdf = cursor.fetchone()[0]
+            pdf_do_relatorio_gerado.send(
+                sender=__name__,
+                id_relatorio_pdf=id_relatorio_pdf,
+                id_atendimento=id_atendimento,
+                versao=relatorio["versao"],
+            )
+    except Exception:
+        logger.exception("não foi possível gerar o PDF do relatório %s", relatorio["id_relatorio"])
+        transacao.descartar(chave)
+        return None
+    return _pdf_da_versao(relatorio["id_relatorio"], relatorio["versao"])
+
+
+def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> tuple[dict, str]:
+    """PDF da versão atual e o nome do arquivo para download (rota GET .../relatorio/pdf).
+
+    404 se o atendimento não é visível ou o relatório não existe ou não foi finalizado; 409
+    ``pdf_em_geracao`` se ainda falta arquivo de evidência ou a geração falhou. Se o PDF não
+    tiver sido gerado antes (por exemplo, uma falha na finalização), esta chamada tenta de novo.
+    """
+    _exigir_atendimento_visivel(id_atendimento)
+    relatorio = _relatorio_do_atendimento(id_atendimento)
+    if relatorio is None or relatorio["status"] != "finalizado":
+        raise NotFound("O relatório deste atendimento ainda não foi finalizado.")
+    gerado = _pdf_da_versao(relatorio["id_relatorio"], relatorio["versao"])
+    if gerado is None:
+        gerado = gerar_pdf_se_pronto(id_atendimento, transacao)
+    if gerado is None:
+        raise PdfEmGeracao()
+    protocolo = _uma(
+        "select numero_protocolo from atendimento where id_atendimento = %s", id_atendimento
+    )["numero_protocolo"]
+    return gerado, nome_do_arquivo_pdf(protocolo, gerado["versao"])
+
+
+def pdf_mais_recente(id_atendimento) -> dict | None:
+    """PDF mais recente do atendimento, para outros módulos (por exemplo, o envio ao cliente).
+
+    Devolve ``id_relatorio_pdf`` (a FK de envio_comunicacao), ``id_relatorio``, ``versao``,
+    ``storage_key``, ``hash_arquivo``, ``tamanho_bytes`` e ``data_geracao``, ou ``None`` se o
+    atendimento ainda não tem PDF. Só lê: não gera. A leitura passa pelo RLS do ator atual.
+    """
+    return _uma(
+        f"select {', '.join(f'p.{c}' for c in COLUNAS_PDF)} from relatorio_pdf p"  # noqa: S608
+        " join relatorio_atendimento r on r.id_relatorio = p.id_relatorio"
+        " where r.id_atendimento = %s and r.deletado_em is null"
+        " order by p.versao desc, p.id_relatorio_pdf desc limit 1",
+        id_atendimento,
+    )
+
+
+def ler_pdf(id_relatorio_pdf: int) -> bytes:
+    """Bytes do PDF, para anexar no e-mail ou mandar como documento no WhatsApp.
+
+    Confere o SHA-256 gravado; ``NotFound`` se o registro não existe ou o RLS não deixa ver, e
+    ``ValueError`` se o arquivo guardado não bate com o hash.
+    """
+    registro = _uma(
+        "select storage_key, hash_arquivo from relatorio_pdf where id_relatorio_pdf = %s",
+        id_relatorio_pdf,
+    )
+    if registro is None:
+        raise NotFound("PDF do relatório não encontrado.")
+    conteudo = armazenamento.ler(registro["storage_key"])
+    if hashlib.sha256(conteudo).hexdigest() != registro["hash_arquivo"].strip():
+        raise ValueError(f"o arquivo do PDF {id_relatorio_pdf} não bate com o hash gravado")
+    return conteudo
