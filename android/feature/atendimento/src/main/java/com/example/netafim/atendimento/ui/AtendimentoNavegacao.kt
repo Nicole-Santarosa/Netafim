@@ -294,6 +294,8 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
         else -> AbrirAtendimentoTela(
             formulario = formulario,
             origem = origemAtual.origem,
+            // A origem só traz contato quando o telefone do cadastro serve. Sem ele, a tela precisa pedir um.
+            pedeContato = origemAtual.contatoDaSessao == null,
             erros = erros,
             culturas = culturas,
             distribuidores = distribuidores,

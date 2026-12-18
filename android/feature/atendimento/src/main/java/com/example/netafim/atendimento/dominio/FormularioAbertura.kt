@@ -93,6 +93,13 @@ data class ErrosFormulario(
 fun MotivoAtendimento?.temCatalogoDeProblemas(): Boolean =
     this == MotivoAtendimento.POS_VENDA || this == MotivoAtendimento.DIGITAL_FARMING
 
+// Diz se a descrição deste motivo é uma necessidade, e não um problema ou uma dúvida. Entrega técnica e Treinamento
+// são pedidos de serviço, e neles a API recebe o texto em necessidade; nos outros motivos da abertura, em
+// descricao_problema. Quem escolhe a chave ao montar o corpo é o repositório do app. Aqui a mesma divisão serve para a
+// tela pedir o texto com o nome certo, então as duas precisam mudar juntas.
+fun MotivoAtendimento.pedeNecessidade(): Boolean =
+    this == MotivoAtendimento.ENTREGA_TECNICA || this == MotivoAtendimento.TREINAMENTO
+
 // Valida o formulário para a origem de quem está abrindo. Motivo, cidade, cultura, contato e tipo de venda valem
 // para todas as origens; o resto é cobrado só da origem a que pertence. O distribuidor não é cobrado de
 // nenhuma: é opcional, e o cliente final sem ele abre o atendimento normalmente. Campo que não é da origem é ignorado, mesmo que

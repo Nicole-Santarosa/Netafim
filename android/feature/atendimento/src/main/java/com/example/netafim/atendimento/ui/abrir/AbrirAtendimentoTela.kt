@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.netafim.atendimento.R
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
@@ -60,8 +61,11 @@ import com.example.netafim.atendimento.dominio.LIMITE_CIDADE
 import com.example.netafim.atendimento.dominio.LIMITE_CONTATO
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_FAZENDA
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_PRODUTOR
+import com.example.netafim.atendimento.dominio.LIMITE_NUMERO_PROJETO_BR
 import com.example.netafim.atendimento.dominio.comCulturaAlternada
 import com.example.netafim.atendimento.dominio.comMotivo
+import com.example.netafim.atendimento.dominio.comTipoVenda
+import com.example.netafim.atendimento.dominio.pedeNecessidade
 import com.example.netafim.atendimento.dominio.tipoVendaEfetivo
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
@@ -85,10 +89,13 @@ import com.example.netafim.core.modelo.TipoVenda
 // formulário de solicitação da Netafim). "enviando" desabilita o botão e os campos enquanto a solicitação
 // está a caminho. "erro" é o do último envio (nulo quando não há), separado dos erros por campo: é o que o
 // repositório ou a sessão recusaram depois que o formulário já estava válido.
+// "pedeContato" é verdadeiro quando o cadastro de quem está logado não tem um telefone que sirva de contato. Quem
+// decide é o chamador, que conhece a sessão; a tela só mostra ou esconde o campo.
 @Composable
 fun AbrirAtendimentoTela(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento,
+    pedeContato: Boolean,
     erros: ErrosFormulario,
     culturas: List<Cultura>,
     distribuidores: List<Distribuidor>,
@@ -116,13 +123,37 @@ fun AbrirAtendimentoTela(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // A ordem segue o formulário de solicitação da Netafim de cada origem:
+            // O tipo de venda abre o formulário em todas as origens, com o Nº do projeto logo abaixo quando é Projeto.
+            // Depois vem o que é de cada origem, na ordem do formulário de solicitação da Netafim:
             // - cliente final: distribuidor, cidade, nome da fazenda, cultura e motivo;
             // - distribuidor: nome do produtor, cidade, cultura e motivo;
             // - Netafim: área ou setor, nome do produtor, cidade, cultura e motivo.
-            // Contato e tipo de venda vêm depois em todas, como já estavam.
+            // O fim volta a ser igual para todas: a descrição, que depende do motivo e por isso fica abaixo dele, e o
+            // contato, só para quem não tem um telefone que sirva no cadastro.
             val ehCliente = origem == OrigemAtendimento.CLIENTE_FINAL
             val ehNetafim = origem == OrigemAtendimento.NETAFIM
+            // Aparece em todos os motivos e começa sem nenhuma opção marcada. comTipoVenda, e não um copy direto,
+            // porque sair de Projeto também apaga o Nº do projeto, que deixa de existir na tela.
+            SecaoTipoVenda(
+                escolhido = tipoVendaEfetivo(formulario),
+                erro = erros.tipoVenda,
+                habilitado = habilitado,
+                aoEscolher = { aoAlterar(formulario.comTipoVenda(it)) },
+            )
+            // Nº do projeto: só existe em venda de projeto e é opcional. O único erro possível é passar do limite.
+            if (formulario.tipoVenda == TipoVenda.PROJETO) {
+                CampoDeTexto(
+                    rotulo = stringResource(R.string.atendimento_abrir_numero_projeto_br),
+                    valor = formulario.numeroProjetoBr,
+                    aoMudar = { aoAlterar(formulario.copy(numeroProjetoBr = it)) },
+                    erro = erros.numeroProjetoBr,
+                    textoObrigatorio = null,
+                    limite = LIMITE_NUMERO_PROJETO_BR,
+                    teclado = KeyboardType.Text,
+                    acao = ImeAction.Next,
+                    habilitado = habilitado,
+                )
+            }
             if (ehCliente) {
                 CampoDistribuidor(
                     distribuidores = distribuidores,
@@ -191,24 +222,41 @@ fun AbrirAtendimentoTela(
                 habilitado = habilitado,
                 aoEscolher = { aoAlterar(formulario.comMotivo(it)) },
             )
-            CampoDeTexto(
-                rotulo = stringResource(R.string.atendimento_abrir_contato),
-                valor = formulario.contato,
-                aoMudar = { aoAlterar(formulario.copy(contato = it)) },
-                erro = erros.contato,
-                textoObrigatorio = R.string.atendimento_abrir_erro_contato,
-                limite = LIMITE_CONTATO,
-                teclado = KeyboardType.Phone,
-                acao = ImeAction.Done,
-                habilitado = habilitado,
-            )
-            // Tipo de venda aparece em todos os motivos e começa sem nenhuma opção marcada.
-            SecaoTipoVenda(
-                escolhido = tipoVendaEfetivo(formulario),
-                erro = erros.tipoVenda,
-                habilitado = habilitado,
-                aoEscolher = { aoAlterar(formulario.copy(tipoVenda = it)) },
-            )
+            // Descrição: só depois de escolher o motivo, porque é ele que diz o que descrever (o problema, a dúvida ou
+            // a necessidade). Trocar de motivo muda o rótulo e mantém o texto já digitado.
+            val motivo = formulario.motivo
+            if (motivo != null) {
+                CampoDeTexto(
+                    rotulo = stringResource(rotuloDaDescricao(motivo)),
+                    valor = formulario.descricao,
+                    aoMudar = { aoAlterar(formulario.copy(descricao = it)) },
+                    erro = erros.descricao,
+                    textoObrigatorio = erroDaDescricao(motivo),
+                    // A descrição não tem limite de tamanho, nem no domínio nem na API. O único erro dela é o de
+                    // obrigatório, então o limite não entra na mensagem.
+                    limite = 0,
+                    teclado = KeyboardType.Text,
+                    // Em várias linhas a tecla de ação do teclado quebra a linha, em vez de ir para o próximo campo.
+                    acao = ImeAction.Default,
+                    habilitado = habilitado,
+                    alturaMinima = ALTURA_DA_DESCRICAO,
+                )
+            }
+            // Contato: some quando o telefone do cadastro já serve. Nesse caso é ele que vai na solicitação, e pedir
+            // de novo seria cobrar um dado que o app já tem.
+            if (pedeContato) {
+                CampoDeTexto(
+                    rotulo = stringResource(R.string.atendimento_abrir_contato),
+                    valor = formulario.contato,
+                    aoMudar = { aoAlterar(formulario.copy(contato = it)) },
+                    erro = erros.contato,
+                    textoObrigatorio = R.string.atendimento_abrir_erro_contato,
+                    limite = LIMITE_CONTATO,
+                    teclado = KeyboardType.Phone,
+                    acao = ImeAction.Done,
+                    habilitado = habilitado,
+                )
+            }
             // Erro do envio logo acima do botão, depois de todos os campos: aparecer aqui não move nenhum campo.
             if (erro != null) {
                 AvisoDeErro(erro = erro, aoDispensar = aoDispensarErro)
@@ -218,10 +266,31 @@ fun AbrirAtendimentoTela(
     }
 }
 
-// Texto do erro de um campo. O limite entra na mensagem de "muito longo".
+// Altura mínima da caixa da descrição, a do wireframe. Com mais texto ela cresce.
+private val ALTURA_DA_DESCRICAO = 96.dp
+
+// Nome do campo de descrição em cada motivo. A divisão entre necessidade e o resto é a do domínio, a mesma que decide
+// em que campo da API o texto vai. Dúvidas vai junto com os problemas na API, mas para quem preenche é outra pergunta.
+@StringRes
+private fun rotuloDaDescricao(motivo: MotivoAtendimento): Int = when {
+    motivo.pedeNecessidade() -> R.string.atendimento_abrir_descricao_necessidade
+    motivo == MotivoAtendimento.DUVIDAS -> R.string.atendimento_abrir_descricao_duvida
+    else -> R.string.atendimento_abrir_descricao_problema
+}
+
+// Erro da descrição vazia, com a mesma divisão do rótulo, para a mensagem repetir o nome que está acima do campo.
+@StringRes
+private fun erroDaDescricao(motivo: MotivoAtendimento): Int = when {
+    motivo.pedeNecessidade() -> R.string.atendimento_abrir_erro_descricao_necessidade
+    motivo == MotivoAtendimento.DUVIDAS -> R.string.atendimento_abrir_erro_descricao_duvida
+    else -> R.string.atendimento_abrir_erro_descricao_problema
+}
+
+// Texto do erro de um campo. O limite entra na mensagem de "muito longo". Campo opcional não tem mensagem de
+// obrigatório (nulo), porque a validação nunca aponta esse erro nele.
 @Composable
-private fun textoDoErro(erro: ErroCampo, @StringRes obrigatorio: Int, limite: Int): String = when (erro) {
-    ErroCampo.OBRIGATORIO -> stringResource(obrigatorio)
+private fun textoDoErro(erro: ErroCampo, @StringRes obrigatorio: Int?, limite: Int): String = when (erro) {
+    ErroCampo.OBRIGATORIO -> obrigatorio?.let { stringResource(it) }.orEmpty()
     ErroCampo.MUITO_LONGO -> stringResource(R.string.atendimento_abrir_erro_muito_longo, limite)
 }
 
@@ -322,30 +391,36 @@ private fun SecaoCulturas(
     }
 }
 
-// Campo de texto de uma linha com o rótulo acima. O rótulo, o campo e a mensagem de erro formam um
+// Campo de texto com o rótulo acima. O rótulo, o campo e a mensagem de erro formam um
 // só item para o leitor de tela (mergeDescendants): ele lê o rótulo, o campo de edição e o erro juntos.
+// textoObrigatorio é a mensagem do campo vazio. Nulo quer dizer campo opcional, e aí o rótulo sai sem o asterisco.
+// alturaMinima é só para texto longo: com ela o campo aceita várias linhas, começa nessa altura e cresce com o que
+// for digitado. Sem ela é o campo de uma linha, na altura padrão.
 @Composable
 private fun CampoDeTexto(
     rotulo: String,
     valor: String,
     aoMudar: (String) -> Unit,
     erro: ErroCampo?,
-    @StringRes textoObrigatorio: Int,
+    @StringRes textoObrigatorio: Int?,
     limite: Int,
     teclado: KeyboardType,
     acao: ImeAction,
     habilitado: Boolean,
+    alturaMinima: Dp? = null,
 ) {
     Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Rotulo(rotulo)
+        Rotulo(rotulo, obrigatorio = textoObrigatorio != null)
         Spacer(Modifier.size(8.dp))
         TextField(
             value = valor,
             onValueChange = aoMudar,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (alturaMinima != null) Modifier.heightIn(min = alturaMinima) else Modifier),
             enabled = habilitado,
             isError = erro != null,
-            singleLine = true,
+            singleLine = alturaMinima == null,
             shape = formaDoCampo,
             colors = coresDoCampo(),
             keyboardOptions = KeyboardOptions(keyboardType = teclado, imeAction = acao),
@@ -540,6 +615,8 @@ private val formularioPreenchido = FormularioAbertura(
     contato = "14999990000",
     idDistribuidor = 11,
     tipoVenda = TipoVenda.PROJETO,
+    numeroProjetoBr = "BR-12345",
+    descricao = "O controlador perde a conexão toda noite.",
 )
 
 // Formulários preenchidos do distribuidor e da Netafim, cada um só com os campos da sua origem.
@@ -550,6 +627,7 @@ private val formularioDoDistribuidor = FormularioAbertura(
     contato = "14988880000",
     nomeProdutor = "José da Silva",
     tipoVenda = TipoVenda.VENDA_REGULAR,
+    descricao = "Vazamento no cavalete do setor 2.",
 )
 private val formularioDaNetafim = FormularioAbertura(
     motivo = MotivoAtendimento.TREINAMENTO,
@@ -559,12 +637,14 @@ private val formularioDaNetafim = FormularioAbertura(
     nomeProdutor = "Maria Souza",
     areaSetor = AreaDoSetor.ENGENHARIA,
     tipoVenda = TipoVenda.PROJETO,
+    descricao = "Treinar a equipe na limpeza dos filtros.",
 )
 
 @Composable
 private fun TelaDePreview(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento = OrigemAtendimento.CLIENTE_FINAL,
+    pedeContato: Boolean = true,
     erros: ErrosFormulario = ErrosFormulario(),
     enviando: Boolean = false,
     erro: ErroAoSalvar? = null,
@@ -573,6 +653,7 @@ private fun TelaDePreview(
         AbrirAtendimentoTela(
             formulario = formulario,
             origem = origem,
+            pedeContato = pedeContato,
             erros = erros,
             culturas = culturasDoPreview,
             distribuidores = distribuidoresDoPreview,
@@ -586,19 +667,19 @@ private fun TelaDePreview(
     }
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoVazioPreview() {
     TelaDePreview(formulario = FormularioAbertura())
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoPreenchidoPreview() {
     TelaDePreview(formulario = formularioPreenchido)
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoComErrosPreview() {
     TelaDePreview(
@@ -618,7 +699,7 @@ private fun AbrirAtendimentoComErrosPreview() {
 // Erros dos campos novos com o resto preenchido: cultura e tipo de venda sem escolha, e cidade e nome
 // da fazenda passando do limite, para conferir a mensagem de "muito longo" com 100 e 150. O distribuidor
 // fica sem escolha de propósito: é opcional e não gera erro.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoErrosDosCamposNovosPreview() {
     TelaDePreview(
@@ -639,27 +720,32 @@ private fun AbrirAtendimentoErrosDosCamposNovosPreview() {
 }
 
 // Formulário válido, mas o envio voltou sem permissão (usuário de cliente sem empresa, por exemplo).
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoComErroNoEnvioPreview() {
     TelaDePreview(formulario = formularioPreenchido, erro = ErroAoSalvar.SemPermissao)
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoEnviandoPreview() {
     TelaDePreview(formulario = formularioPreenchido, enviando = true)
 }
 
-// Abertura pelo distribuidor: nome do produtor no lugar da fazenda e sem escolha de distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+// Abertura pelo distribuidor: nome do produtor no lugar da fazenda e sem escolha de distribuidor. Este usuário tem
+// telefone no cadastro, então o contato não aparece e a descrição é o último campo.
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoDistribuidorPreview() {
-    TelaDePreview(formulario = formularioDoDistribuidor, origem = OrigemAtendimento.DISTRIBUIDOR)
+    TelaDePreview(
+        formulario = formularioDoDistribuidor,
+        origem = OrigemAtendimento.DISTRIBUIDOR,
+        pedeContato = false,
+    )
 }
 
 // Abertura pela Netafim: área ou setor e nome do produtor, sem fazenda e sem distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoNetafimPreview() {
     TelaDePreview(formulario = formularioDaNetafim, origem = OrigemAtendimento.NETAFIM)
@@ -667,7 +753,7 @@ private fun AbrirAtendimentoNetafimPreview() {
 
 // O que o validar devolve para o formulário vazio da Netafim: a área e o nome do produtor aparecem com erro
 // junto dos campos comuns, e nada de fazenda nem de distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoNetafimComErrosPreview() {
     TelaDePreview(

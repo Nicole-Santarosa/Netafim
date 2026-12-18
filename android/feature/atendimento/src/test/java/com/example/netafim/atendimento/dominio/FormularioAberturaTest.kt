@@ -533,6 +533,17 @@ class FormularioAberturaTest {
         assertEquals(emptyList<ProblemaDaSolicitacao>(), problemasEnviados(formulario))
     }
 
+    // ---- descrição por motivo
+
+    // A divisão é a do contrato da API: só estes dois motivos mandam o texto em necessidade.
+    @Test
+    fun soEntregaTecnicaETreinamentoPedemNecessidade() {
+        assertEquals(
+            listOf(MotivoAtendimento.ENTREGA_TECNICA, MotivoAtendimento.TREINAMENTO),
+            MotivoAtendimento.motivosDoCliente.filter { it.pedeNecessidade() },
+        )
+    }
+
     // ---- catálogo do motivo
 
     private val controlador =

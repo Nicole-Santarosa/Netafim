@@ -83,6 +83,14 @@
     <string name="atendimento_abrir_erro_nome_produtor">Informe o nome do produtor</string>
     <string name="atendimento_abrir_area_setor">Área / setor</string>
     <string name="atendimento_abrir_erro_area_setor">Escolha a área ou setor</string>
+    <string name="atendimento_abrir_numero_projeto_br">Nº do projeto (BR)</string>
+    <!-- A descrição é um campo só, e o rótulo e o erro mudam com o motivo -->
+    <string name="atendimento_abrir_descricao_problema">Descrição do problema</string>
+    <string name="atendimento_abrir_descricao_duvida">Descrição da dúvida</string>
+    <string name="atendimento_abrir_descricao_necessidade">Descreva brevemente a necessidade</string>
+    <string name="atendimento_abrir_erro_descricao_problema">Informe a descrição do problema</string>
+    <string name="atendimento_abrir_erro_descricao_duvida">Informe a descrição da dúvida</string>
+    <string name="atendimento_abrir_erro_descricao_necessidade">Descreva a necessidade</string>
 
     <!-- Escolha dos problemas do catálogo (categoria e subitem) -->
     <string name="atendimento_problemas_subitem">Subitem de %1$s</string>
