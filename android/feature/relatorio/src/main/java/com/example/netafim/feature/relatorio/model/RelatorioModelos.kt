@@ -223,6 +223,18 @@ data class OpcaoTipoTreinamento(
     val nome: String
 )
 
+/**
+ * Usuário logado, como o módulo precisa dele. É entregue de fora, para o módulo não depender
+ * do módulo de acesso.
+ */
+data class UsuarioDoRelatorio(
+    val id: Int,
+    val nome: String,
+    // Só quem é da Netafim ou de um distribuidor pode ser o responsável sem técnico atribuído.
+    // Sem valor padrão de propósito: quem entrega o usuário tem de dizer.
+    val daNetafimOuDistribuidor: Boolean
+)
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
@@ -266,5 +278,17 @@ data class RelatorioUiState(
     // propósito: os atualizarX, selecionarEtapa e voltarEtapa não mexem nele, então o aviso
     // continua na tela mesmo que o usuário edite outros campos. Só some quando um motivo
     // válido é definido (iniciarRelatorio com código válido ou atualizarMotivo).
-    val erroMotivo: String? = null
-)
+    val erroMotivo: String? = null,
+    val usuarioLogado: UsuarioDoRelatorio? = null,
+    // Falso até a tela entregar o usuário (definirUsuario). Enquanto for falso, a assinatura do
+    // especialista mostra "carregando" em vez do aviso de bloqueio, que piscaria no primeiro frame.
+    val usuarioDefinido: Boolean = false,
+    // Id do especialista responsável (ver idDoResponsavel). Nulo quando não dá para saber quem é.
+    val idResponsavel: Int? = null,
+    // Verdadeiro quando não há técnico e o usuário logado não pode assumir o lugar dele: o
+    // atendimento fica sem responsável, e a tela explica por quê.
+    val semResponsavel: Boolean = false
+) {
+    val podeAssinarComoEspecialista: Boolean
+        get() = usuarioLogado != null && usuarioLogado.id == idResponsavel
+}
