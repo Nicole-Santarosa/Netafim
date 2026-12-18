@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
 import com.example.netafim.feature.relatorio.domain.ValidadorRelatorio
 import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
+import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
 import com.example.netafim.feature.relatorio.model.FormaAssinatura
@@ -84,10 +85,16 @@ class RelatorioViewModel(
                                 ev.copy(disponivel = ok)
                             }
                         )
-                        _uiState.update {
-                            it.copy(
-                                rascunho = rascunhoSaneado,
+                        _uiState.update { atual ->
+                            // Com o catálogo pronto, tipos que saíram do cadastro são desmarcados
+                            // e a pessoa é avisada. Sem catálogo, os ids ficam guardados até ele
+                            // chegar (ver definirCatalogoTiposTreinamento).
+                            val (tiposValidos, descartou) =
+                                filtrarPeloCatalogo(rascunhoSaneado.tiposTreinamentoIds, atual.catalogoTiposTreinamento)
+                            atual.copy(
+                                rascunho = rascunhoSaneado.copy(tiposTreinamentoIds = tiposValidos),
                                 mensagemErro = null,
+                                mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso,
                                 salvoComSucesso = false
                             )
                         }
@@ -120,19 +127,42 @@ class RelatorioViewModel(
         _uiState.update { it.copy(rascunho = it.rascunho.copy(tipoAtendimento = valor), mensagemErro = null, salvoComSucesso = false) }
     }
 
-    // Recebe a lista de tipos de treinamento de fora do módulo e a grava no estado. Qualquer id
-    // que já estava marcado no rascunho e não existe mais na nova lista é descartado, para o
-    // relatório não guardar um tipo que a pessoa nem consegue ver.
-    fun definirOpcoesTipoTreinamento(opcoes: List<OpcaoTipoTreinamento>) {
-        val idsValidos = opcoes.map { it.id }.toSet()
+    // Recebe o catálogo oficial de fora do módulo e o grava no estado.
+    // - Pronto: qualquer id marcado que não existe no catálogo é desmarcado, com aviso, para o
+    //   relatório não guardar um tipo que a pessoa nem consegue ver nem um id que o banco recusaria.
+    // - Carregando ou indisponível: os ids marcados são mantidos. Assim um rascunho recuperado
+    //   antes de o catálogo chegar não perde a escolha da pessoa.
+    fun definirCatalogoTiposTreinamento(catalogo: EstadoCatalogoTiposTreinamento) {
         _uiState.update { atual ->
+            val (tiposValidos, descartou) = filtrarPeloCatalogo(atual.rascunho.tiposTreinamentoIds, catalogo)
             atual.copy(
-                opcoesTipoTreinamento = opcoes,
-                rascunho = atual.rascunho.copy(
-                    tiposTreinamentoIds = atual.rascunho.tiposTreinamentoIds.filter { it in idsValidos }.toSet()
-                )
+                catalogoTiposTreinamento = catalogo,
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = tiposValidos),
+                mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso
             )
         }
+    }
+
+    // Atalho para quem já tem a lista pronta. Lista vazia equivale a catálogo indisponível.
+    fun definirOpcoesTipoTreinamento(opcoes: List<OpcaoTipoTreinamento>) {
+        definirCatalogoTiposTreinamento(
+            if (opcoes.isEmpty()) {
+                EstadoCatalogoTiposTreinamento.Indisponivel
+            } else {
+                EstadoCatalogoTiposTreinamento.Disponivel(opcoes)
+            }
+        )
+    }
+
+    // Devolve os ids que continuam valendo e se algum foi descartado. Só filtra com o catálogo pronto.
+    private fun filtrarPeloCatalogo(
+        ids: Set<Int>,
+        catalogo: EstadoCatalogoTiposTreinamento
+    ): Pair<Set<Int>, Boolean> {
+        if (catalogo !is EstadoCatalogoTiposTreinamento.Disponivel) return ids to false
+        val existentes = catalogo.opcoes.map { it.id }.toSet()
+        val validos = ids.filter { it in existentes }.toSet()
+        return validos to (validos.size != ids.size)
     }
 
     // Marca o tipo se ainda não estava marcado e desmarca se já estava. Um id que não está na
@@ -346,16 +376,25 @@ class RelatorioViewModel(
         return true
     }
 
-    // Treinamento exige ao menos um tipo marcado, e os tipos só existem se a lista chegou. Sem
-    // a lista a pessoa não tem o que marcar, então o relatório não anda e nada é enviado.
-    // Devolve true quando o chamador deve parar.
+    // Treinamento exige ao menos um tipo marcado, e os tipos só existem se o catálogo chegou.
+    // Sem o catálogo a pessoa não tem o que marcar, então o relatório não anda e nada é enviado.
+    // Com o catálogo pronto, nenhum id fora dele passa (o banco recusaria). A regra de "ao menos
+    // um tipo" fica no ValidadorRelatorio. Devolve true quando o chamador deve parar.
     private fun recusarTreinamentoSemLista(): Boolean {
         val atual = _uiState.value
         if (atual.rascunho.motivo != MotivoAtendimento.TREINAMENTO) return false
-        if (atual.opcoesTipoTreinamento.isNotEmpty()) return false
+        val mensagem = when (val catalogo = atual.catalogoTiposTreinamento) {
+            EstadoCatalogoTiposTreinamento.Carregando -> MENSAGEM_LISTA_TIPOS_TREINAMENTO_CARREGANDO
+            EstadoCatalogoTiposTreinamento.Indisponivel -> MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL
+            is EstadoCatalogoTiposTreinamento.Disponivel -> {
+                val existentes = catalogo.opcoes.map { it.id }.toSet()
+                if (atual.rascunho.tiposTreinamentoIds.all { it in existentes }) return false
+                MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
+            }
+        }
         _uiState.update {
             it.copy(
-                mensagemErro = MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL,
+                mensagemErro = mensagem,
                 salvoComSucesso = false
             )
         }
@@ -457,5 +496,11 @@ class RelatorioViewModel(
             "Motivo do atendimento não informado. O relatório não pode ser salvo."
         const val MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL =
             "A lista de tipos de treinamento não está disponível. O relatório de treinamento não pode avançar."
+        const val MENSAGEM_LISTA_TIPOS_TREINAMENTO_CARREGANDO =
+            "A lista de tipos de treinamento ainda está carregando. Aguarde para avançar."
+        const val MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE =
+            "Há um tipo de treinamento marcado que não existe no cadastro. Revise os tipos marcados."
+        const val MENSAGEM_TIPO_TREINAMENTO_DESCARTADO =
+            "Um tipo de treinamento marcado não existe mais no cadastro e foi desmarcado."
     }
 }

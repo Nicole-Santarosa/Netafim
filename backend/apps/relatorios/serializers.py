@@ -112,3 +112,10 @@ class RelatorioSerializer(serializers.Serializer):
     assinaturas = AssinaturaSerializer(many=True)
     data_criacao = serializers.DateTimeField()
     data_atualizacao = serializers.DateTimeField()
+
+
+class TipoTreinamentoSerializer(serializers.Serializer):
+    """Um tipo do catálogo oficial: o id do banco e o nome que aparece na tela."""
+
+    id_tipo_treinamento = serializers.IntegerField(read_only=True)
+    nome = serializers.CharField(read_only=True)

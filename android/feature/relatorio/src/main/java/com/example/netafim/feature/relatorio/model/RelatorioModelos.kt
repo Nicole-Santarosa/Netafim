@@ -223,6 +223,21 @@ data class OpcaoTipoTreinamento(
     val nome: String
 )
 
+/**
+ * Situação do catálogo oficial de tipos de treinamento no aparelho. O catálogo vem do servidor
+ * (GET /api/v1/tipos-treinamento) e fica guardado no aparelho para o relatório funcionar sem rede.
+ */
+sealed interface EstadoCatalogoTiposTreinamento {
+    /** Ainda não há catálogo guardado e a primeira busca no servidor não terminou. */
+    data object Carregando : EstadoCatalogoTiposTreinamento
+
+    /** Catálogo pronto, com ao menos um tipo e os ids do banco. */
+    data class Disponivel(val opcoes: List<OpcaoTipoTreinamento>) : EstadoCatalogoTiposTreinamento
+
+    /** Não há catálogo guardado e a busca no servidor falhou (sem rede ou resposta inválida). */
+    data object Indisponivel : EstadoCatalogoTiposTreinamento
+}
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
@@ -256,8 +271,8 @@ data class RelatorioRascunho(
 data class RelatorioUiState(
     val etapaAtual: EtapaRelatorio = EtapaRelatorio.CONSTATACOES,
     val rascunho: RelatorioRascunho = RelatorioRascunho(),
-    // Tipos de treinamento que podem ser marcados. Chegam de fora do módulo e começam vazios.
-    val opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
+    // Catálogo oficial de tipos de treinamento. Chega de fora do módulo e começa carregando.
+    val catalogoTiposTreinamento: EstadoCatalogoTiposTreinamento = EstadoCatalogoTiposTreinamento.Carregando,
     val salvando: Boolean = false,
     val salvoComSucesso: Boolean = false,
     val mensagemErro: String? = null,
@@ -267,4 +282,8 @@ data class RelatorioUiState(
     // continua na tela mesmo que o usuário edite outros campos. Só some quando um motivo
     // válido é definido (iniciarRelatorio com código válido ou atualizarMotivo).
     val erroMotivo: String? = null
-)
+) {
+    // Tipos que podem ser marcados agora: os do catálogo, ou nenhum enquanto ele não está pronto.
+    val opcoesTipoTreinamento: List<OpcaoTipoTreinamento>
+        get() = (catalogoTiposTreinamento as? EstadoCatalogoTiposTreinamento.Disponivel)?.opcoes.orEmpty()
+}

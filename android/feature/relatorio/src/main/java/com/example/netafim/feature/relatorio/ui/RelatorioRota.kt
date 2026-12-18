@@ -24,9 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
+import com.example.netafim.feature.relatorio.data.FonteTiposTreinamento
+import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
-import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
@@ -43,12 +44,22 @@ fun RelatorioRota(
     numeroOs: String = "",
     dataConclusao: String = "",
     motivoCodigo: String = "",
-    // Tipos de treinamento entregues por quem usa o módulo; o módulo não define nenhum.
-    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList()
+    // Catálogo oficial de tipos de treinamento, entregue por quem usa o módulo; o módulo não
+    // define nenhum tipo nem id. Sem fonte, o catálogo fica indisponível.
+    fonteTiposTreinamento: FonteTiposTreinamento? = null
 ) {
-    // Repassa a lista ao ViewModel sempre que ela mudar.
-    LaunchedEffect(opcoesTipoTreinamento) {
-        viewModel.definirOpcoesTipoTreinamento(opcoesTipoTreinamento)
+    // Repassa o catálogo ao ViewModel sempre que ele mudar.
+    LaunchedEffect(fonteTiposTreinamento) {
+        if (fonteTiposTreinamento == null) {
+            viewModel.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Indisponivel)
+        } else {
+            fonteTiposTreinamento.estado.collect { viewModel.definirCatalogoTiposTreinamento(it) }
+        }
+    }
+    // Ao abrir a tela, tenta trazer a versão mais nova do servidor. Sem rede, vale a cópia
+    // guardada no aparelho.
+    LaunchedEffect(fonteTiposTreinamento) {
+        fonteTiposTreinamento?.atualizar()
     }
 
     LaunchedEffect(idRelatorio, idAtendimento, numeroOs, dataConclusao, motivoCodigo) {
@@ -183,6 +194,14 @@ fun RelatorioRota(
                     )
                 }
 
+                state.mensagemAviso?.let { aviso ->
+                    Text(
+                        text = aviso,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
                 if (state.salvoComSucesso) {
                     Text(
                         text = "Fluxo do relatório validado.",
@@ -196,7 +215,7 @@ fun RelatorioRota(
                         rascunho = rascunho,
                         onTipoAtendimentoChange = viewModel::atualizarTipoAtendimento,
                         onDescricaoConstatacoesChange = viewModel::atualizarDescricaoConstatacoes,
-                        opcoesTipoTreinamento = state.opcoesTipoTreinamento,
+                        catalogoTiposTreinamento = state.catalogoTiposTreinamento,
                         onTipoTreinamentoChange = viewModel::alternarTipoTreinamento,
                         onLocalTreinamentoChange = viewModel::atualizarLocalTreinamento,
                         onQtdPessoasTreinadasChange = viewModel::atualizarQtdPessoasTreinadas,

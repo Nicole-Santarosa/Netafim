@@ -3,6 +3,7 @@ package com.example.netafim.feature.relatorio
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
 import com.example.netafim.feature.relatorio.domain.ValidadorRelatorio
 import com.example.netafim.feature.relatorio.model.AssinaturaRegistro
+import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.EvidenciaItem
@@ -181,11 +182,12 @@ class RelatorioViewModelTest {
         assertTrue(vm.uiState.value.salvoComSucesso)
     }
 
-    // Lista de exemplo que existe só nos testes; o módulo em si nunca fixa tipos nem ids.
+    // Nomes do cadastro oficial com ids de teste: no app os ids vêm sempre do servidor, e o
+    // módulo nunca fixa tipos nem ids.
     private val opcoesDeExemplo = listOf(
-        OpcaoTipoTreinamento(10, "Tipo de exemplo A"),
-        OpcaoTipoTreinamento(20, "Tipo de exemplo B"),
-        OpcaoTipoTreinamento(30, "Tipo de exemplo C")
+        OpcaoTipoTreinamento(10, "Agronômico"),
+        OpcaoTipoTreinamento(20, "Digital Farming"),
+        OpcaoTipoTreinamento(30, "Manutenção Preventiva")
     )
 
     // Deixa o ViewModel em Treinamento com local e quantidade válidos, para os testes de tipo
@@ -231,7 +233,7 @@ class RelatorioViewModelTest {
         assertTrue(vm.avancarEtapa())
 
         // Descartar da lista um id marcado também o tira do rascunho.
-        vm.definirOpcoesTipoTreinamento(listOf(OpcaoTipoTreinamento(10, "Tipo de exemplo A")))
+        vm.definirOpcoesTipoTreinamento(listOf(OpcaoTipoTreinamento(10, "Agronômico")))
         assertEquals(setOf(10), vm.uiState.value.rascunho.tiposTreinamentoIds)
     }
 
@@ -269,6 +271,91 @@ class RelatorioViewModelTest {
         // O repositório não pode ter sido chamado.
         assertEquals(chamadasAntes, repo.chamadasSalvar)
         assertEquals(0, repo.chamadasSalvar)
+    }
+
+    @Test
+    fun catalogoCarregandoImpedeAvancoSemPerderOsTiposMarcados() {
+        val repo = FakeRelatorioRepositorio()
+        val vm = vmTreinamentoPreenchido(repo)
+        vm.alternarTipoTreinamento(10)
+        vm.alternarTipoTreinamento(20)
+
+        // O catálogo volta a carregar (ex.: app reaberto): a escolha continua guardada.
+        vm.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Carregando)
+        assertEquals(setOf(10, 20), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertTrue(vm.uiState.value.opcoesTipoTreinamento.isEmpty())
+
+        assertFalse(vm.avancarEtapa())
+        assertEquals(
+            RelatorioViewModel.MENSAGEM_LISTA_TIPOS_TREINAMENTO_CARREGANDO,
+            vm.uiState.value.mensagemErro
+        )
+        vm.salvarRelatorio()
+        assertEquals(0, repo.chamadasSalvar)
+
+        // Catálogo indisponível também mantém a escolha e bloqueia.
+        vm.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Indisponivel)
+        assertEquals(setOf(10, 20), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertFalse(vm.avancarEtapa())
+        assertEquals(
+            RelatorioViewModel.MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL,
+            vm.uiState.value.mensagemErro
+        )
+
+        // Quando o catálogo chega, os mesmos tipos aparecem marcados e a etapa avança.
+        vm.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Disponivel(opcoesDeExemplo))
+        assertEquals(setOf(10, 20), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertNull(vm.uiState.value.mensagemAviso)
+        assertTrue(vm.avancarEtapa())
+    }
+
+    @Test
+    fun rascunhoRecuperadoAntesDoCatalogoGuardaOsTiposEDescartaOsInexistentes() {
+        val repo = FakeRelatorioRepositorio().apply {
+            rascunhoRecuperado = RelatorioRascunho(
+                idAtendimento = "at-1",
+                motivo = MotivoAtendimento.TREINAMENTO,
+                tiposTreinamentoIds = setOf(10, 30, 999),
+                localTreinamento = "Fazenda Bela Vista",
+                qtdPessoasTreinadas = "8"
+            )
+        }
+        val vm = criarVm(repo)
+
+        // Recuperado offline, antes de o catálogo carregar: nada é descartado ainda.
+        vm.carregarRascunhoExistente("at-1")
+        assertEquals(setOf(10, 30, 999), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertFalse(vm.avancarEtapa())
+
+        // O catálogo chega: o id que não existe no cadastro sai, com aviso, e os outros ficam.
+        vm.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Disponivel(opcoesDeExemplo))
+        assertEquals(setOf(10, 30), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertEquals(
+            RelatorioViewModel.MENSAGEM_TIPO_TREINAMENTO_DESCARTADO,
+            vm.uiState.value.mensagemAviso
+        )
+        assertTrue(vm.avancarEtapa())
+    }
+
+    @Test
+    fun rascunhoRecuperadoDepoisDoCatalogoJaVemFiltrado() {
+        val repo = FakeRelatorioRepositorio().apply {
+            rascunhoRecuperado = RelatorioRascunho(
+                idAtendimento = "at-1",
+                motivo = MotivoAtendimento.TREINAMENTO,
+                tiposTreinamentoIds = setOf(20, 999)
+            )
+        }
+        val vm = criarVm(repo)
+        vm.definirCatalogoTiposTreinamento(EstadoCatalogoTiposTreinamento.Disponivel(opcoesDeExemplo))
+
+        vm.carregarRascunhoExistente("at-1")
+
+        assertEquals(setOf(20), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertEquals(
+            RelatorioViewModel.MENSAGEM_TIPO_TREINAMENTO_DESCARTADO,
+            vm.uiState.value.mensagemAviso
+        )
     }
 
     @Test
