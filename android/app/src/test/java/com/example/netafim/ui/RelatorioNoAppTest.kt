@@ -25,6 +25,7 @@ class RelatorioNoAppTest {
         motivo: MotivoAtendimento = MotivoAtendimento.TREINAMENTO,
         protocolo: String? = "OS-0042",
         dataConclusao: Instant? = null,
+        idTecnico: Int? = 20,
     ) = Atendimento(
         item = ItemDeAtendimento(
             id = "3f1c2d4e-0000-4000-8000-000000000042",
@@ -35,7 +36,7 @@ class RelatorioNoAppTest {
             abertoEm = Instant.parse("2026-12-10T12:00:00Z"),
             nomeCliente = null,
             local = null,
-            idTecnicoResponsavel = 20,
+            idTecnicoResponsavel = idTecnico,
             sincronizacao = SituacaoDeSincronizacao.SINCRONIZADO,
         ),
         produtor = "Produtor",
@@ -57,6 +58,7 @@ class RelatorioNoAppTest {
         assertEquals("3f1c2d4e-0000-4000-8000-000000000042", dados.idAtendimento)
         assertEquals("OS-0042", dados.numeroOs)
         assertEquals("treinamento", dados.motivoCodigo)
+        assertEquals(20, dados.idTecnicoResponsavel)
         // Sem data de conclusão, vale o dia de hoje no fuso do aparelho.
         assertEquals("2026-12-18", dados.dataConclusao)
     }
@@ -66,6 +68,11 @@ class RelatorioNoAppTest {
         // 02h UTC de 15/12 ainda é 14/12 em Brasília.
         val dados = dadosDaRotaDoRelatorio(atendimento(dataConclusao = Instant.parse("2026-12-15T02:00:00Z")), relogio)!!
         assertEquals("2026-12-14", dados.dataConclusao)
+    }
+
+    @Test
+    fun semTecnicoOResponsavelVaiNulo() {
+        assertNull(dadosDaRotaDoRelatorio(atendimento(idTecnico = null), relogio)!!.idTecnicoResponsavel)
     }
 
     @Test
