@@ -137,8 +137,17 @@ class AbrirAtendimentoViewModel(
         _formulario.value = novo
         // Sem origem (ninguém logado ou usuário que não pode abrir) não há contra o que validar.
         val origem = sessao.usuario.value?.comoOrigemDaAbertura() ?: return
-        if (tentouEnviar) _erros.value = validar(novo, origem.origem)
+        if (tentouEnviar) _erros.value = validarNaOrigem(novo, origem)
     }
+
+    // A validação montada num lugar só, para alterar e enviar nunca cobrarem coisas diferentes: a origem diz quais
+    // campos existem, o contato da sessão dispensa o campo de contato e o catálogo diz o que cada categoria de
+    // problema pede.
+    // categorias.value só é confiável com alguém coletando o fluxo (a tela coleta, e os testes usam
+    // manterColetando). Sem coleta ele fica na lista vazia, e lista vazia bloqueia Pós-venda e Digital Farming,
+    // porque não há problema que sirva.
+    private fun validarNaOrigem(formulario: FormularioAbertura, origem: OrigemDaAbertura): ErrosFormulario =
+        validar(formulario, origem.origem, origem.contatoDaSessao, categorias.value)
 
     fun enviar() {
         // Sem usuário logado não há origem nem solicitante: não faz nada e não chama o repositório.
@@ -161,7 +170,7 @@ class AbrirAtendimentoViewModel(
         val origem = usuario.comoOrigemDaAbertura() ?: return
 
         val formulario = _formulario.value
-        val erros = validar(formulario, origem.origem)
+        val erros = validarNaOrigem(formulario, origem)
         _erros.value = erros
         if (!erros.valido) return
 
@@ -176,6 +185,8 @@ class AbrirAtendimentoViewModel(
             id = id,
             origem = origem,
             abertoEm = relogio(),
+            // O mesmo catálogo que acabou de validar, para a solicitação levar só o que foi conferido.
+            categorias = categorias.value,
         )
         if (solicitacao == null) {
             // Não deveria acontecer (o formulário já foi validado), mas se acontecer a trava é desligada.

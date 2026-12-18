@@ -5,6 +5,7 @@ import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErroCampo
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.OrigemDaAbertura
+import com.example.netafim.atendimento.dominio.comSubitemAlternado
 import com.example.netafim.atendimento.dominio.comoSolicitacao
 import com.example.netafim.atendimento.ui.lista.RepositorioDeAtendimentosFalso
 import com.example.netafim.atendimento.ui.lista.SessaoFalsa
@@ -15,6 +16,7 @@ import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SolicitacaoDeAbertura
 import com.example.netafim.core.modelo.SubcategoriaDeProblema
@@ -24,6 +26,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -58,10 +61,22 @@ class AbrirAtendimentoViewModelTest {
         idDistribuidor = 3,
         // Obrigatório em todo atendimento: o formulário válido já traz o tipo de venda escolhido.
         tipoVenda = TipoVenda.PROJETO,
+        // Pós-venda exige a descrição e ao menos um problema.
+        descricao = "Vazamento no cavalete",
+        problemas = setOf(ProblemaDaSolicitacao(3, 31)),
+    )
+
+    // Categoria e subitem do problema marcado no formularioValido: é o catálogo que o repositório falso entrega.
+    private val cavalete = CategoriaDeProblema(
+        id = 3,
+        nome = "Cavalete",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(SubcategoriaDeProblema(31, "Vazamento")),
     )
 
     @Before
     fun antes() {
+        repositorio.definirCategoriasDeProblema(listOf(cavalete))
         // O viewModelScope roda no Dispatchers.Main, que não existe na JVM: troca por um de teste.
         Dispatchers.setMain(UnconfinedTestDispatcher())
     }
@@ -77,6 +92,10 @@ class AbrirAtendimentoViewModelTest {
         gerarId = { idFixo },
         relogio = { instanteFixo },
     )
+
+    // O ViewModel com o catálogo sendo coletado, como fica com a tela aberta. Sem isso categorias.value fica vazio e
+    // o envio de Pós-venda é barrado por falta de problema.
+    private fun TestScope.criarColetando() = criar().also { manterColetando(it.categorias) }
 
     @Test
     fun estadoInicialTemFormularioVazioSemErrosNemEnvio() {
@@ -142,7 +161,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun formularioInvalidoExpoeOsErrosENaoChamaORepositorio() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
 
         viewModel.enviar()
 
@@ -160,7 +179,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun depoisDaPrimeiraTentativaOsErrosSomemConformeACorrecao() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.enviar()
         assertFalse(viewModel.erros.value.valido)
 
@@ -181,7 +200,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun formularioValidoChamaORepositorioComIdEHoraInjetados() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -206,6 +225,7 @@ class AbrirAtendimentoViewModelTest {
         contato = "14988880000",
         nomeProdutor = "José da Silva",
         tipoVenda = TipoVenda.VENDA_REGULAR,
+        descricao = "Dúvida sobre a filtragem",
     )
     private val formularioDaNetafim = formularioDoDistribuidor.copy(
         nomeProdutor = "Maria Souza",
@@ -251,7 +271,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun usuarioDaNetafimMandaProdutorEArea() = runTest {
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.NETAFIM, idDaOrganizacao = null))
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioDaNetafim)
 
         viewModel.enviar()
@@ -270,6 +290,7 @@ class AbrirAtendimentoViewModelTest {
             tipoVenda = TipoVenda.VENDA_REGULAR,
             culturas = setOf(2),
             abertoEm = instanteFixo,
+            descricao = "Dúvida sobre a filtragem",
         )
         assertEquals(listOf(esperada), repositorio.aberturas)
     }
@@ -277,7 +298,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun usuarioDeDistribuidorMandaProdutorEOProprioDistribuidor() = runTest {
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.DISTRIBUIDOR, idDaOrganizacao = 7))
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioDoDistribuidor)
 
         viewModel.enviar()
@@ -296,6 +317,7 @@ class AbrirAtendimentoViewModelTest {
             tipoVenda = TipoVenda.VENDA_REGULAR,
             culturas = setOf(2),
             abertoEm = instanteFixo,
+            descricao = "Dúvida sobre a filtragem",
         )
         assertEquals(listOf(esperada), repositorio.aberturas)
     }
@@ -304,7 +326,7 @@ class AbrirAtendimentoViewModelTest {
     fun formularioIncompletoDeCadaOrigemNaoChamaORepositorio() = runTest {
         // Distribuidor com o formulário do cliente: falta o nome do produtor.
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.DISTRIBUIDOR, idDaOrganizacao = 7))
-        val doDistribuidor = criar()
+        val doDistribuidor = criarColetando()
         doDistribuidor.alterar(formularioValido)
         doDistribuidor.enviar()
         assertEquals(ErroCampo.OBRIGATORIO, doDistribuidor.erros.value.nomeProdutor)
@@ -313,14 +335,14 @@ class AbrirAtendimentoViewModelTest {
 
         // Netafim com o formulário do distribuidor: falta a área.
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.NETAFIM, idDaOrganizacao = null))
-        val daNetafim = criar()
+        val daNetafim = criarColetando()
         daNetafim.alterar(formularioDoDistribuidor)
         daNetafim.enviar()
         assertEquals(ErroCampo.OBRIGATORIO, daNetafim.erros.value.areaSetor)
 
         // Cliente com o formulário da Netafim: falta a fazenda. O distribuidor é opcional e não é cobrado.
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.CLIENTE, idDaOrganizacao = 42))
-        val doCliente = criar()
+        val doCliente = criarColetando()
         doCliente.alterar(formularioDaNetafim)
         doCliente.enviar()
         assertEquals(ErroCampo.OBRIGATORIO, doCliente.erros.value.nomeFazenda)
@@ -331,7 +353,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun clienteFinalSemDistribuidorAbreOAtendimentoSemDistribuidorDeOrigem() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido.copy(idDistribuidor = null))
 
         viewModel.enviar()
@@ -355,7 +377,7 @@ class AbrirAtendimentoViewModelTest {
         )
         for ((usuario, formulario) in casos) {
             sessao.entrarComo(usuario)
-            val viewModel = criar()
+            val viewModel = criarColetando()
             viewModel.alterar(formulario.copy(tipoVenda = null))
 
             viewModel.enviar()
@@ -369,7 +391,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun trocaDeOrigemLimpaOQueNaoValeNaNovaOrigemEZeraOsErros() = runTest {
         // Cliente final preenche tudo e tenta enviar com um erro para ter erros na tela.
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido.copy(nomeProdutor = "Sobra", cidade = ""))
         viewModel.enviar()
         assertFalse(viewModel.erros.value.valido)
@@ -400,7 +422,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun usuarioDeClienteAbreComoClienteFinalComAPropriaEmpresa() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -413,7 +435,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun clienteSemOrganizacaoViraSemPermissaoSemChamarORepositorio() = runTest {
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.CLIENTE, idDaOrganizacao = null))
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -425,7 +447,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun sucessoSinalizaOAtendimentoAbertoComOIdGerado() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -448,7 +470,7 @@ class AbrirAtendimentoViewModelTest {
         )
         esperados.forEach { (resultado, erro) ->
             repositorio.resultadoDaAbertura = resultado
-            val viewModel = criar()
+            val viewModel = criarColetando()
             viewModel.alterar(formularioValido)
 
             viewModel.enviar()
@@ -469,6 +491,7 @@ class AbrirAtendimentoViewModelTest {
             gerarId = { "id-${++chamadasDoGerador}" },
             relogio = { instanteFixo },
         )
+        manterColetando(viewModel.categorias)
         viewModel.alterar(formularioValido)
 
         // A primeira tentativa falha.
@@ -490,7 +513,7 @@ class AbrirAtendimentoViewModelTest {
 
     @Test
     fun formularioInvalidoNaoLigaATravaDeEnvio() = runTest {
-        val viewModel = criar()
+        val viewModel = criarColetando()
 
         viewModel.enviar()
         assertFalse(viewModel.enviando.value)
@@ -507,7 +530,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun clienteSemOrganizacaoNaoLigaATravaDeEnvio() = runTest {
         sessao.entrarComo(SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.CLIENTE, idDaOrganizacao = null))
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
         viewModel.enviar()
         assertFalse(viewModel.enviando.value)
@@ -522,7 +545,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun dispensarErroLimpaOAviso() = runTest {
         repositorio.resultadoDaAbertura = ResultadoDaAcao.FalhaDeRede
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
         viewModel.enviar()
         assertEquals(ErroAoSalvar.SemConexao, viewModel.erro.value)
@@ -535,7 +558,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun novoEnvioComSucessoLimpaOErroAnterior() = runTest {
         repositorio.resultadoDaAbertura = ResultadoDaAcao.FalhaDeRede
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
         viewModel.enviar()
         assertEquals(ErroAoSalvar.SemConexao, viewModel.erro.value)
@@ -551,7 +574,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun novaTentativaBarradaNaValidacaoTambemLimpaOErroAnterior() = runTest {
         repositorio.resultadoDaAbertura = ResultadoDaAcao.FalhaDeRede
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
         viewModel.enviar()
         assertEquals(ErroAoSalvar.SemConexao, viewModel.erro.value)
@@ -568,7 +591,7 @@ class AbrirAtendimentoViewModelTest {
     fun envioDuploEnquantoEnviaEIgnorado() = runTest {
         val portao = CompletableDeferred<Unit>()
         repositorio.portao = portao
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -584,7 +607,7 @@ class AbrirAtendimentoViewModelTest {
     @Test
     fun semUsuarioNaSessaoEnviarNaoFazNada() = runTest {
         sessao.entrarComo(null)
-        val viewModel = criar()
+        val viewModel = criarColetando()
         viewModel.alterar(formularioValido)
 
         viewModel.enviar()
@@ -593,6 +616,125 @@ class AbrirAtendimentoViewModelTest {
         assertNull(viewModel.aberto.value)
         assertNull(viewModel.erro.value)
         assertFalse(viewModel.enviando.value)
+    }
+
+    // ---- problemas conferidos com o catálogo
+
+    @Test
+    fun categoriaSemSubitemEscolhidoBarraOEnvio() = runTest {
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido.copy(problemas = setOf(ProblemaDaSolicitacao(3, null))))
+
+        viewModel.enviar()
+
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.subitens)
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertFalse(viewModel.enviando.value)
+    }
+
+    @Test
+    fun escolherOSubitemDepoisDaTentativaLimpaOErro() = runTest {
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido.copy(problemas = setOf(ProblemaDaSolicitacao(3, null))))
+        viewModel.enviar()
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.subitens)
+
+        viewModel.alterar(viewModel.formulario.value.comSubitemAlternado(3, 31))
+
+        assertNull(viewModel.erros.value.subitens)
+        assertTrue(viewModel.erros.value.valido)
+    }
+
+    @Test
+    fun oEnvioLevaOParEscolhido() = runTest {
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        viewModel.enviar()
+
+        assertEquals(listOf(ProblemaDaSolicitacao(3, 31)), repositorio.aberturas.single().problemas)
+    }
+
+    @Test
+    fun doisSubitensDaMesmaCategoriaVaoComoDoisPares() = runTest {
+        val comDoisSubitens = cavalete.copy(
+            subcategorias = cavalete.subcategorias + SubcategoriaDeProblema(32, "Entupimento"),
+        )
+        repositorio.definirCategoriasDeProblema(listOf(comDoisSubitens))
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido.comSubitemAlternado(3, 32))
+
+        viewModel.enviar()
+
+        assertEquals(
+            listOf(ProblemaDaSolicitacao(3, 31), ProblemaDaSolicitacao(3, 32)),
+            repositorio.aberturas.single().problemas,
+        )
+    }
+
+    @Test
+    fun catalogoVazioEmPosVendaBarraOEnvio() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        viewModel.enviar()
+
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+        assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    // ---- contato da sessão
+
+    @Test
+    fun telefoneDaSessaoDispensaOContatoDigitadoEVaiAparado() = runTest {
+        sessao.entrarComo(
+            SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.CLIENTE, idDaOrganizacao = 42, telefone = " 16988887777 "),
+        )
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido.copy(contato = ""))
+
+        viewModel.enviar()
+
+        assertNull(viewModel.erros.value.contato)
+        assertEquals("16988887777", repositorio.aberturas.single().contato)
+    }
+
+    @Test
+    fun telefoneQueNaoServeAindaExigeOContato() = runTest {
+        for (telefone in listOf("   ", "1".repeat(21))) {
+            sessao.entrarComo(
+                SessaoFalsa.umUsuario(tipo = TipoDeOrganizacao.CLIENTE, idDaOrganizacao = 42, telefone = telefone),
+            )
+            val viewModel = criarColetando()
+            viewModel.alterar(formularioValido.copy(contato = ""))
+
+            viewModel.enviar()
+
+            assertEquals(telefone, ErroCampo.OBRIGATORIO, viewModel.erros.value.contato)
+        }
+        assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    @Test
+    fun trocaDeContaTrazOTelefoneDoNovoUsuarioComoContato() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.origem)
+        viewModel.alterar(formularioValido.copy(contato = ""))
+        assertNull(viewModel.origem.value?.contatoDaSessao)
+
+        sessao.entrarComo(
+            SessaoFalsa.umUsuario(
+                id = 6,
+                tipo = TipoDeOrganizacao.CLIENTE,
+                idDaOrganizacao = 43,
+                telefone = "16977776666",
+            ),
+        )
+        assertEquals("16977776666", viewModel.origem.value?.contatoDaSessao)
+        viewModel.enviar()
+
+        assertEquals("16977776666", repositorio.aberturas.single().contato)
     }
 
     @Test

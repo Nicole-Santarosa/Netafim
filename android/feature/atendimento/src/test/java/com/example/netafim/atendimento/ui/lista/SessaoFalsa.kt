@@ -23,6 +23,8 @@ class SessaoFalsa(inicial: UsuarioDaSessao? = umUsuario()) : SessaoDoUsuario {
             id: Int = 10,
             tipo: TipoDeOrganizacao = TipoDeOrganizacao.DISTRIBUIDOR,
             idDaOrganizacao: Int? = 1,
+            // Telefone do cadastro. Nulo é o caso comum dos testes: o contato vem do formulário.
+            telefone: String? = null,
         ) = UsuarioDaSessao(
             id = id,
             nome = "Usuário $id",
@@ -30,6 +32,7 @@ class SessaoFalsa(inicial: UsuarioDaSessao? = umUsuario()) : SessaoDoUsuario {
             idDaOrganizacao = idDaOrganizacao,
             ehAdmin = false,
             permissoes = emptySet(),
+            telefone = telefone,
         )
     }
 }

@@ -272,6 +272,9 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
     val erros by viewModel.erros.collectAsStateWithLifecycle()
     val culturas by viewModel.culturas.collectAsStateWithLifecycle()
     val distribuidores by viewModel.distribuidores.collectAsStateWithLifecycle()
+    // Além de alimentar os chips, esta coleta mantém o catálogo vivo no ViewModel, que confere os problemas com ele na
+    // hora de validar. Sem ninguém coletando, Pós-venda e Digital Farming nunca passariam.
+    val categorias by viewModel.categorias.collectAsStateWithLifecycle()
     val enviando by viewModel.enviando.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val aberto by viewModel.aberto.collectAsStateWithLifecycle()
@@ -294,9 +297,12 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
         else -> AbrirAtendimentoTela(
             formulario = formulario,
             origem = origemAtual.origem,
+            // A origem só traz contato quando o telefone do cadastro serve. Sem ele, a tela precisa pedir um.
+            pedeContato = origemAtual.contatoDaSessao == null,
             erros = erros,
             culturas = culturas,
             distribuidores = distribuidores,
+            categorias = categorias,
             enviando = enviando,
             erro = erro,
             aoAlterar = viewModel::alterar,

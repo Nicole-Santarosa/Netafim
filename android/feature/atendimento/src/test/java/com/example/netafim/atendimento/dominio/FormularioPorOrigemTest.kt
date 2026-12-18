@@ -3,6 +3,7 @@ package com.example.netafim.atendimento.dominio
 import com.example.netafim.core.modelo.AreaDoSetor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.TipoVenda
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -21,6 +22,8 @@ class FormularioPorOrigemTest {
         cidade = "Bauru",
         contato = "14988880000",
         tipoVenda = TipoVenda.VENDA_REGULAR,
+        descricao = "Vazamento no cavalete",
+        problemas = setOf(ProblemaDaSolicitacao(3, 31)),
     )
     private val doCliente = comum.copy(nomeFazenda = "Fazenda Santa Rita", idDistribuidor = 9)
     private val doDistribuidor = comum.copy(nomeProdutor = "José da Silva")

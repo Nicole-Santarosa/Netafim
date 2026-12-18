@@ -2,7 +2,7 @@
 
 > **Para que serve:** fonte versionada da regra de "obrigatório" do app e da API (quem abre uma solicitação preenche o quê, conforme a origem e o motivo).
 > **Origem do conteúdo:** transcrição da estrutura do formulário original da Netafim ("Estruturação — Formulário de Solicitação de Atendimento", pasta de documentação do projeto; o arquivo não traz data). O arquivo original **não** é versionado aqui: é um documento interno da Netafim e o repositório é público. Aqui ficam só os nomes dos campos, as opções e se são obrigatórios (`*`).
-> **Estado (21/11/2026):** as seções 1 a 3 transcrevem o formulário original; **a regra vigente na API está na seção 4**, que segue o serializer do PR #3 (`OBRIGATORIOS_POR_ORIGEM`) e as decisões de 18/11. A conferir com a Netafim a cada mudança do formulário original. Esta tabela descreve a **solicitação** (a abertura do atendimento); o relatório de resolução (preenchido pelo especialista) é outro documento.
+> **Estado (21/11/2026):** as seções 1 a 3 transcrevem o formulário original; a seção 4 registra a regra na época do PR #3 (21/11/2026), seguindo o serializer daquele PR (`OBRIGATORIOS_POR_ORIGEM`) e as decisões de 18/11, e a abertura atual, na API e no app, está na seção 5. A conferir com a Netafim a cada mudança do formulário original. Esta tabela descreve a **solicitação** (a abertura do atendimento); o relatório de resolução (preenchido pelo especialista) é outro documento.
 
 ## 1. Campos comuns a todas as origens
 
@@ -52,6 +52,8 @@ Tipo de Treinamento\* (Agronômico, Digital Farming, Manutenção Preventiva, Op
 
 ## 4. Regra vigente na API (PR #3)
 
+Esta seção registra a regra vigente na API na época do PR #3 (21/11/2026). A abertura atual, na API e no app, está descrita na seção 5.
+
 A validação **está implementada** no serializer de abertura (`AberturaAtendimentoSerializer`, constante `OBRIGATORIOS_POR_ORIGEM`). Vale só na API: os `CHECK` do banco não mudaram (o banco ainda aceita, por exemplo, atendimento sem cidade). Ausente, nulo, vazio e "só espaços" contam igual e voltam como 400 no campo.
 
 | Origem | Obrigatórios na API |
@@ -71,9 +73,11 @@ Continuam valendo:
 - O motivo define os campos seguintes (seção 3).
 - O app não deve depender só da validação da tela: a API é quem decide.
 
-## 5. Campos novos da solicitação
+## 5. Abertura no app: campos novos, ordem dos campos e estado
 
-O modelo compartilhado do app (`:core:modelo`) já define os tipos para o tipo de venda vir primeiro, o Nº do projeto (BR), o problema por categoria e subitem e a descrição. É um acréscimo: os campos novos têm valor padrão e quem já monta a solicitação continua valendo. Tela, banco local e repositório ainda não usam esses campos.
+### 5.1 Modelo compartilhado
+
+O modelo compartilhado do app (`:core:modelo`) define os tipos para o tipo de venda, o Nº do projeto (BR), o problema por categoria e subitem e a descrição. É um acréscimo: os campos novos têm valor padrão e quem já monta a solicitação continua valendo. O formulário, o banco local e o repositório usam esses campos: o repositório desde o PR #87, a tela neste PR (branch `rafael-formulario-abertura`).
 
 Campos novos de `SolicitacaoDeAbertura` (vazio significa não informado):
 
@@ -95,3 +99,76 @@ Regras do `init` (só a forma dos dados, com `require`; se um campo é obrigató
 
 - `SolicitacaoDeAbertura`: `numeroProjetoBr` preenchido (não só espaços) exige tipo de venda `PROJETO`; `problemas` não vazia exige motivo `POS_VENDA` ou `DIGITAL_FARMING`; nenhum par (categoria, subitem) repetido.
 - `CategoriaDeProblema`: recusa `aplicavelA` fora de `POS_VENDA` e `DIGITAL_FARMING`, inclusive `DESCONHECIDO`.
+
+### 5.2 Ordem dos campos na tela
+
+A tela segue a ordem da tabela, de cima para baixo. O que é obrigatório na tela também é obrigatório na API.
+
+| Campo | Cliente final | Distribuidor | Netafim |
+|---|---|---|---|
+| Tipo de venda | obrigatório | obrigatório | obrigatório |
+| Nº do projeto (BR), só com tipo de venda Projeto | opcional | opcional | opcional |
+| Distribuidor / revenda que te atende | opcional | não aparece | não aparece |
+| Área / setor | não aparece | não aparece | obrigatório |
+| Nome do produtor | não aparece | obrigatório | obrigatório |
+| Cidade | obrigatório | obrigatório | obrigatório |
+| Nome da fazenda | obrigatório | não aparece | não aparece |
+| Cultura (uma ou mais) | obrigatório | obrigatório | obrigatório |
+| Motivo do atendimento | obrigatório | obrigatório | obrigatório |
+| Problemas identificados, só em Pós-venda e Digital Farming | obrigatório | obrigatório | obrigatório |
+| Descrição, depois de escolhido o motivo | obrigatório | obrigatório | obrigatório |
+| Contato, só se o cadastro não tiver telefone que sirva | obrigatório | obrigatório | obrigatório |
+| Enviar solicitação | botão | botão | botão |
+
+Na origem Distribuidor o app preenche `id_distribuidor_origem` com o distribuidor da sessão. Não é um campo da tela, e a API o exige desse perfil.
+
+### 5.3 Descrição por motivo
+
+É um campo só na tela, obrigatório nos cinco motivos. O rótulo e o campo da API mudam com o motivo, e o texto digitado é mantido quando a pessoa troca de motivo.
+
+| Motivo | Rótulo na tela | Campo da API | De onde vem o rótulo |
+|---|---|---|---|
+| Pós-venda | Descrição do problema | `descricao_problema` | Figma v2 (o formulário original diz "Descritivo do Problema") |
+| Digital Farming | Descrição do problema | `descricao_problema` | Decisão do app: o mesmo do Pós-venda (o formulário original diz "Descritivo do Problema") |
+| Dúvidas | Descrição da dúvida | `descricao_problema` | Formulário original |
+| Entrega técnica | Descreva brevemente a necessidade | `necessidade` | Formulário original e Figma v2 |
+| Treinamento | Descreva brevemente a necessidade | `necessidade` | Formulário original (o mesmo texto do Figma v2 em Entrega técnica) |
+
+### 5.4 Contato
+
+O contato (`contato_solicitante`) é obrigatório na API. O campo só aparece na tela quando o telefone do cadastro não serve: em branco, ausente ou com mais de 20 caracteres depois de aparado. Quando o telefone serve, é ele que vai na solicitação.
+
+Falta a Netafim reconfirmar o uso do telefone do cadastro como contato.
+
+### 5.5 Seletor de problemas
+
+Pós-venda e Digital Farming exigem ao menos um problema. Nos outros motivos a seção não aparece e a API recusa a lista.
+
+- São dois níveis: chips de categoria e, em cada categoria marcada que tem subitens, um campo de escolha múltipla com os subitens.
+- Mais de um subitem da mesma categoria é aceito.
+- Categoria sem subitem vai com o subitem nulo.
+- Categoria marcada sem subitem escolhido barra o envio.
+- O limite é de 30 pares (categoria, subitem).
+- Só aparecem as categorias do motivo escolhido. Trocar de motivo desmarca os problemas.
+- O catálogo vem do banco local. Com ele vazio no aparelho, Pós-venda e Digital Farming ficam barrados, com uma mensagem pedindo para sincronizar. O app não sabe distinguir "carregando" de "vazio", então a mensagem pode piscar ao trocar de motivo.
+
+Pergunta em aberto, para confirmar com a Netafim: um atendimento pode ter mais de um subitem da mesma categoria? O MER, o banco e a API aceitam.
+
+### 5.6 Diferenças em relação ao Figma e ao formulário original
+
+Estas diferenças ainda não foram combinadas com o grupo.
+
+- Os campos de uma linha têm altura mínima de 56dp (no Figma, 44), por padrão do Material e acessibilidade.
+- Os chips têm alvo de toque de 48dp, o que dá um vão visível de 24dp entre linhas (no Figma, 10), também por padrão do Material e acessibilidade.
+- O app escreve "Entrega técnica"; o Figma, "Entrega Técnica".
+- O texto de apoio do distribuidor não está no Figma v2. Ele já existia na `main`.
+- O campo de subitem aceita escolha múltipla. O Figma v2 não desenha o menu aberto nem o estado com vários subitens.
+- O Nº do projeto é opcional no app. O formulário original o marca como obrigatório em Entrega Técnica e em Pós-venda (seção 3). É uma pergunta em aberto para a Netafim.
+- Os textos de erro novos e o texto de catálogo vazio são sugestão, não vêm do Figma.
+
+### 5.7 Estado e verificação
+
+- Implementado na branch `rafael-formulario-abertura`, não mesclado, com estado de 18/12/2026.
+- Os testes unitários de domínio e do ViewModel passam. Em 18/12/2026, com a main já mesclada na branch, eram 329 testes em `:feature:atendimento` e 916 no total (módulos Android e JVM), sem falhas.
+- Visual conferido nas prévias do Android Studio em 18/12/2026, sem emulador.
+- Pendente: o fluxo real no emulador (Android 16 ou inferior), com o Rodrigo.

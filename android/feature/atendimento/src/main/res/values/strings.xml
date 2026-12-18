@@ -83,6 +83,23 @@
     <string name="atendimento_abrir_erro_nome_produtor">Informe o nome do produtor</string>
     <string name="atendimento_abrir_area_setor">Área / setor</string>
     <string name="atendimento_abrir_erro_area_setor">Escolha a área ou setor</string>
+    <string name="atendimento_abrir_numero_projeto_br">Nº do projeto (BR)</string>
+    <!-- A descrição é um campo só, e o rótulo e o erro mudam com o motivo -->
+    <string name="atendimento_abrir_descricao_problema">Descrição do problema</string>
+    <string name="atendimento_abrir_descricao_duvida">Descrição da dúvida</string>
+    <string name="atendimento_abrir_descricao_necessidade">Descreva brevemente a necessidade</string>
+    <string name="atendimento_abrir_erro_descricao_problema">Informe a descrição do problema</string>
+    <string name="atendimento_abrir_erro_descricao_duvida">Informe a descrição da dúvida</string>
+    <string name="atendimento_abrir_erro_descricao_necessidade">Descreva a necessidade</string>
+    <string name="atendimento_abrir_problemas">Problemas identificados (selecione um ou mais)</string>
+    <string name="atendimento_abrir_erro_problemas">Selecione ao menos um problema</string>
+    <string name="atendimento_abrir_erro_problemas_muito_longo">Selecione no máximo %d problemas</string>
+    <string name="atendimento_abrir_erro_subitem">Escolha ao menos um subitem</string>
+    <string name="atendimento_abrir_catalogo_vazio">O catálogo de problemas ainda não está disponível neste aparelho. Sincronize quando houver conexão.</string>
+
+    <!-- Escolha dos problemas do catálogo (categoria e subitem) -->
+    <string name="atendimento_problemas_subitem">Subitem de %1$s</string>
+    <string name="atendimento_problemas_subitem_escolha">Escolha o subitem</string>
 
     <!-- Correção explícita de uma abertura local incompatível -->
     <string name="atendimento_correcao_abrir">Corrigir dados da solicitação</string>
