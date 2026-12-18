@@ -2,12 +2,13 @@
 -- MIGRAÇÃO 027: tipos de treinamento ficam protegidos depois que o relatório é finalizado
 --
 -- Autor: Rafael Avelar
+-- Número: 027, reservado para o Rafael pelo Rodrigo no grupo em 17/12/2026.
 -- Aplicado em: pendente
 -- Depende de: base e 026 (usa fn_atendimento_com_relatorio_finalizado e
 -- fn_pode_alterar_documento_final, criadas na 026). Quem aplica: o responsável pelo banco, como
 -- postgres, depois do "de acordo" do grupo.
 --
--- Motivo (RN15 / RF24 do MER, "Editar atendimento finalizado"): o grupo decidiu que
+-- Motivo (RN15, "Edição após finalização", e RF24, "Alterar atendimento finalizado", do Documento de Requisitos): o grupo decidiu que
 -- atendimento_tipo_treinamento é um conjunto único de tipos por atendimento. O que está gravado
 -- quando o relatório é finalizado vale como o treinamento ministrado, e a finalização confere que
 -- existe ao menos um tipo (fn_valida_finalizacao). Só que a tabela não tinha proteção nenhuma: com o
@@ -34,6 +35,7 @@
 --
 -- Limite: o ator continua sendo informado pela própria conexão, como em todo o RLS deste banco.
 --
+-- Se a 026 também for desfeita, desfaça esta antes: sem as funções da 026 o gatilho falha em toda gravação de tipo.
 -- Pode ser executada mais de uma vez. Como desfazer: bloco comentado no fim.
 -- =====================================================================
 begin;
