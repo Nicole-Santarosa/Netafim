@@ -1,5 +1,8 @@
 package com.example.netafim.data.repository
 
+import androidx.room.withTransaction
+import com.example.netafim.data.local.AtendimentoDao
+import com.example.netafim.data.local.NetafimDatabase
 import com.example.netafim.data.sync.SyncOperationDao
 import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncOperationStatus
@@ -8,10 +11,15 @@ import com.example.netafim.core.sincronizacao.ENTIDADE_ATENDIMENTO
 import com.example.netafim.core.sincronizacao.FilaDeOperacoes
 import com.example.netafim.core.sincronizacao.OperacaoNaFila
 import com.example.netafim.core.sincronizacao.TipoDaOperacao
+import java.time.OffsetDateTime
+import org.json.JSONObject
 
 class SyncOperationRepository(
-    private val syncOperationDao: SyncOperationDao
+    private val banco: NetafimDatabase,
 ) : FilaDeOperacoes {
+
+    private val syncOperationDao: SyncOperationDao = banco.syncOperationDao()
+    private val atendimentoDao: AtendimentoDao = banco.atendimentoDao()
 
     /** Devolve apenas as operações de atendimento elegíveis, preservando a ordenação FIFO do DAO. */
     override suspend fun pendentes(usuarioDonoId: Int): List<OperacaoNaFila> {
@@ -21,15 +29,64 @@ class SyncOperationRepository(
                 if (entidade.entidade != ENTIDADE_ATENDIMENTO) return@mapNotNull null
                 val tipo = TipoDaOperacao.entries.firstOrNull { it.codigo == entidade.tipo }
                     ?: return@mapNotNull null
+                val payload = payloadParaEnvio(usuarioDonoId, entidade, tipo) ?: return@mapNotNull null
                 OperacaoNaFila(
                     idOperacao = IdDaOperacao(entidade.idOperacao),
                     tipo = tipo,
                     idAtendimento = entidade.id,
                     versaoEsperada = entidade.versaoBase,
-                    payloadJson = entidade.campos,
+                    payloadJson = payload,
                     feitoEm = entidade.feitoEm,
                 )
             }
+    }
+
+    private suspend fun payloadParaEnvio(
+        usuarioDonoId: Int,
+        operacao: SyncOperationEntity,
+        tipo: TipoDaOperacao,
+    ): String? {
+        if (tipo != TipoDaOperacao.CRIAR) return operacao.campos
+
+        val payload = runCatching { JSONObject(operacao.campos) }.getOrNull()
+            ?: return operacao.campos
+        val dataPayload = payload.optString("data_abertura").takeUnless { it.isBlank() || it == "null" }
+        if (dataPayload != null) return operacao.campos
+
+        // O snapshot do mesmo usuário é a fonte confiável para operações antigas; o payload enriquecido não é gravado na fila.
+        val atendimento = atendimentoDao.buscarPorId(usuarioDonoId, operacao.id)
+        val snapshot = atendimento?.let { runCatching { JSONObject(it.dadosJson) }.getOrNull() }
+        val dataSnapshot = snapshot?.optString("data_abertura")
+            ?.takeUnless { it.isBlank() || it == "null" }
+        if (snapshot != null && dataSnapshot != null && dataSnapshotTemDataValida(snapshot, operacao.id)) {
+            return payload.put("data_abertura", dataSnapshot).toString()
+        }
+
+        // Sem uma data recuperável, erro da operação e do atendimento deve ser persistido como uma única transição.
+        banco.withTransaction {
+            val atualizada = syncOperationDao.registrarDataAberturaIndisponivel(
+                usuarioDonoId = usuarioDonoId,
+                idOperacao = operacao.idOperacao,
+                codigoErro = ERRO_DATA_ABERTURA_INDISPONIVEL,
+                mensagemErro = "A operação não contém data_abertura e o snapshot local não permite recuperá-la.",
+                detalhesErroJson = JSONObject()
+                    .put("data_abertura", "Data original ausente ou inválida no payload e no snapshot local.")
+                    .toString(),
+                dataUltimoErro = System.currentTimeMillis(),
+                estadoPendente = SyncOperationStatus.PENDENTE,
+                estadoErro = SyncOperationStatus.ERRO,
+            )
+            if (atualizada == 1) atendimentoDao.marcarComoErro(usuarioDonoId, operacao.id)
+        }
+        return null
+    }
+
+    private fun dataSnapshotTemDataValida(snapshot: JSONObject, idAtendimento: String): Boolean {
+        val idSnapshot = snapshot.optString("id_atendimento").takeUnless { it.isBlank() || it == "null" }
+        if (idSnapshot != null && idSnapshot != idAtendimento) return false
+        val data = snapshot.optString("data_abertura").takeUnless { it.isBlank() || it == "null" }
+            ?: return false
+        return runCatching { OffsetDateTime.parse(data) }.isSuccess
     }
 
     /** Só marca como em processamento uma operação que ainda está pendente para este proprietário. */
@@ -201,5 +258,9 @@ class SyncOperationRepository(
         require(idOperacao.isNotBlank()) {
             "O ID da operação não pode ser vazio."
         }
+    }
+
+    private companion object {
+        const val ERRO_DATA_ABERTURA_INDISPONIVEL = "data_abertura_indisponivel"
     }
 }

@@ -23,6 +23,7 @@ import com.example.netafim.atendimento.R
 import com.example.netafim.atendimento.dominio.selo
 import com.example.netafim.atendimento.ui.comum.AvisoDeSincronizacao
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
+import com.example.netafim.atendimento.ui.comum.BotaoCorrigirAbertura
 import com.example.netafim.atendimento.ui.comum.CampoDeLeitura
 import com.example.netafim.atendimento.ui.comum.TemaDePreview
 import com.example.netafim.atendimento.ui.comum.atendimentoDePreview
@@ -40,6 +41,7 @@ fun DetalheDoDistribuidorTela(
     atendimento: Atendimento,
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
+    aoCorrigir: (() -> Unit)? = null,
 ) {
     val naoInformado = stringResource(R.string.atendimento_distribuidor_nao_informado)
     Column(
@@ -84,6 +86,7 @@ fun DetalheDoDistribuidorTela(
                 valor = stringResource(atendimento.item.status.selo.rotulo()),
                 espacoDepoisDaDivisoria = 12.dp,
             )
+            BotaoCorrigirAbertura(aoCorrigir)
             Spacer(Modifier.height(24.dp))
         }
     }

@@ -69,7 +69,7 @@ interface FilaDeOperacoes {
 /**
  * Como terminou a aplicação local do resultado de uma operação do push. Corresponde um para um ao
  * ResultadoAplicacaoPush da camada local (PR 68, que ainda não está na main): Aplicado, JaAplicado,
- * ResultadoDivergenteParaOperacao e FalhaDePersistenciaLocal. A ligação no :app faz essa correspondência,
+ * ResultadoDivergenteParaOperacao, FalhaDePersistenciaLocal e RespostaObsoleta. A ligação no :app faz essa correspondência,
  * para este módulo não depender de um tipo que ainda não existe na main.
  */
 sealed interface ResultadoDaAplicacaoLocal {
@@ -79,6 +79,12 @@ sealed interface ResultadoDaAplicacaoLocal {
 
     /** O mesmo resultado já tinha sido gravado antes para esta operação (reaplicação sem efeito). */
     data object JaAplicado : ResultadoDaAplicacaoLocal
+
+    /**
+     * A resposta chegou depois que a operação deixou de estar em processamento.
+     * Nenhuma alteração local deve ser feita.
+     */
+    data object RespostaObsoleta : ResultadoDaAplicacaoLocal
 
     /** Já existe um resultado diferente gravado para esta mesma operação. Indica defeito, não se reaplica. */
     data object ResultadoDivergente : ResultadoDaAplicacaoLocal

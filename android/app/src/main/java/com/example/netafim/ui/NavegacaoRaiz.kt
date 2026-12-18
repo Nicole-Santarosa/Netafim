@@ -72,13 +72,23 @@ internal object AtendimentoNoApp {
         CatalogoDoApp(AcessoGrafo.retrofitAutenticado, PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoCulturas)
     }
 
+    /** Categorias e subcategorias para a correção local de aberturas incompatíveis. */
+    private val catalogoProblemas: CatalogoDeProblemasDoApp by lazy {
+        CatalogoDeProblemasDoApp(
+            AcessoGrafo.retrofitAutenticado,
+            PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoProblemas,
+        )
+    }
+
     /** Ciclo PUSH/PULL do coordenador, um por vez, seguido da atualização do catálogo. */
     val sincronizacao: SincronizacaoDoApp by lazy {
         SincronizacaoDoApp(
             coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao },
             escopo = escopo,
             usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
-            depoisDoCiclo = { catalogo.atualizar() },
+            depoisDoCiclo = {
+                atualizarCatalogosIndependentemente(catalogo::atualizar, catalogoProblemas::atualizar)
+            },
         )
     }
 }

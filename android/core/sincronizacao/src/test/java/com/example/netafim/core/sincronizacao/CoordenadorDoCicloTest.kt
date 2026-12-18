@@ -119,7 +119,14 @@ class CoordenadorDoCicloTest {
             estados[idOperacao] = "em_processamento"
         }
 
+        // Espelha a fila real (SyncOperationRepository e SyncOperationDao): só volta para pendente, somando uma
+        // tentativa, a operação que está em processamento. Em qualquer outro estado a real não altera nenhuma
+        // linha e lança IllegalStateException, então a falsa faz o mesmo. Assim um teste não passa por causa de
+        // uma devolução que no aparelho seria recusada.
         override suspend fun devolverParaPendente(usuarioDonoId: Int, idOperacao: IdDaOperacao) {
+            check(estados[idOperacao] == "em_processamento") {
+                "A operação não está em processamento para o usuário informado."
+            }
             estados[idOperacao] = "pendente"
             tentativas[idOperacao] = (tentativas[idOperacao] ?: 0) + 1
         }
@@ -313,6 +320,45 @@ class CoordenadorDoCicloTest {
     }
 
     @Test
+    fun respostaObsoletaNaoDevolveAOperacaoEContinuaOCiclo() = runTest {
+        comFila(operacao(1), operacao(2), operacao(3), operacao(4))
+        aplicacao.aoAplicar = { operacao ->
+            when (operacao.idOperacao) {
+                // A camada local só responde RespostaObsoleta quando a operação não está mais em processamento.
+                // Aqui ela já tinha ido para erro por outro caminho antes de a resposta do servidor chegar.
+                idOperacao(1) -> {
+                    fila.estados[idOperacao(1)] = "erro"
+                    ResultadoDaAplicacaoLocal.RespostaObsoleta
+                }
+                // A terceira não consegue ser gravada no aparelho, o que faz o coordenador parar o lote.
+                idOperacao(3) -> ResultadoDaAplicacaoLocal.FalhaLocal("banco travado")
+                else -> ResultadoDaAplicacaoLocal.Aplicado
+            }
+        }
+
+        val resultado = coordenador().sincronizar()
+
+        // O ciclo não para por causa da obsoleta: a segunda é aplicada normalmente e a parada vem da terceira.
+        assertEquals(
+            ResultadoDoCiclo.FalhouNoAparelho(FalhaDePersistenciaLocal.AoAplicarResultado(idOperacao(3), "banco travado")),
+            resultado,
+        )
+        assertEquals(3, aplicacao.resultados.size)
+        assertEquals("concluida", fila.estados[idOperacao(2)])
+        // A obsoleta sai da lista das que ficaram sem resultado, então o coordenador não a devolve para pendente:
+        // o estado continua o que a camada local deixou e nenhuma tentativa é somada. Se ela fosse devolvida, a
+        // fila falsa lançaria exceção, porque a operação não está em processamento.
+        assertEquals("erro", fila.estados[idOperacao(1)])
+        assertEquals(null, fila.tentativas[idOperacao(1)])
+        // A terceira, que falhou, e a quarta, que nem chegou a ser aplicada, voltam para pendente com uma tentativa.
+        assertEquals("pendente", fila.estados[idOperacao(3)])
+        assertEquals("pendente", fila.estados[idOperacao(4)])
+        assertEquals(1, fila.tentativas[idOperacao(3)])
+        assertEquals(1, fila.tentativas[idOperacao(4)])
+        assertTrue(transporte.desdes.isEmpty())
+    }
+
+    @Test
     fun centoEVinteOperacoesViramLotesDe50e50e20() = runTest {
         comFila(*(1..120).map { operacao(it) }.toTypedArray())
 
@@ -396,13 +442,16 @@ class CoordenadorDoCicloTest {
             ),
             resultado,
         )
-        // A primeira foi marcada e volta; a segunda, cuja marcação falhou, também volta. A terceira nem chegou a
-        // ser marcada: continua pendente, sem tentativa somada.
+        // A primeira chegou a ser marcada em processamento, então o coordenador a devolve para pendente e a fila
+        // soma uma tentativa. A segunda é a que falhou ao ser marcada: ela nunca saiu de pendente, não entra na
+        // lista das que ficaram sem resultado e por isso não é devolvida nem ganha tentativa (a fila real
+        // recusaria a devolução de uma operação que não está em processamento). A terceira nem chegou a ser
+        // tratada: continua pendente, sem tentativa.
         assertEquals("pendente", fila.estados[idOperacao(1)])
         assertEquals("pendente", fila.estados[idOperacao(2)])
         assertEquals("pendente", fila.estados[idOperacao(3)])
         assertEquals(1, fila.tentativas[idOperacao(1)])
-        assertEquals(1, fila.tentativas[idOperacao(2)])
+        assertEquals(null, fila.tentativas[idOperacao(2)])
         assertEquals(null, fila.tentativas[idOperacao(3)])
         assertTrue(transporte.lotes.isEmpty())
         assertTrue(transporte.desdes.isEmpty())

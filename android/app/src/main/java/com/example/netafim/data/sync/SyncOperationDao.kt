@@ -62,6 +62,20 @@ interface SyncOperationDao {
     """)
     suspend fun listarDoAtendimento(usuarioDonoId: Int, idAtendimento: String): List<SyncOperationEntity>
 
+    @Query("""
+        SELECT * FROM OPERACAO_SYNC
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND entidade = 'atendimento'
+        AND id = :idAtendimento
+        AND tipo = 'criar'
+        ORDER BY rowid ASC
+        LIMIT 1
+    """)
+    fun observarCriacaoDeAtendimento(
+        usuarioDonoId: Int,
+        idAtendimento: String,
+    ): Flow<SyncOperationEntity?>
+
     // O detalhe acompanha metadados de rejeições sem expor operações de outro usuário.
     @Query("""
         SELECT * FROM OPERACAO_SYNC
@@ -105,15 +119,22 @@ interface SyncOperationDao {
         campos: String,
         versaoBase: Int?
     ): Int
-    // Atualiza a mesma operação de criação e só a reativa de estados explicitamente recuperáveis.
+    // Atualiza a mesma operação de criação e só a reativa após uma correção explícita. Algumas
+    // criações antigas não tinham idAtendimento preenchido; entidade + id ainda identificam o vínculo.
     @Query("""
         UPDATE OPERACAO_SYNC
-        SET campos = :campos, estado = :estadoPendente
+        SET campos = :campos,
+            estado = :estadoPendente,
+            codigoErro = NULL,
+            mensagemErro = NULL,
+            detalhesErroJson = NULL,
+            httpStatus = NULL,
+            dataUltimoErro = NULL
         WHERE usuarioDonoId = :usuarioDonoId
         AND idOperacao = :idOperacao
         AND entidade = 'atendimento'
         AND id = :idAtendimento
-        AND idAtendimento = :idAtendimento
+        AND (idAtendimento IS NULL OR idAtendimento = :idAtendimento)
         AND tipo = 'criar'
         AND estado = :estadoAtual
         AND :estadoAtual IN ('pendente', 'rejeitado', 'erro')
@@ -190,6 +211,29 @@ interface SyncOperationDao {
         detalhesErroJson: String?,
         httpStatus: Int?,
         dataUltimoErro: Long
+    ): Int
+
+    @Query("""
+        UPDATE OPERACAO_SYNC
+        SET estado = :estadoErro,
+            codigoErro = :codigoErro,
+            mensagemErro = :mensagemErro,
+            detalhesErroJson = :detalhesErroJson,
+            httpStatus = NULL,
+            dataUltimoErro = :dataUltimoErro
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND estado = :estadoPendente
+    """)
+    suspend fun registrarDataAberturaIndisponivel(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        codigoErro: String,
+        mensagemErro: String,
+        detalhesErroJson: String,
+        dataUltimoErro: Long,
+        estadoPendente: String,
+        estadoErro: String,
     ): Int
 
     @Query("""

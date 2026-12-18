@@ -91,11 +91,10 @@ class CoordenadorDoCiclo(
     }
 
     private suspend fun enviarLote(usuario: Int, lote: List<OperacaoNaFila>): Etapa {
-        // Operações do lote que o coordenador já tirou de pendente e que ainda não têm destino definido pela
-        // camada local. É só esta lista que volta para pendente quando o lote para no meio. Uma operação entra
-        // aqui um instante antes de ser marcada em processamento (se a marcação falhar, o estado dela já pode
-        // ter mudado) e sai quando a camada local grava o resultado ou quando vai para erro. As que nem
-        // chegaram a ser marcadas continuam pendentes e não são tocadas.
+        // Operações que o coordenador já marcou como em processamento e que ainda não têm destino definido pela
+        // camada local. Só esta lista volta para pendente quando o lote para no meio. A operação só entra aqui
+        // depois de marcarEmProcessamento terminar sem erro: se a marcação falhar, ela nunca saiu de pendente,
+        // não entra na lista e por isso não é devolvida nem ganha tentativa.
         val semResultado = mutableListOf<OperacaoNaFila>()
         // A operação que está sendo tratada no momento, para dizer qual ficou sem concluir se algo lançar.
         // Começa na primeira do lote, que é a resposta certa se a falha vier antes de qualquer uma.
@@ -104,8 +103,8 @@ class CoordenadorDoCiclo(
         try {
             for (operacao in lote) {
                 atual = operacao
-                semResultado += operacao
                 fila.marcarEmProcessamento(usuario, operacao.idOperacao)
+                semResultado += operacao
             }
 
             // Payload que não é um objeto JSON não pode ir para o servidor e reenviar não muda nada: vai para
@@ -154,12 +153,19 @@ class CoordenadorDoCiclo(
                     // Gravado agora ou já gravado antes: segue. Tirar a operação da fila é da camada local.
                     ResultadoDaAplicacaoLocal.Aplicado, ResultadoDaAplicacaoLocal.JaAplicado ->
                         semResultado -= operacao
+
+                    // Resposta obsoleta: a operação não existe mais ou já deixou de estar em processamento, e a
+                    // camada local descartou o resultado sem mexer em nada. Ela sai da lista porque não há o que
+                    // devolver (a fila recusaria), e o lote segue com as outras operações.
+                    ResultadoDaAplicacaoLocal.RespostaObsoleta -> semResultado -= operacao
+
                     // Resultado diferente do já gravado para o mesmo id: defeito, a operação vai para erro e
                     // o ciclo continua com as outras.
                     ResultadoDaAplicacaoLocal.ResultadoDivergente -> {
                         fila.marcarErro(usuario, operacao.idOperacao)
                         semResultado -= operacao
                     }
+
                     // O aparelho não gravou: esta e as seguintes do lote voltam para pendente e o ciclo para,
                     // sem PULL (FalhaDePersistenciaLocal no core: não se marca a operação como concluída).
                     is ResultadoDaAplicacaoLocal.FalhaLocal -> {
