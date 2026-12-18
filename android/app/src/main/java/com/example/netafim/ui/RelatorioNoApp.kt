@@ -14,6 +14,8 @@ internal data class DadosDaRotaDoRelatorio(
     val numeroOs: String,
     val dataConclusao: String,
     val motivoCodigo: String,
+    // Nulo quando o atendimento não tem técnico atribuído.
+    val idTecnicoResponsavel: Int?,
 )
 
 /**
@@ -41,6 +43,7 @@ internal fun dadosDaRotaDoRelatorio(
         numeroOs = item.protocolo.orEmpty(),
         dataConclusao = data.toString(),
         motivoCodigo = item.motivo.codigo,
+        idTecnicoResponsavel = item.idTecnicoResponsavel,
     )
 }
 
@@ -56,6 +59,7 @@ internal fun NavHostController.abrirRelatorio(atendimento: Atendimento) {
             numeroOs = dados.numeroOs,
             dataConclusao = dados.dataConclusao,
             motivoCodigo = dados.motivoCodigo,
+            idTecnicoResponsavel = dados.idTecnicoResponsavel,
         )
     ) { launchSingleTop = true }
 }
