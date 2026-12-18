@@ -123,8 +123,8 @@ class RelatorioViewModelTest {
         val assEsp = criarArquivoValido("esp_entrega.png")
         val assCli = criarArquivoValido("cli_entrega.png")
 
+        // Entrega Técnica não tem constatações no formulário: começa nas atividades.
         vm.atualizarMotivo(MotivoAtendimento.ENTREGA_TECNICA)
-        assertTrue(vm.avancarEtapa())
         assertEquals(EtapaRelatorio.ATIVIDADES, vm.uiState.value.etapaAtual)
 
         assertFalse(vm.avancarEtapa())
@@ -162,9 +162,8 @@ class RelatorioViewModelTest {
         val evGeral = criarArquivoValido("feira.jpg")
         val assEsp = criarArquivoValido("esp_feira.png")
 
+        // Feiras não tem constatações nem atividades no formulário: começa na conclusão.
         vm.atualizarMotivo(MotivoAtendimento.PROGRAMACAO_FEIRAS)
-        assertTrue(vm.avancarEtapa())
-        assertTrue(vm.avancarEtapa())
         assertEquals(EtapaRelatorio.PLANO_ACAO, vm.uiState.value.etapaAtual)
 
         vm.atualizarConclusaoVisita("Participação concluída")
@@ -379,8 +378,9 @@ class RelatorioViewModelTest {
         assertFalse(vm.avancarEtapa())
 
         vm.atualizarQtdPessoasTreinadas("8")
+        // Treinamento não tem atividades no formulário: vai direto para a conclusão.
         assertTrue(vm.avancarEtapa())
-        assertTrue(vm.avancarEtapa())
+        assertEquals(EtapaRelatorio.PLANO_ACAO, vm.uiState.value.etapaAtual)
 
         vm.atualizarConclusaoVisita("Treinamento encerrado")
         vm.adicionarEvidencia(evidenciaReal("ev-trein", EtapaEvidencia.GERAL, evGeral))
@@ -452,8 +452,9 @@ class RelatorioViewModelTest {
         vm.atualizarTipoAtendimento(TipoAtendimento.ONLINE)
         vm.atualizarDescricaoConstatacoes("Dúvida sobre programação de pulso")
         vm.adicionarEvidencia(evidenciaReal("ev-duv", EtapaEvidencia.CONSTATACAO, evConst))
+        // Dúvidas não tem atividades no formulário: vai direto para a conclusão.
         assertTrue(vm.avancarEtapa())
-        assertTrue(vm.avancarEtapa())
+        assertEquals(EtapaRelatorio.PLANO_ACAO, vm.uiState.value.etapaAtual)
 
         assertFalse(vm.avancarEtapa())
         vm.atualizarConclusaoVisita("Dúvida esclarecida")
@@ -540,7 +541,7 @@ class RelatorioViewModelTest {
         assertEquals("Evidência sem arquivo válido ou indisponível.", vm.uiState.value.mensagemErro)
 
         vm.adicionarEvidencia(evidenciaReal("ev-pdf", EtapaEvidencia.ANEXO_EXTRA, anexoPdfValido, TipoEvidencia.DOCUMENTO))
-        assertTrue(vm.avancarEtapa())
+        assertTrue(vm.uiState.value.rascunho.evidencias.first { it.id == "ev-pdf" }.disponivel)
 
         vm.confirmarAssinaturaEspecialista(arquivoInexistente, "Especialista")
         assertFalse(vm.uiState.value.rascunho.assinaturaEspecialista.confirmada)

@@ -13,6 +13,7 @@ import com.example.netafim.feature.relatorio.model.MotivoAtendimento
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.RelatorioUiState
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
+import com.example.netafim.feature.relatorio.model.etapasDoRelatorio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +51,8 @@ class RelatorioViewModel(
         }
         _uiState.update { atual ->
             atual.copy(
-                etapaAtual = EtapaRelatorio.CONSTATACOES,
+                // Começa na primeira etapa que existe para o motivo.
+                etapaAtual = etapasDoRelatorio(motivo).first(),
                 rascunho = atual.rascunho.copy(
                     idRelatorio = idRelatorio.ifBlank { atual.rascunho.idRelatorio },
                     idAtendimento = idAtendimento.ifBlank { atual.rascunho.idAtendimento },
@@ -92,6 +94,7 @@ class RelatorioViewModel(
                             val (tiposValidos, descartou) =
                                 filtrarPeloCatalogo(rascunhoSaneado.tiposTreinamentoIds, atual.catalogoTiposTreinamento)
                             atual.copy(
+                                etapaAtual = etapaValida(atual.etapaAtual, rascunhoSaneado.motivo),
                                 rascunho = rascunhoSaneado.copy(tiposTreinamentoIds = tiposValidos),
                                 mensagemErro = null,
                                 mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso,
@@ -115,6 +118,7 @@ class RelatorioViewModel(
     fun atualizarMotivo(motivo: MotivoAtendimento) {
         _uiState.update {
             it.copy(
+                etapaAtual = etapaValida(it.etapaAtual, motivo),
                 rascunho = it.rascunho.copy(motivo = motivo),
                 erroMotivo = null,
                 mensagemErro = null,
@@ -350,15 +354,27 @@ class RelatorioViewModel(
         }
     }
 
+    // Etapa que não existe para o motivo é ignorada.
     fun selecionarEtapa(etapa: EtapaRelatorio) {
-        _uiState.update { it.copy(etapaAtual = etapa, mensagemErro = null) }
+        _uiState.update { atual ->
+            if (etapa !in atual.etapas) return@update atual
+            atual.copy(etapaAtual = etapa, mensagemErro = null)
+        }
     }
 
+    // Volta para a etapa anterior que existe para o motivo (pula as etapas sem campos).
     fun voltarEtapa() {
         _uiState.update { atual ->
-            val anterior = atual.etapaAtual.anterior() ?: return@update atual
+            val etapas = atual.etapas
+            val anterior = etapas.getOrNull(etapas.indexOf(atual.etapaAtual) - 1) ?: return@update atual
             atual.copy(etapaAtual = anterior, mensagemErro = null)
         }
+    }
+
+    // Mantém a etapa se ela existe para o motivo; senão, vai para a primeira que existe.
+    private fun etapaValida(etapa: EtapaRelatorio, motivo: MotivoAtendimento?): EtapaRelatorio {
+        val etapas = etapasDoRelatorio(motivo)
+        return if (etapa in etapas) etapa else etapas.first()
     }
 
     // Sem motivo definido o relatório não anda: não dá para saber quais campos são obrigatórios
@@ -410,7 +426,8 @@ class RelatorioViewModel(
             _uiState.update { it.copy(mensagemErro = erro, salvoComSucesso = false) }
             return false
         }
-        val proxima = atual.etapaAtual.proxima()
+        val etapas = atual.etapas
+        val proxima = etapas.getOrNull(etapas.indexOf(atual.etapaAtual) + 1)
         if (proxima != null) {
             _uiState.update { it.copy(etapaAtual = proxima, mensagemErro = null) }
         }
