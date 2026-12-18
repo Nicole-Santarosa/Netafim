@@ -3,6 +3,7 @@ package com.example.netafim.atendimento.dominio
 import com.example.netafim.core.modelo.AreaDoSetor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.TipoVenda
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -40,6 +41,42 @@ class FormularioAberturaTransicoesTest {
         assertNull(FormularioAbertura().comMotivo(MotivoAtendimento.POS_VENDA).tipoVenda)
     }
 
+    @Test
+    fun trocarDeMotivoDesmarcaOsProblemasEMantemADescricao() {
+        val antes = FormularioAbertura(
+            motivo = MotivoAtendimento.POS_VENDA,
+            descricao = "Vazamento",
+            problemas = setOf(ProblemaDaSolicitacao(3, 31)),
+        )
+        for (motivo in listOf(MotivoAtendimento.DIGITAL_FARMING, MotivoAtendimento.DUVIDAS)) {
+            val depois = antes.comMotivo(motivo)
+            assertEquals(emptySet<ProblemaDaSolicitacao>(), depois.problemas)
+            assertEquals("Vazamento", depois.descricao)
+        }
+        // Tocar de novo no mesmo motivo não desmarca nada.
+        assertEquals(antes, antes.comMotivo(MotivoAtendimento.POS_VENDA))
+    }
+
+    @Test
+    fun vendaRegularLimpaONumeroDoProjetoEProjetoMantem() {
+        val projeto = FormularioAbertura().comTipoVenda(TipoVenda.PROJETO).copy(numeroProjetoBr = "BR-123")
+        assertEquals("BR-123", projeto.comTipoVenda(TipoVenda.PROJETO).numeroProjetoBr)
+        val regular = projeto.comTipoVenda(TipoVenda.VENDA_REGULAR)
+        assertEquals(TipoVenda.VENDA_REGULAR, regular.tipoVenda)
+        assertEquals("", regular.numeroProjetoBr)
+        // Voltar para Projeto não traz o número de volta.
+        assertEquals("", regular.comTipoVenda(TipoVenda.PROJETO).numeroProjetoBr)
+    }
+
+    @Test
+    fun problemaAlternadoColocaETira() {
+        val comSubitem = ProblemaDaSolicitacao(3, 31)
+        val outroSubitem = ProblemaDaSolicitacao(3, 32)
+        val dois = FormularioAbertura().comProblemaAlternado(comSubitem).comProblemaAlternado(outroSubitem)
+        assertEquals(setOf(comSubitem, outroSubitem), dois.problemas)
+        assertEquals(setOf(outroSubitem), dois.comProblemaAlternado(comSubitem).problemas)
+    }
+
     // ---- limparParaOrigem: troca de origem não deixa estado escondido
 
     // Formulário com os campos de todas as origens preenchidos, como ficaria depois de passar por todas.
@@ -53,6 +90,9 @@ class FormularioAberturaTransicoesTest {
         tipoVenda = TipoVenda.VENDA_REGULAR,
         nomeProdutor = "José da Silva",
         areaSetor = AreaDoSetor.ENGENHARIA,
+        numeroProjetoBr = "BR-123",
+        descricao = "Vazamento",
+        problemas = setOf(ProblemaDaSolicitacao(3, 31)),
     )
 
     @Test
@@ -102,6 +142,9 @@ class FormularioAberturaTransicoesTest {
             assertEquals(cheio.cidade, f.cidade)
             assertEquals(cheio.contato, f.contato)
             assertEquals(cheio.tipoVenda, f.tipoVenda)
+            assertEquals(cheio.numeroProjetoBr, f.numeroProjetoBr)
+            assertEquals(cheio.descricao, f.descricao)
+            assertEquals(cheio.problemas, f.problemas)
         }
     }
 

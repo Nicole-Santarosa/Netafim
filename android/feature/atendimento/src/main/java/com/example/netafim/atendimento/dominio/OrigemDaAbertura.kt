@@ -7,10 +7,13 @@ import com.example.netafim.core.modelo.sessao.UsuarioDaSessao
 // Os dados da abertura que dependem de quem está logado e não do formulário: de que canal o atendimento nasce
 // (origem), de qual empresa ele é quando vem de um cliente final (idCliente) e de qual distribuidor ele sai
 // quando é aberto por um distribuidor (idDistribuidorOrigem).
+// contatoDaSessao é o telefone do cadastro, já aparado e dentro do limite da API, para usar como contato do
+// solicitante. Nulo significa que o cadastro não tem um que sirva e o formulário precisa pedir.
 data class OrigemDaAbertura(
     val origem: OrigemAtendimento,
     val idCliente: Int?,
     val idDistribuidorOrigem: Int?,
+    val contatoDaSessao: String? = null,
 )
 
 // Decide a origem da abertura pelo tipo de organização do usuário da sessão:

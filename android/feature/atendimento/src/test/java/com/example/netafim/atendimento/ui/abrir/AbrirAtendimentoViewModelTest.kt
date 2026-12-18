@@ -15,6 +15,7 @@ import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.SolicitacaoDeAbertura
 import com.example.netafim.core.modelo.SubcategoriaDeProblema
@@ -58,6 +59,9 @@ class AbrirAtendimentoViewModelTest {
         idDistribuidor = 3,
         // Obrigatório em todo atendimento: o formulário válido já traz o tipo de venda escolhido.
         tipoVenda = TipoVenda.PROJETO,
+        // Pós-venda exige a descrição e ao menos um problema.
+        descricao = "Vazamento no cavalete",
+        problemas = setOf(ProblemaDaSolicitacao(3, 31)),
     )
 
     @Before
@@ -206,6 +210,7 @@ class AbrirAtendimentoViewModelTest {
         contato = "14988880000",
         nomeProdutor = "José da Silva",
         tipoVenda = TipoVenda.VENDA_REGULAR,
+        descricao = "Dúvida sobre a filtragem",
     )
     private val formularioDaNetafim = formularioDoDistribuidor.copy(
         nomeProdutor = "Maria Souza",
@@ -270,6 +275,7 @@ class AbrirAtendimentoViewModelTest {
             tipoVenda = TipoVenda.VENDA_REGULAR,
             culturas = setOf(2),
             abertoEm = instanteFixo,
+            descricao = "Dúvida sobre a filtragem",
         )
         assertEquals(listOf(esperada), repositorio.aberturas)
     }
@@ -296,6 +302,7 @@ class AbrirAtendimentoViewModelTest {
             tipoVenda = TipoVenda.VENDA_REGULAR,
             culturas = setOf(2),
             abertoEm = instanteFixo,
+            descricao = "Dúvida sobre a filtragem",
         )
         assertEquals(listOf(esperada), repositorio.aberturas)
     }

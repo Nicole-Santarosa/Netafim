@@ -2,6 +2,7 @@ package com.example.netafim.atendimento.dominio
 
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.TipoVenda
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -23,6 +24,9 @@ class FormularioAberturaTest {
         idDistribuidor = 7,
         // O tipo de venda é obrigatório em todo atendimento: o formulário válido já traz uma escolha.
         tipoVenda = TipoVenda.PROJETO,
+        // Pós-venda exige a descrição e ao menos um problema.
+        descricao = "Vazamento no cavalete",
+        problemas = setOf(ProblemaDaSolicitacao(3, 31)),
     )
 
     // Os testes deste arquivo são do formulário do cliente final, que era o único antes da abertura por
@@ -204,6 +208,75 @@ class FormularioAberturaTest {
         assertNull(converter(formulario))
     }
 
+    // ---- descrição, problemas, Nº do projeto e contato da sessão
+
+    @Test
+    fun descricaoVaziaOuSoComEspacosFalhaEmTodosOsMotivos() {
+        for (motivo in MotivoAtendimento.motivosDoCliente) {
+            for (texto in listOf("", "   ", " \n ")) {
+                val erros = validarCliente(completo.copy(motivo = motivo, descricao = texto))
+                assertEquals(motivo.name, ErrosFormulario(descricao = ErroCampo.OBRIGATORIO), erros)
+                assertFalse(erros.valido)
+            }
+        }
+    }
+
+    @Test
+    fun descricaoNaoTemLimiteDeTamanho() {
+        // As colunas do banco são text e a API não limita o tamanho.
+        assertTrue(validarCliente(completo.copy(descricao = "a".repeat(10_000))).valido)
+    }
+
+    @Test
+    fun semMotivoADescricaoEOsProblemasNaoSaoCobrados() {
+        val erros = validarCliente(completo.copy(motivo = null, descricao = "", problemas = emptySet()))
+        assertEquals(ErrosFormulario(motivo = ErroCampo.OBRIGATORIO), erros)
+    }
+
+    @Test
+    fun problemaEObrigatorioSoNosMotivosComCatalogo() {
+        val comCatalogo = setOf(MotivoAtendimento.POS_VENDA, MotivoAtendimento.DIGITAL_FARMING)
+        for (motivo in MotivoAtendimento.motivosDoCliente) {
+            val erros = validarCliente(completo.copy(motivo = motivo, problemas = emptySet()))
+            assertEquals(motivo.name, if (motivo in comCatalogo) ErroCampo.OBRIGATORIO else null, erros.problemas)
+            assertEquals(motivo.name, motivo !in comCatalogo, erros.valido)
+        }
+    }
+
+    @Test
+    fun limiteDeProblemas() {
+        // 30 é o máximo que a API aceita por abertura.
+        assertEquals(30, LIMITE_DE_PROBLEMAS)
+        fun marcados(quantos: Int) = (1..quantos).map { ProblemaDaSolicitacao(it, null) }.toSet()
+        assertNull(validarCliente(completo.copy(problemas = marcados(LIMITE_DE_PROBLEMAS))).problemas)
+        val passou = completo.copy(problemas = marcados(LIMITE_DE_PROBLEMAS + 1))
+        assertEquals(ErroCampo.MUITO_LONGO, validarCliente(passou).problemas)
+        // Num motivo sem catálogo a sobra é ignorada, mesmo acima do limite.
+        assertTrue(validarCliente(passou.copy(motivo = MotivoAtendimento.DUVIDAS)).valido)
+    }
+
+    @Test
+    fun numeroDoProjetoEOpcionalETemLimite() {
+        // 30 é o tamanho da coluna numero_projeto_br. O tamanho conta depois de aparar.
+        assertEquals(30, LIMITE_NUMERO_PROJETO_BR)
+        assertTrue(validarCliente(completo.copy(numeroProjetoBr = "")).valido)
+        assertTrue(validarCliente(completo.copy(numeroProjetoBr = " ".repeat(40))).valido)
+        assertTrue(validarCliente(completo.copy(numeroProjetoBr = " " + "1".repeat(30) + " ")).valido)
+        val longo = completo.copy(numeroProjetoBr = "1".repeat(31))
+        assertEquals(ErrosFormulario(numeroProjetoBr = ErroCampo.MUITO_LONGO), validarCliente(longo))
+        // Em Venda regular o campo não existe na tela, então a sobra não trava o envio.
+        assertTrue(validarCliente(longo.copy(tipoVenda = TipoVenda.VENDA_REGULAR)).valido)
+    }
+
+    @Test
+    fun contatoDaSessaoDispensaOContatoDoFormulario() {
+        for (digitado in listOf("", "1".repeat(LIMITE_CONTATO + 1))) {
+            val formulario = completo.copy(contato = digitado)
+            assertFalse(validar(formulario, OrigemAtendimento.CLIENTE_FINAL).valido)
+            assertTrue(validar(formulario, OrigemAtendimento.CLIENTE_FINAL, contatoDaSessao = "16988880000").valido)
+        }
+    }
+
     // ---- comoSolicitacao
 
     private val id = "7b1f0c9e-3f5a-4a52-9f0e-6f3c2a1d8b40"
@@ -283,6 +356,44 @@ class FormularioAberturaTest {
         assertNull(converter(completo.copy(culturas = emptySet())))
         assertNull(converter(completo.copy(cidade = "   ")))
         assertNull(converter(completo.copy(contato = "x".repeat(LIMITE_CONTATO + 1))))
+    }
+
+    @Test
+    fun descricaoProblemasENumeroDoProjetoViajamNaSolicitacao() {
+        val problemas = setOf(ProblemaDaSolicitacao(3, 31), ProblemaDaSolicitacao(5, null))
+        val solicitacao = converter(
+            completo.copy(descricao = "  Vazamento \n", numeroProjetoBr = " BR-123 ", problemas = problemas),
+        )!!
+        assertEquals("Vazamento", solicitacao.descricao)
+        assertEquals("BR-123", solicitacao.numeroProjetoBr)
+        assertEquals(problemas.toList(), solicitacao.problemas)
+    }
+
+    @Test
+    fun numeroDoProjetoSoComEspacosVaiVazio() {
+        assertEquals("", converter(completo.copy(numeroProjetoBr = "   "))!!.numeroProjetoBr)
+    }
+
+    @Test
+    fun sobrasDeOutroMotivoOuTipoDeVendaNaoVaoNaSolicitacao() {
+        val solicitacao = converter(
+            completo.copy(
+                motivo = MotivoAtendimento.TREINAMENTO,
+                tipoVenda = TipoVenda.VENDA_REGULAR,
+                numeroProjetoBr = "BR-123",
+            ),
+        )!!
+        assertEquals("", solicitacao.numeroProjetoBr)
+        assertTrue(solicitacao.problemas.isEmpty())
+    }
+
+    @Test
+    fun contatoDaSessaoValeNoLugarDoDigitado() {
+        val comTelefone = origemDoCliente.copy(contatoDaSessao = "16988880000")
+        for (digitado in listOf("", "14999990000")) {
+            val solicitacao = comoSolicitacao(completo.copy(contato = digitado), id, comTelefone, agora)!!
+            assertEquals("16988880000", solicitacao.contato)
+        }
     }
 
     @Test
