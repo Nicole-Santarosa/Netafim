@@ -693,9 +693,20 @@ private val distribuidoresDoPreview = listOf(
     Distribuidor(12, "Agro Exemplo Sul"),
 )
 
-// Catálogo de exemplo, só de Pós-venda: uma categoria que pede subitem e uma que não tem nenhum. Os previews de
+// Catálogo de exemplo, só de Pós-venda: duas categorias que pedem subitem (a de Automação com nomes compridos, para
+// ver como o texto se comporta quando não cabe) e uma que não tem nenhum. Os ids só valem para os previews. Os de
 // Digital Farming ficam sem categoria do seu motivo e por isso mostram a mensagem de catálogo vazio.
 private val categoriasDoPreview = listOf(
+    CategoriaDeProblema(
+        id = 3,
+        nome = "Automação",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(
+            SubcategoriaDeProblema(31, "Controlador (GS Max ou Max Core) sem comunicação com a central"),
+            SubcategoriaDeProblema(32, "Válvula solenoide não aciona no setor"),
+            SubcategoriaDeProblema(33, "Sensor de pressão com leitura instável"),
+        ),
+    ),
     CategoriaDeProblema(
         id = 1,
         nome = "Bombeamento",
@@ -820,7 +831,7 @@ private fun AbrirAtendimentoErrosDosCamposNovosPreview() {
 }
 
 // Formulário válido, mas o envio voltou sem permissão (usuário de cliente sem empresa, por exemplo).
-@Preview(showBackground = true, heightDp = 1500)
+@Preview(showBackground = true, heightDp = 1700)
 @Composable
 private fun AbrirAtendimentoComErroNoEnvioPreview() {
     TelaDePreview(formulario = formularioPreenchido, erro = ErroAoSalvar.SemPermissao)
@@ -830,6 +841,85 @@ private fun AbrirAtendimentoComErroNoEnvioPreview() {
 @Composable
 private fun AbrirAtendimentoEnviandoPreview() {
     TelaDePreview(formulario = formularioPreenchido, enviando = true)
+}
+
+// Pós-venda com tudo o que ainda falta resolver: Nº do projeto um caractere acima do limite, Automação marcada sem o
+// subitem e descrição em branco, cada um com a sua mensagem.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaComPendenciasPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            numeroProjetoBr = "BR-" + "1".repeat(LIMITE_NUMERO_PROJETO_BR - 2),
+            problemas = setOf(ProblemaDaSolicitacao(3, null)),
+            descricao = "",
+        ),
+        erros = ErrosFormulario(
+            numeroProjetoBr = ErroCampo.MUITO_LONGO,
+            subitens = ErroCampo.OBRIGATORIO,
+            descricao = ErroCampo.OBRIGATORIO,
+        ),
+    )
+}
+
+// Pós-venda com a descrição escrita, mas sem nenhuma categoria marcada: o erro aparece na seção de problemas.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaSemProblemaPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            tipoVenda = TipoVenda.VENDA_REGULAR,
+            numeroProjetoBr = "",
+            descricao = "A bomba desarma depois de alguns minutos ligada.",
+        ),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// O seletor cheio: todas as categorias marcadas e todos os subitens escolhidos, para ver como os dois níveis se
+// acomodam quando há muita coisa aberta.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaVariosSubitensPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            tipoVenda = TipoVenda.VENDA_REGULAR,
+            numeroProjetoBr = "",
+            problemas = setOf(
+                ProblemaDaSolicitacao(3, 31),
+                ProblemaDaSolicitacao(3, 32),
+                ProblemaDaSolicitacao(3, 33),
+                ProblemaDaSolicitacao(1, 11),
+                ProblemaDaSolicitacao(1, 12),
+                ProblemaDaSolicitacao(2, null),
+            ),
+            descricao = "Setores 1 e 3 sem irrigar desde a queda de energia.",
+        ),
+    )
+}
+
+// Digital Farming em um aparelho sem o catálogo, depois de tentar enviar: a mensagem de catálogo vazio deixa de ser
+// neutra e passa a aparecer como erro.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoDigitalFarmingSemCatalogoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(descricao = ""),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO, descricao = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// Dúvidas não tem seção de problemas, e o campo de texto pede a dúvida. Aqui ele foi enviado em branco.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoDuvidasComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(motivo = MotivoAtendimento.DUVIDAS, descricao = ""),
+        erros = ErrosFormulario(descricao = ErroCampo.OBRIGATORIO),
+    )
 }
 
 // Abertura pelo distribuidor: nome do produtor no lugar da fazenda e sem escolha de distribuidor. Este usuário tem
