@@ -15,19 +15,23 @@ import com.example.netafim.feature.relatorio.model.RelatorioUiState
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import com.example.netafim.feature.relatorio.model.etapasDoRelatorio
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.util.UUID
 
 class RelatorioViewModel(
     private val repositorio: RelatorioRepositorio,
     private val escopoAssincrono: CoroutineScope? = null,
     private val verificadorArquivo: (String?) -> Boolean = ValidadorRelatorio::arquivoValidoPadrao,
     // Relógio injetável para que os testes controlem a hora da captura da assinatura.
-    private val relogio: () -> Instant = { Instant.now() }
+    private val relogio: () -> Instant = { Instant.now() },
+    // Gera o idRelatorio (UUID do aparelho, que vai no PUT da API). Injetável para os testes.
+    private val gerarIdRelatorio: () -> String = { UUID.randomUUID().toString() }
 ) : ViewModel() {
 
     private fun scope(): CoroutineScope = escopoAssincrono ?: viewModelScope
@@ -54,7 +58,9 @@ class RelatorioViewModel(
                 // Começa na primeira etapa que existe para o motivo.
                 etapaAtual = etapasDoRelatorio(motivo).first(),
                 rascunho = atual.rascunho.copy(
-                    idRelatorio = idRelatorio.ifBlank { atual.rascunho.idRelatorio },
+                    // Sem id vindo de fora nem de um rascunho já carregado, gera um novo. Um rascunho
+                    // recuperado depois traz o próprio id e substitui este.
+                    idRelatorio = idRelatorio.ifBlank { atual.rascunho.idRelatorio.ifBlank { gerarIdRelatorio() } },
                     idAtendimento = idAtendimento.ifBlank { atual.rascunho.idAtendimento },
                     numeroOs = numeroOs.ifBlank { atual.rascunho.numeroOs },
                     dataConclusao = dataConclusao.ifBlank { atual.rascunho.dataConclusao },
@@ -68,7 +74,9 @@ class RelatorioViewModel(
         }
     }
 
-    fun carregarRascunhoExistente(idAtendimento: String) {
+    // Devolve o Job para quem precisa esperar a recuperação terminar (a tela, antes de aplicar
+    // os tipos da abertura).
+    fun carregarRascunhoExistente(idAtendimento: String): Job =
         scope().launch {
             repositorio.recuperarRelatorio(idAtendimento)
                 .onSuccess { recuperado ->
@@ -95,7 +103,11 @@ class RelatorioViewModel(
                                 filtrarPeloCatalogo(rascunhoSaneado.tiposTreinamentoIds, atual.catalogoTiposTreinamento)
                             atual.copy(
                                 etapaAtual = etapaValida(atual.etapaAtual, rascunhoSaneado.motivo),
-                                rascunho = rascunhoSaneado.copy(tiposTreinamentoIds = tiposValidos),
+                                rascunho = rascunhoSaneado.copy(
+                                    // O id do rascunho gravado vale; só um registro sem id fica com o atual.
+                                    idRelatorio = rascunhoSaneado.idRelatorio.ifBlank { atual.rascunho.idRelatorio },
+                                    tiposTreinamentoIds = tiposValidos
+                                ),
                                 mensagemErro = null,
                                 mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso,
                                 salvoComSucesso = false
@@ -112,7 +124,6 @@ class RelatorioViewModel(
                     }
                 }
         }
-    }
 
     // Definir um motivo válido é o único jeito, junto com iniciarRelatorio, de limpar erroMotivo.
     fun atualizarMotivo(motivo: MotivoAtendimento) {
@@ -177,9 +188,34 @@ class RelatorioViewModel(
             val marcados = atual.rascunho.tiposTreinamentoIds
             val novosMarcados = if (id in marcados) marcados - id else marcados + id
             atual.copy(
-                rascunho = atual.rascunho.copy(tiposTreinamentoIds = novosMarcados),
+                // Mexer na seleção já é a confirmação do especialista.
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = novosMarcados, tiposTreinamentoConfirmados = true),
                 mensagemErro = null,
                 salvoComSucesso = false
+            )
+        }
+    }
+
+    // Tipos solicitados na abertura do atendimento: ponto de partida do relatório. Só entram se o
+    // rascunho ainda não tem tipos, e chegam sem confirmação.
+    fun definirTiposDaAbertura(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+        _uiState.update { atual ->
+            if (atual.rascunho.tiposTreinamentoIds.isNotEmpty()) return@update atual
+            val (validos, _) = filtrarPeloCatalogo(ids.toSet(), atual.catalogoTiposTreinamento)
+            atual.copy(
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = validos, tiposTreinamentoConfirmados = false)
+            )
+        }
+    }
+
+    // O especialista confirma, sem mudar nada, que os tipos marcados foram os ministrados.
+    fun confirmarTiposTreinamento() {
+        _uiState.update { atual ->
+            if (atual.rascunho.tiposTreinamentoIds.isEmpty()) return@update atual
+            atual.copy(
+                rascunho = atual.rascunho.copy(tiposTreinamentoConfirmados = true),
+                mensagemErro = null
             )
         }
     }
@@ -369,6 +405,20 @@ class RelatorioViewModel(
             val anterior = etapas.getOrNull(etapas.indexOf(atual.etapaAtual) - 1) ?: return@update atual
             atual.copy(etapaAtual = anterior, mensagemErro = null)
         }
+        salvarRascunho()
+    }
+
+    // Grava o rascunho como está, sem validar, para o preenchimento sobreviver ao fechar o app.
+    // Roda a cada troca de etapa e quando a tela sai de cena (app em segundo plano). Sem
+    // atendimento não há chave para gravar. Uma falha aqui não interrompe o preenchimento; o
+    // "Salvar relatório" final mostra o erro se a gravação continuar falhando.
+    fun salvarRascunho() {
+        val atual = _uiState.value
+        if (atual.salvando || atual.rascunho.idAtendimento.isBlank()) return
+        val rascunho = atual.rascunho
+        scope().launch {
+            runCatching { repositorio.salvarRascunho(rascunho) }
+        }
     }
 
     // Mantém a etapa se ela existe para o motivo; senão, vai para a primeira que existe.
@@ -404,8 +454,13 @@ class RelatorioViewModel(
             EstadoCatalogoTiposTreinamento.Indisponivel -> MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL
             is EstadoCatalogoTiposTreinamento.Disponivel -> {
                 val existentes = catalogo.opcoes.map { it.id }.toSet()
-                if (atual.rascunho.tiposTreinamentoIds.all { it in existentes }) return false
-                MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
+                when {
+                    !atual.rascunho.tiposTreinamentoIds.all { it in existentes } -> MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
+                    // Lista vazia fica com a mensagem do validador ("selecione ao menos um").
+                    atual.rascunho.tiposTreinamentoIds.isNotEmpty() &&
+                        !atual.rascunho.tiposTreinamentoConfirmados -> MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO
+                    else -> return false
+                }
             }
         }
         _uiState.update {
@@ -431,6 +486,7 @@ class RelatorioViewModel(
         if (proxima != null) {
             _uiState.update { it.copy(etapaAtual = proxima, mensagemErro = null) }
         }
+        salvarRascunho()
         return true
     }
 
@@ -517,6 +573,8 @@ class RelatorioViewModel(
             "A lista de tipos de treinamento ainda está carregando. Aguarde para avançar."
         const val MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE =
             "Há um tipo de treinamento marcado que não existe no cadastro. Revise os tipos marcados."
+        const val MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO =
+            "Confirme os tipos de treinamento ministrados. Eles vieram da abertura do atendimento."
         const val MENSAGEM_TIPO_TREINAMENTO_DESCARTADO =
             "Um tipo de treinamento marcado não existe mais no cadastro e foi desmarcado."
     }

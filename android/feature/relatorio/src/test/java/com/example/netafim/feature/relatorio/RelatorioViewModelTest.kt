@@ -82,6 +82,13 @@ class RelatorioViewModelTest {
             }
         }
 
+        var rascunhosSalvos = mutableListOf<RelatorioRascunho>()
+
+        override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> {
+            rascunhosSalvos += rascunho
+            return Result.success(Unit)
+        }
+
         override suspend fun recuperarRelatorio(idAtendimento: String): Result<RelatorioRascunho?> =
             Result.success(rascunhoRecuperado)
     }
@@ -315,6 +322,7 @@ class RelatorioViewModelTest {
                 idAtendimento = "at-1",
                 motivo = MotivoAtendimento.TREINAMENTO,
                 tiposTreinamentoIds = setOf(10, 30, 999),
+                tiposTreinamentoConfirmados = true,
                 localTreinamento = "Fazenda Bela Vista",
                 qtdPessoasTreinadas = "8"
             )

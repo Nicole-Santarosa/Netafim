@@ -35,6 +35,7 @@ fun ConstatacoesEtapa(
     onDescricaoConstatacoesChange: (String) -> Unit,
     catalogoTiposTreinamento: EstadoCatalogoTiposTreinamento,
     onTipoTreinamentoChange: (Int) -> Unit,
+    onConfirmarTiposTreinamento: () -> Unit,
     onLocalTreinamentoChange: (String) -> Unit,
     onQtdPessoasTreinadasChange: (String) -> Unit,
     onCapturarFotoConstatacao: () -> Unit,
@@ -102,6 +103,14 @@ fun ConstatacoesEtapa(
                             label = { Text(opcao.nome) }
                         )
                     }
+                }
+            }
+            // Tipos que vieram da abertura: o especialista confirma que foram os ministrados ou
+            // ajusta a seleção (o que for gravado na finalização vale como ministrado).
+            if (rascunho.tiposTreinamentoIds.isNotEmpty() && !rascunho.tiposTreinamentoConfirmados) {
+                Text(text = "Tipos solicitados na abertura. Confirme os que foram ministrados ou ajuste a seleção.")
+                OutlinedButton(onClick = onConfirmarTiposTreinamento) {
+                    Text("Confirmar tipos ministrados")
                 }
             }
             OutlinedTextField(

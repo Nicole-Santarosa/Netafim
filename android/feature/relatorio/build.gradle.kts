@@ -55,6 +55,8 @@ dependencies {
     // ViewModel com ciclo de vida: o RelatorioViewModel guarda o estado do
     // relatório e usa o viewModelScope para salvar sem travar a tela.
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // LifecycleEventEffect: grava o rascunho quando o app vai para segundo plano.
+    implementation(libs.androidx.lifecycle.runtime.compose)
     // Coroutines para Android: dá o dispatcher principal (Main) que o
     // viewModelScope usa e as ferramentas de fluxo (StateFlow).
     implementation(libs.kotlinx.coroutines.android)
