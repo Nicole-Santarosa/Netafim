@@ -532,4 +532,35 @@ class FormularioAberturaTest {
         assertNull(erros.subitens)
         assertEquals(emptyList<ProblemaDaSolicitacao>(), problemasEnviados(formulario))
     }
+
+    // ---- catálogo do motivo
+
+    private val controlador =
+        CategoriaDeProblema(201, "Controlador", MotivoAtendimento.DIGITAL_FARMING, emptyList())
+
+    @Test
+    fun doMotivoSemMotivoNaoDevolveCategoriaNenhuma() {
+        assertEquals(emptyList<CategoriaDeProblema>(), (catalogo + controlador).doMotivo(null))
+    }
+
+    @Test
+    fun doMotivoDevolveSoAsCategoriasDoMotivo() {
+        val misturado = catalogo + controlador
+        assertEquals(catalogo, misturado.doMotivo(MotivoAtendimento.POS_VENDA))
+        assertEquals(listOf(controlador), misturado.doMotivo(MotivoAtendimento.DIGITAL_FARMING))
+        assertEquals(emptyList<CategoriaDeProblema>(), misturado.doMotivo(MotivoAtendimento.DUVIDAS))
+    }
+
+    @Test
+    fun categoriaDeOutroMotivoEIgnoradaNaValidacaoENaSolicitacao() {
+        val misturado = catalogo + controlador
+        // Sozinha não conta: para Pós-venda é como se nada estivesse marcado.
+        val soEla = comProblemas(201 to null)
+        assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(soEla, misturado).problemas)
+        assertNull(problemasEnviados(soEla, misturado))
+        // Junto de uma do motivo certo, só a certa é enviada.
+        val comValida = comProblemas(201 to null, 102 to null)
+        assertTrue(validarComCatalogo(comValida, misturado).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(comValida, misturado))
+    }
 }

@@ -106,6 +106,8 @@ fun MotivoAtendimento?.temCatalogoDeProblemas(): Boolean =
 // categorias é o catálogo de problemas, e nulo é diferente de vazio. Nulo quer dizer que quem chamou não informou
 // o catálogo: só dá para contar os pares do formulário, sem saber o que cada categoria pede. Uma lista, mesmo
 // vazia, é o catálogo conhecido: vale apenas o que está nele, e com ele vazio não há problema que sirva.
+// Do catálogo informado só contam as categorias do motivo escolhido (ver doMotivo). Quem chama pode passar uma
+// lista com outros motivos, ou ainda a do motivo anterior, que o resultado é o mesmo.
 fun validar(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento,
@@ -117,7 +119,9 @@ fun validar(
     val pedeProdutor = ehNetafim || origem == OrigemAtendimento.DISTRIBUIDOR
     val temCatalogo = formulario.motivo.temCatalogoDeProblemas()
     // Nulo quando o catálogo não foi informado.
-    val porCategoria = categorias?.let { paresPorCategoriaMarcada(formulario.problemas, it) }
+    val porCategoria = categorias?.let {
+        paresPorCategoriaMarcada(formulario.problemas, it.doMotivo(formulario.motivo))
+    }
     // Com o catálogo, o mínimo e o limite valem sobre o que a pessoa vê marcado e sobre o que de fato vai ser
     // enviado. Sem ele, sobre os pares do formulário.
     val semProblema = porCategoria?.isEmpty() ?: formulario.problemas.isEmpty()
@@ -181,6 +185,12 @@ fun validar(
         subitens = if (temCatalogo && porCategoria?.any { it.isEmpty() } == true) ErroCampo.OBRIGATORIO else null,
     )
 }
+
+// Só as categorias do motivo informado. Cada motivo tem o seu catálogo e a API recusa problema de outro, então a
+// validação e a solicitação não podem depender de quem chamou ter passado a lista certa: logo depois de uma troca
+// de motivo, a tela ainda pode estar com as categorias do motivo anterior. Sem motivo não sobra nenhuma.
+fun List<CategoriaDeProblema>.doMotivo(motivo: MotivoAtendimento?): List<CategoriaDeProblema> =
+    filter { it.aplicavelA == motivo }
 
 // O que a seleção de problemas vale diante do catálogo: uma lista para cada categoria marcada, com os pares que vão
 // para a API. Lista vazia dentro do resultado é categoria marcada que ainda espera o subitem.
@@ -298,8 +308,9 @@ fun FormularioAbertura.comSubitemAlternado(idCategoria: Int, idSubcategoria: Int
 // Pelo mesmo motivo, o Nº do projeto só vai em venda de projeto e os problemas só nos motivos com catálogo.
 // O contato é o da sessão quando ela tem um que serve, e o digitado quando não tem.
 // O texto digitado é aparado, que é o que o app deve enviar e o que validar mediu.
-// Com o catálogo informado (ver validar), só vão os problemas que existem nele, na ordem dele, e categoria sem o
-// subitem escolhido nunca chega à solicitação. Sem o catálogo, os pares do formulário vão como estão.
+// Com o catálogo informado (ver validar), só vão os problemas que existem nas categorias do motivo, na ordem do
+// catálogo, e categoria sem o subitem escolhido nunca chega à solicitação. Sem o catálogo, os pares do formulário
+// vão como estão.
 fun comoSolicitacao(
     formulario: FormularioAbertura,
     id: String,
@@ -334,7 +345,7 @@ fun comoSolicitacao(
         problemas = when {
             !motivo.temCatalogoDeProblemas() -> emptyList()
             categorias == null -> formulario.problemas.toList()
-            else -> paresPorCategoriaMarcada(formulario.problemas, categorias).flatten()
+            else -> paresPorCategoriaMarcada(formulario.problemas, categorias.doMotivo(motivo)).flatten()
         },
     )
 }
