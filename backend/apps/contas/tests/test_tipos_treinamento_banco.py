@@ -192,10 +192,12 @@ def test_quem_nao_alcanca_o_atendimento_e_recusado_sem_saber_do_relatorio(
     finalizado, criar_usuario, outro_cliente, tipos
 ):
     de_fora = criar_usuario("cliente", "usuario", org=outro_cliente)
-    # INSERT: a recusa é a do RLS, e a mensagem não fala do relatório.
+    # INSERT: a recusa é a do RLS (sqlstate 42501, insufficient_privilege) e a mensagem
+    # não fala do relatório. Confiro o código e não o texto da mensagem, porque o texto
+    # muda com o idioma do servidor e o código não.
     with pytest.raises(DatabaseError) as excecao:
         executar(de_fora, INCLUIR, finalizado.atendimento, tipos[2])
-    assert "row-level security" in str(excecao.value)
+    assert erro_do_banco(excecao).sqlstate == "42501"
     assert "finalizado" not in str(excecao.value)
     # UPDATE: o RLS nem deixa a linha aparecer, então nada é alterado e nada é dito.
     assert executar(de_fora, DESMARCAR, finalizado.atendimento, tipos[0]) == 0
