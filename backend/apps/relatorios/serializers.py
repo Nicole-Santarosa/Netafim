@@ -32,6 +32,16 @@ class RelatorioEntradaSerializer(serializers.Serializer):
     )
     estacao_funcionando = serializers.BooleanField(allow_null=True, required=False)
     especialistas = EspecialistaSerializer(many=True, required=False)
+    # Conjunto completo dos tipos de treinamento do atendimento (substitui o que estava gravado).
+    # Se existem no catálogo e se o motivo aceita tipos, o serviço confere.
+    tipos_treinamento = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False
+    )
+
+    def validate_tipos_treinamento(self, valor):
+        if len(valor) != len(set(valor)):
+            raise serializers.ValidationError("Cada tipo de treinamento aparece uma vez só.")
+        return valor
 
     def validate_especialistas(self, valor):
         ids = [e["id_usuario"] for e in valor]
@@ -108,6 +118,7 @@ class RelatorioSerializer(serializers.Serializer):
     qtd_pessoas_treinadas = serializers.IntegerField(allow_null=True)
     estacao_funcionando = serializers.BooleanField(allow_null=True)
     especialistas = EspecialistaSerializer(many=True)
+    tipos_treinamento = serializers.ListField(child=serializers.IntegerField())
     evidencias = EvidenciaSerializer(many=True)
     assinaturas = AssinaturaSerializer(many=True)
     data_criacao = serializers.DateTimeField()

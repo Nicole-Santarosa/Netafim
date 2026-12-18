@@ -9,7 +9,7 @@ from apps.relatorios.views import (
     TiposTreinamentoView,
 )
 
-# Contrato: docs/api/relatorios-openapi.yaml (versão 0.3.0). O PDF (GET .../relatorio/pdf)
+# Contrato: docs/api/relatorios-openapi.yaml (versão 0.4.0). O PDF (GET .../relatorio/pdf)
 # entra em outro PR, junto com a geração no servidor.
 urlpatterns = [
     path("atendimentos/<uuid:id_atendimento>/relatorio", RelatorioView.as_view()),

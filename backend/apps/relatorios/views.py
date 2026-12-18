@@ -1,4 +1,4 @@
-"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.3.0).
+"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.4.0).
 
 As views só leem a entrada, chamam o serviço e escolhem o status HTTP. Quem é o usuário e o que
 ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autenticação JWT dentro da
