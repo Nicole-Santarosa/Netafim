@@ -70,6 +70,15 @@ operações simultâneas vale em `READ COMMITTED`).
 
 O que o gatilho alcança: desativar, bloquear, excluir logicamente (`deletado_em`), trocar o perfil e `DELETE`. A anonimização (`fn_anonimizar_usuario`) também, porque marca a conta como inativa e excluída. Mas, pela 023, quem anonimiza precisa ser outro Netafim Admin ativo, então o último nunca é alcançado em sequência: o gatilho age como rede de segurança na corrida entre dois administradores que se anonimizam ao mesmo tempo (coberta por teste).
 
+## 027: tipos de treinamento travados depois da finalização (não aplicada)
+
+`027_protege_tipos_treinamento_finalizado.sql` cria um gatilho em `atendimento_tipo_treinamento` que recusa
+(`23514`), com o relatório do atendimento finalizado, tipo novo, desmarcar ou remarcar e mover a linha de
+atendimento ou de tipo. Passam só o Netafim Admin e a ação do sistema, o mesmo critério da 026 (RN15 e RF24).
+Na abertura e com o relatório em rascunho os tipos continuam livres. **Depende da 026**: usa
+`fn_atendimento_com_relatorio_finalizado` e `fn_pode_alterar_documento_final`. Ainda não foi aplicada no
+banco compartilhado. Testes: `backend/apps/contas/tests/test_tipos_treinamento_banco.py`.
+
 ## 022: quem responde a pesquisa é conferido pelo banco
 
 `022_resposta_pesquisa_validada.sql` depende da 012. `fn_registrar_resposta_pesquisa` passa a aceitar só
