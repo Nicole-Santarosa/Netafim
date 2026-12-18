@@ -57,6 +57,8 @@ A fila local `OPERACAO_SYNC` já persiste `idOperacao`, proprietário, entidade,
 
 Na abertura local, o snapshot do atendimento e o payload da criação são gravados juntos com a operação. O payload inclui os campos da abertura, como culturas, origem, motivo, contato, dados condicionais, `numero_projeto_br` quando a venda é projeto, descrição e problemas selecionados. `data_abertura` é criada a partir de `Instant`, aparece no snapshot e no payload e permanece igual em retries da mesma operação. Se o usuário corrige uma abertura classificada como `abertura_incompativel`, a camada local atualiza somente os dados corrigidos e reativa a operação existente com o mesmo UUID; essa correção não é um retry sem alteração.
 
+Para operações antigas sem `data_abertura` no payload, a fila recupera uma data ISO 8601 válida do snapshot local do mesmo atendimento e proprietário e a inclui no envio sem reescrever o payload persistido. Novas tentativas reconstruem o mesmo payload a partir do snapshot. Se não houver data recuperável, a operação recebe `data_abertura_indisponivel` e sai da fila automática; `dataCriacaoLocal` e o horário de sincronização não substituem a data original.
+
 `Instant` preserva o instante e `Instant.toString()` gera a representação UTC usada no payload. O contrato exige manter o instante nos retries e não exige preservar o offset originalmente informado pelo aparelho.
 
 Regras para o aplicativo:

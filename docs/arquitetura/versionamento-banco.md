@@ -173,7 +173,7 @@ Conforme a implementação da Pessoa 4:
 - A atualização preserva as tabelas e linhas existentes, sem apagar ou recriar o banco. Para operações incompatíveis, preserva UUID, proprietário, payload, tentativas e vínculo com o atendimento, acrescentando estado `erro` e diagnóstico;
 - Os testes instrumentados cobrem a migração, a recuperação de operações em processamento, a fila e os fluxos locais de atendimento.
 
-Em 16/12/2026, `:app:connectedDebugAndroidTest` foi concluído no dispositivo Moto G60, Android 12: **130 testes executados, 0 falhas e 0 testes ignorados**. A execução anterior, de 13/12/2026, registrou 118 testes e permanece como histórico daquela revisão.
+Em 17/12/2026, `:app:connectedDebugAndroidTest` foi concluído no dispositivo Moto G60, Android 12: **134 testes executados, 0 falhas, 0 erros e 0 testes ignorados**. A execução de 16/12/2026, com 130 testes, permanece como histórico daquela revisão.
 
 O catálogo local de problemas mantém categorias e subcategorias, com associação e ordenação. A consulta filtra categorias pelo motivo e subcategorias pela categoria selecionada. Uma atualização válida substitui o catálogo em transação; respostas vazias ou incompatíveis não apagam os dados locais. A consulta e validação de categorias/subcategorias da abertura também ocorre na transação que salva atendimento e operação.
 
@@ -185,7 +185,7 @@ Toda mudança futura no schema Room requer incrementar a versão, implementar um
 
 O contrato vigente de sincronização é `docs/api/sync.md`, que descreve as rotas `GET /api/v1/sync/pull` e `POST /api/v1/sync/push`, e informa que ambas estão implementadas e testadas contra PostgreSQL local. A documentação técnica registra que as rotas estão na `main` desde 05/12/2026.
 
-Não use a proposta histórica `contrato-sincronizacao-proposta.md` como contrato de implementação quando divergir de `sync.md`. A própria Documentação Técnica de 11/12 classifica essa proposta como referência histórica, substituída nas partes divergentes pelo contrato vigente.
+O arquivo histórico `docs/sincronizacao/contrato-sincronizacao-proposta.md` não existe mais na árvore atual. Para implementação e comportamento HTTP, consulte `docs/api/sync.md`, o contrato vigente; não use nomes ou regras da proposta antiga quando divergirem dele.
 
 Pontos de versionamento relacionados à sincronização (conferidos em 13/12/2026):
 - As migrations 019 (`sync_seq` em `historico_atendimento`) e 020 (tabela `sync_operacao`) **estão na `main`**: os testes do back-end montam o banco com elas. **No Supabase, nenhuma das duas está aplicada** (seção 7).
@@ -215,7 +215,7 @@ Antes de alterar schema usado pelo PUSH/PULL, alinhe o contrato `docs/api/sync.m
 Fontes consultadas para esta revisão:
 
 1. **Documentação Técnica do App Netafim**, referência 11/12/2026: seções 17 (PULL, histórico, tombstones e cursor), 19 (migrations centrais e implantação), 22 (testes e evidências), 23 (fidelidade técnica), 24 (caminhos conhecidos) e 25 (referências e precedência).
-2. **Plano da Pessoa 4 — auditoria e execução por etapas**: estado de Room 7 e planejamento da migration 7 → 8; limites e dependências da persistência local.
+2. **Plano da Pessoa 4 — auditoria e execução por etapas**: registra o diagnóstico anterior de Room 7 e a etapa planejada 7 → 8. Esse retrato está desatualizado para esta branch: o código e o schema exportado confirmam Room 8 e a migração 7 → 8 implementada.
 3. **`docs/api/sync.md`**: contrato e estado documentado das rotas PUSH/PULL e migrations relacionadas.
 4. **Documentação do Módulo de Acesso**, versão 1.0, 14/11/2026: estrutura `infra/db/migracoes/`, verificação de numeração pela CI e administração do schema.
 5. **MER e DER**, versão 29/09/2026: modelo conceitual e estruturas centrais/local.

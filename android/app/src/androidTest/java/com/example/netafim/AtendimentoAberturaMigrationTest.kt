@@ -42,11 +42,11 @@ class AtendimentoAberturaMigrationTest {
         criarBancoVersaoSete()
         val sqlite = abrirBancoAntigo()
 
-        val payloadCompativel = """{"id_atendimento":"a-compativel","motivo":"treinamento","necessidade":"Capacitação"}"""
+        val payloadCompativel = """{"id_atendimento":"a-compativel","motivo":"treinamento","necessidade":"Treinamento agronômico para manejo da cultura"}"""
         val payloadSemDescricao = """{"id_atendimento":"a-sem-descricao","motivo":"entrega_tecnica"}"""
         val payloadPosVendaSemProblema = """{"id_atendimento":"a-pos-venda","motivo":"pos_venda","descricao_problema":"Vazamento"}"""
         val payloadDigitalSemDescricaoNemProblema = """{"id_atendimento":"a-digital","motivo":"digital_farming"}"""
-        val payloadProblemaNaoObrigatorio = """{"id_atendimento":"a-treinamento","motivo":"treinamento","necessidade":"Treinamento de uso"}"""
+        val payloadProblemaNaoObrigatorio = """{"id_atendimento":"a-treinamento","motivo":"treinamento","necessidade":"Treinamento de operação do sistema de irrigação"}"""
         val payloadDuvidasSemDescricao = """{"id_atendimento":"a-duvidas","motivo":"duvidas"}"""
         val payloadInterrompido = """{"id_atendimento":"a-interrompido","motivo":"digital_farming","descricao_problema":"Falha"}"""
         val payloadMotivoNaoPermitido = """{"id_atendimento":"a-motivo-invalido","motivo":"programacao_feiras"}"""

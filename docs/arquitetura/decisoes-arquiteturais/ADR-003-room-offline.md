@@ -2,7 +2,7 @@
 
 - **Status:** Aceito.
 - **Data da decisão:** setembro/2026 (Documento de Requisitos).
-- **Última revisão:** 16/12/2026.
+- **Última revisão:** 17/12/2026.
 - **Escopo:** persistência local do aplicativo Android e sua integração com a sincronização.
 
 ## Contexto
@@ -62,6 +62,8 @@ Regras locais vigentes:
 - Tombstones representam remoções explícitas. A ausência de um atendimento em uma página incremental não significa exclusão.
 - A reconciliação por ausência ocorre somente depois de um Full-PULL concluído com sucesso; registros pendentes, conflitantes e com erro são preservados.
 
+Para operações antigas de criação sem `data_abertura` no payload, a fila recupera uma data ISO 8601 válida do snapshot do mesmo atendimento e proprietário para montar o envio. Essa recuperação não altera o payload armazenado e produz o mesmo valor em novas tentativas. Se não houver data válida no snapshot, a operação recebe `data_abertura_indisponivel` e não é enviada; operação e atendimento passam a `erro` na mesma transação. `dataCriacaoLocal` não substitui a data original.
+
 ## Versões, conflitos e erros
 
 A versão base registra a versão do servidor conhecida pelo aplicativo ao preparar uma atualização. O backend compara a versão esperada com a versão atual e pode devolver conflito de versão. O aplicativo deve preservar a intenção local para tratamento, sem substituir silenciosamente os dados do usuário.
@@ -90,11 +92,13 @@ A documentação técnica de 11/12/2026 ainda registra como pendentes de comprov
 
 ## Migrações
 
-Migrations Room devem preservar os dados existentes. A documentação técnica define a necessidade da migração Room 7 → 8 para o catálogo de problemas e para classificar operações de abertura pendentes incompatíveis com as regras de validação atuais.
+Migrations Room devem preservar os dados existentes. O plano original previa a migração Room 7 → 8 para o catálogo de problemas e para classificar operações de abertura pendentes incompatíveis com as regras de validação atuais; essa migração está implementada nesta branch.
 
 A regra especificada é preservar atendimento, operação, payload e UUID, marcar a operação incompatível com erro e registrar diagnóstico explicativo, sem inventar campos ausentes nem reenviar automaticamente até que os dados sejam corrigidos.
 
-**Estado na branch `feature/p4-abertura-offline`, em 16/12/2026:** `MIGRATION_7_8` cria as tabelas de categorias e subcategorias, seus índices e a chave estrangeira, sem recriar as tabelas existentes. A migração examina aberturas pendentes e em processamento e classifica como `ERRO` os payloads incompatíveis com o contrato atual, preservando o UUID, proprietário, payload, tentativas e vínculo com o atendimento. O callback recupera para pendente somente as operações que não foram classificadas como incompatíveis. A validação instrumentada desta branch está registrada em `AtendimentoAberturaMigrationTest`.
+**Estado na branch `feature/p4-abertura-offline`, em 17/12/2026:** `MIGRATION_7_8` cria as tabelas de categorias e subcategorias, seus índices e a chave estrangeira, sem recriar as tabelas existentes. A migração examina aberturas pendentes e em processamento e classifica como `ERRO` os payloads incompatíveis com o contrato atual, preservando o UUID, proprietário, payload, tentativas e vínculo com o atendimento. O callback recupera para pendente somente as operações que não foram classificadas como incompatíveis. `AtendimentoAberturaMigrationTest` passou na execução instrumentada desta revisão; a suíte completa do app também passou (134 testes, 0 falhas).
+
+O aplicativo implementa a tela **Corrigir abertura** e o botão correspondente nos detalhes do atendimento para aberturas incompatíveis corrigíveis. O protótipo original consultado inclui uma tela genérica **Edição de atendimento**, mas não representa especificamente a tela nem o botão **Corrigir abertura** nos detalhes; a implementação desenvolve essa funcionalidade além da representação visual original.
 
 ## Consequências
 
@@ -120,11 +124,11 @@ A revisão do código na branch `feature/p4-abertura-offline` confirmou a migrat
 
 Permanecem como itens de implementação/validação ou dependências, conforme as fontes:
 
-1. A falha em `CoordenadorDoCicloTest.excecaoAoMarcarEmProcessamentoDevolveAsMarcadasEPara` pertence ao módulo `core:sincronizacao` e precisa ser tratada por P2; depois, repetir a regressão integrada de PUSH/PULL, conflitos, retry, tombstones, Full-PULL e isolamento entre contas.
+1. **Validado nesta revisão:** regressão instrumentada de PUSH/PULL, conflitos, retry, tombstones, cursor e isolamento entre usuários; 134 testes passaram em `:app:connectedDebugAndroidTest` no Moto G60, Android 12.
 2. Mapeamento dos novos campos no formulário e na tela de abertura, sob responsabilidade de P3; a camada local deste PR valida e persiste os campos recebidos.
-3. Persistência Room de relatório e assinaturas e correção do repositório de relatório.
+3. Persistência Room de relatórios, respostas condicionais, tipos de treinamento, evidências e assinaturas, no segundo PR.
 4. Persistência do caminho privado dos arquivos de evidência e fechamento da issue #57.
-5. Confirmação da versão efetivamente integrada dos contratos compartilhados, especialmente a divergência documental entre `ItemBruto`/`LadosDoCiclo.kt` e os tipos apresentados em `Sincronizacao.kt`.
+5. Definição do contrato dos tipos de treinamento e respectiva exposição pela API, pendente de P1/P2; o schema SQL atual não distingue tipos `solicitados` de `ministrados`.
 
 A existência de implementação em uma branch, contrato ou plano não equivale a merge, execução de testes, implantação ou validação no ambiente compartilhado. Esses estados devem continuar sendo registrados separadamente.
 
@@ -144,8 +148,8 @@ A existência de implementação em uma branch, contrato ou plano não equivale 
 - `sync.md` — contrato e estado das rotas de sincronização.
 - `Sincronizacao.kt` — tipos compartilhados de resultados, falhas e itens de PULL.
 - Plano da Pessoa 4 — auditoria e execução por etapas.
-- `contrato-sincronizacao-proposta.md` — proposta histórica; prevalecem o contrato implementado e a documentação técnica mais recente onde houver divergência.
+- `docs/api/sync.md` — contrato vigente de PUSH/PULL. O antigo `contrato-sincronizacao-proposta.md` não está mais na árvore; não use aquela proposta como fonte de implementação.
 
 ---
 
-**Nota de revisão:** esta atualização consolida o estado documental disponível em 12/12/2026. Não afirma que as pendências listadas foram implementadas nem substitui a inspeção do código, dos testes, dos PRs ou do ambiente compartilhado.
+**Nota de revisão:** esta revisão descreve o estado do código e os testes executados na branch em 17/12/2026. As pendências listadas não foram implementadas; a execução local não equivale à integração na `main` nem à validação no ambiente compartilhado.

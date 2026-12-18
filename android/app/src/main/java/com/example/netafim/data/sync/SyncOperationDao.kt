@@ -215,6 +215,29 @@ interface SyncOperationDao {
 
     @Query("""
         UPDATE OPERACAO_SYNC
+        SET estado = :estadoErro,
+            codigoErro = :codigoErro,
+            mensagemErro = :mensagemErro,
+            detalhesErroJson = :detalhesErroJson,
+            httpStatus = NULL,
+            dataUltimoErro = :dataUltimoErro
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idOperacao = :idOperacao
+        AND estado = :estadoPendente
+    """)
+    suspend fun registrarDataAberturaIndisponivel(
+        usuarioDonoId: Int,
+        idOperacao: String,
+        codigoErro: String,
+        mensagemErro: String,
+        detalhesErroJson: String,
+        dataUltimoErro: Long,
+        estadoPendente: String,
+        estadoErro: String,
+    ): Int
+
+    @Query("""
+        UPDATE OPERACAO_SYNC
         SET tentativas = tentativas + 1
         WHERE usuarioDonoId = :usuarioDonoId
         AND idOperacao = :idOperacao

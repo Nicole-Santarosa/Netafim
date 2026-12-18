@@ -678,10 +678,13 @@ class AtendimentoRepository(
         }
     }
 
-    /** Substitui categorias e subcategorias em uma transação e conserva a ordem recebida da API. */
-    /** - Lista vazia: mantém o catálogo anterior.
-    - Lista com dados inválidos: os require falham antes da transação, mantendo o catálogo anterior.
-    - Lista válida: substitui categorias e subcategorias atomicamente.*/
+    /**
+     * Substitui categorias e subcategorias em uma transação, preservando a ordem da API.
+     *
+     * - Uma lista vazia mantém o catálogo anterior.
+     * - Dados inválidos são recusados antes da transação e não alteram o catálogo.
+     * - Uma lista válida substitui categorias e subcategorias atomicamente.
+     */
     suspend fun atualizarCatalogoProblemas(categorias: List<CategoriaDeProblema>) {
         if (categorias.isEmpty()) return
 

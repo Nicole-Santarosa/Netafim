@@ -2,7 +2,7 @@
 
 Este diretório reúne a documentação técnica do **Aplicativo de Pós-venda Netafim**: aplicativo Android com operação offline, API em Django REST Framework, banco central PostgreSQL e armazenamento de arquivos separado do banco.
 
-> **Este índice lista só o que está no repositório.** Documentos ainda em revisão, que vieram do PR #38 (sincronização, Room, relatórios, design e outros ADRs), entram aqui quando forem mesclados na `main`. Quem mesclar um documento novo em `docs/` acrescenta a linha dele neste arquivo, no mesmo PR.
+> **Este índice lista os documentos presentes nesta branch.** Atualize-o no mesmo PR quando um documento em `docs/` for criado, renomeado ou removido.
 
 A documentação deve ser lida junto com o Documento de Requisitos, as Regras de Negócio, o MER/DER e a Documentação Técnica do projeto, que ficam fora do repositório.
 
@@ -39,19 +39,35 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 |---|---|
 | [Segurança e permissões](arquitetura/seguranca-e-permissoes.md) | Autenticação, autorização, perfis e proteção dos dados, com o que está na base e em cada migração. |
 | [ADR-001: PostgreSQL](arquitetura/decisoes-arquiteturais/ADR-001-postgresql.md) | PostgreSQL como banco central. |
+| [ADR-003: Room offline](arquitetura/decisoes-arquiteturais/ADR-003-room-offline.md) | Decisões e estado da persistência local da abertura e da sincronização. |
 | [ADR-005: Autenticação JWT](arquitetura/decisoes-arquiteturais/ADR-005-autenticacao-jwt.md) | Tokens Bearer: access JWT e refresh opaco. |
 
-## 5. Banco de dados central
+## 5. Sincronização e operação offline
+
+| Documento | Conteúdo |
+|---|---|
+| [Estados da sincronização](sincronizacao/estados-sincronizacao.md) | Estados locais das operações e dos atendimentos durante PUSH/PULL. |
+| [Estratégia de idempotência](sincronizacao/estrategia-idempotencia.md) | UUIDs de operação, reenvios e preservação das operações pendentes. |
+| [Tratamento de conflitos](sincronizacao/tratamento-conflitos.md) | Persistência e recuperação de conflitos e erros de sincronização. |
+
+## 6. Banco de dados central e versionamento
 
 | Documento | Conteúdo |
 |---|---|
 | [Dicionário de dados](banco-de-dados/dicionario-de-dados.md) | As 44 tabelas do PostgreSQL: campos, tipos, obrigatoriedade e regras. |
 | [Relacionamentos](banco-de-dados/relacionamentos.md) | Chaves estrangeiras e vínculos condicionais entre as tabelas. |
 | [Política de integridade e acesso](banco-de-dados/politica-integridade-e-acesso.md) | Estados do atendimento, visibilidade por perfil, proteção de relatórios e auditoria. |
+| [Versionamento do banco](arquitetura/versionamento-banco.md) | Estado documentado das migrations PostgreSQL e versão/migrações do Room. |
 
 Os scripts do banco ficam fora de `docs/`: a base em `infra/db/base/` e as migrações em `infra/db/migracoes/` (veja [`infra/db/README.md`](../infra/db/README.md)).
 
-## 6. Fora deste diretório
+## 7. Banco local Android (Room)
+
+| Documento | Conteúdo |
+|---|---|
+| [Modelo do banco local Room](banco-de-dados/modelo-banco-local-room.md) | Entidades locais, relacionamentos, catálogo de problemas, snapshots e fila de operações. |
+
+## 8. Fora deste diretório
 
 | Documento | Conteúdo |
 |---|---|
@@ -60,13 +76,13 @@ Os scripts do banco ficam fora de `docs/`: a base em `infra/db/base/` e as migra
 | [`android/README.md`](../android/README.md) | Como compilar e testar o aplicativo. |
 | [`infra/db/README.md`](../infra/db/README.md) | Como aplicar a base e as migrações do banco. |
 
-## 7. Como ler a situação de cada documento
+## 9. Como ler a situação de cada documento
 
 - Cada documento diz no topo de onde vem e quando foi conferido. Quando um texto e o código divergirem, vale o código, e o documento deve ser corrigido.
 - O que está na `main` não está, necessariamente, aplicado no banco do grupo (Supabase). As migrações só entram lá com o de acordo do grupo.
 - Uma decisão marcada como pendente num documento ou num ADR precisa de aprovação antes de ser tratada como definitiva.
 
-## 8. Manutenção
+## 10. Manutenção
 
 Quando uma mudança alterar o comportamento documentado:
 

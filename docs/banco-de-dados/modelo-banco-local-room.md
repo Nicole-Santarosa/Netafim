@@ -2,7 +2,7 @@
 
 > **Escopo:** documentação do modelo local de persistência do App Netafim, distinguindo o modelo conceitual apresentado no MER/DER da estrutura efetivamente encontrada no código Android.
 >
-> **Referência da implementação:** `NetafimDatabase.kt` e `8.json` enviados para esta revisão, correspondentes aos caminhos `android/app/src/main/java/com/example/netafim/data/local/NetafimDatabase.kt` e `android/app/schemas/com.example.netafim.data.local.NetafimDatabase/8.json` (13/12/2026).
+> **Referência da implementação:** `NetafimDatabase.kt` e `8.json` conferidos nesta revisão, correspondentes aos caminhos `android/app/src/main/java/com/example/netafim/data/local/NetafimDatabase.kt` e `android/app/schemas/com.example.netafim.data.local.NetafimDatabase/8.json` (17/12/2026).
 >
 > **Importante:** este documento não substitui o esquema Room exportado nem os contratos da API. Quando houver divergência, o código e o JSON de schema representam a estrutura Room; `docs/api/sync.md` representa o contrato de sincronização vigente.
 
@@ -213,6 +213,8 @@ O aplicativo deve conservar o mesmo `id_operacao` em reenvios, processar os resu
 
 Na abertura, o repositório valida culturas, motivo, categorias e subcategorias dentro da mesma transação que grava o snapshot e a operação. Uma tentativa de retry reutiliza o UUID e o payload persistidos. `data_abertura` é serializada de `Instant` com `toString()` no snapshot e no payload, em UTC. O contrato exige preservar o instante; não exige reter o offset informado pelo aparelho.
 
+Para uma operação antiga de criação cujo payload não contenha `data_abertura`, `SyncOperationRepository` consulta o snapshot pelo usuário proprietário e pelo ID do atendimento. Quando encontra uma data ISO 8601 válida com fuso, acrescenta-a apenas ao payload preparado para envio; novas tentativas recuperam o mesmo valor do snapshot sem reescrever a operação armazenada. Se não for possível recuperá-la, a operação recebe o diagnóstico local `data_abertura_indisponivel`, sai da fila automática e o atendimento passa a `erro` na mesma transação. `dataCriacaoLocal` registra a criação local do registro e nunca substitui a data de abertura. Registros antigos sem data no payload e no snapshot não podem ser recuperados automaticamente.
+
 **Limite servidor documentado:** o contrato consultado informa que `id_operacao` é atualmente devolvido para correlação, mas a deduplicação durável no backend depende da migração 020/tabela `sync_operacao`, ainda não aplicada no estado registrado. Não confundir persistência local do UUID com idempotência já garantida pelo servidor.
 
 ### 4.3 PULL e cursor
@@ -260,7 +262,8 @@ O MER/DER apresenta tabelas conceituais `RELATORIO_LOCAL`, `ASSINATURA_LOCAL`, `
 
 O estado de desenvolvimento encontrado/documentado é:
 
-- **Relatórios e assinaturas:** os modelos e a interface existem, mas `RelatorioRepositorioImpl` ainda retorna falha para salvar/recuperar; o Room para relatório e assinaturas está pendente.
+- **Relatórios e assinaturas:** os modelos e a interface existem, mas `RelatorioRepositorioImpl` ainda retorna falha para salvar/recuperar; o Room para relatório e assinaturas está pendente e pertence ao segundo PR. O modelo do formulário contém respostas, tipos de treinamento selecionados, local, quantidade de pessoas, evidências e assinaturas, mas esses dados ainda não têm persistência Room.
+- **Tipos de treinamento:** o banco central declara `tipo_treinamento` e `atendimento_tipo_treinamento`, com chave primária `(id_atendimento, id_tipo_treinamento)`. Essa associação não distingue tipos solicitados dos ministrados. O OpenAPI de relatórios ainda marca o contrato dos tipos como pendente, e não há endpoint de catálogo nem exposição confirmada desses vínculos na API atual. A persistência offline e o catálogo com IDs recebidos da API dependem do fechamento do contrato por P1/P2; não fixar IDs nem inferir a semântica apenas pela tabela SQL.
 - **Arquivos:** há armazenamento privado e geração de arquivos de assinatura, mas falta persistir o caminho local da evidência na base conforme o plano da Pessoa 4.
 - **Catálogo de problemas:** `CATEGORIA_PROBLEMA_LOCAL` e `SUBCATEGORIA_PROBLEMA_LOCAL` estão implementadas no Room versão 8. A migração também classifica operações antigas de criação de atendimento cujo payload não atende aos campos obrigatórios verificados.
 - **Clientes e propriedades:** as tabelas conceituais do Anexo A.6 não fazem parte da lista de entidades Room versão 8. Os catálogos locais atualmente declarados são culturas, distribuidores, categorias e subcategorias de problemas.

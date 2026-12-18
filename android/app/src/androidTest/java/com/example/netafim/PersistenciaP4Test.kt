@@ -71,15 +71,15 @@ class PersistenciaP4Test {
 
     @Test
     fun filaMantemUuidTentativasFifoEIsolamento() = runBlocking {
-        val fila = SyncOperationRepository(database.syncOperationDao())
+        val fila = SyncOperationRepository(database)
         val idAtendimento = UUID.randomUUID().toString()
         val operacao = SyncOperationEntity(
             idOperacao = UUID.randomUUID().toString(),
             usuarioDonoId = 1,
             entidade = "atendimento",
             id = idAtendimento,
-            tipo = "criar",
-            versaoBase = null,
+            tipo = "atualizar",
+            versaoBase = 1,
             campos = """{"id_atendimento":"$idAtendimento"}""",
             feitoEm = "2026-12-01T10:00:00Z",
             estado = SyncOperationStatus.PENDENTE,
@@ -180,7 +180,7 @@ class PersistenciaP4Test {
             AtendimentoEntity(
                 usuarioDonoId = 1,
                 idAtendimento = atendimentoId,
-                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto","data_abertura":"2026-12-01T10:00:00Z"}""",
                 origemRegistro = OrigemRegistro.LOCAL,
                 statusLocal = SyncStatus.PENDENTE_ENVIO,
                 versaoBase = 0,
@@ -239,7 +239,7 @@ class PersistenciaP4Test {
                 cursorAtual = 0L
             }
         }
-        val fila = SyncOperationRepository(database.syncOperationDao())
+        val fila = SyncOperationRepository(database)
         val aplicacao = AtendimentoRepository(database)
         val coordenador = CoordenadorDoCiclo(
             transporte = transporte,
@@ -274,7 +274,7 @@ class PersistenciaP4Test {
             AtendimentoEntity(
                 usuarioDonoId = 1,
                 idAtendimento = atendimentoId,
-                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+                dadosJson = """{"id_atendimento":"$atendimentoId","status":"aberto","data_abertura":"2026-12-01T10:00:00Z"}""",
                 origemRegistro = OrigemRegistro.LOCAL,
                 statusLocal = SyncStatus.PENDENTE_ENVIO,
                 versaoBase = 0,
@@ -354,7 +354,7 @@ class PersistenciaP4Test {
             }
         }
 
-        val fila = SyncOperationRepository(database.syncOperationDao())
+        val fila = SyncOperationRepository(database)
         val aplicacao = AtendimentoRepository(database)
 
         val coordenador = CoordenadorDoCiclo(
@@ -376,7 +376,7 @@ class PersistenciaP4Test {
         val atendimentoSalvo = database.atendimentoDao().buscarPorId(1, atendimentoId)
         assertEquals(SyncStatus.PENDENTE_ENVIO, atendimentoSalvo?.statusLocal)
         assertEquals(
-            """{"id_atendimento":"$atendimentoId","status":"aberto"}""",
+            """{"id_atendimento":"$atendimentoId","status":"aberto","data_abertura":"2026-12-01T10:00:00Z"}""",
             atendimentoSalvo?.dadosJson,
         )
 
@@ -859,12 +859,12 @@ class PersistenciaP4Test {
             base.copy(
                 id = idTreinamento,
                 motivo = MotivoAtendimento.TREINAMENTO,
-                descricao = "Capacitação do time de campo",
+                descricao = "Treinamento de manutenção preventiva do sistema de irrigação",
             ),
         )
         assertEquals(ResultadoDaAcao.Sucesso, treinamento)
         val payload = org.json.JSONObject(database.syncOperationDao().listarDoAtendimento(1, idTreinamento).single().campos)
-        assertEquals("Capacitação do time de campo", payload.getString("necessidade"))
+        assertEquals("Treinamento de manutenção preventiva do sistema de irrigação", payload.getString("necessidade"))
         assertFalse(payload.has("descricao_problema"))
         assertFalse(payload.has("problemas"))
     }
@@ -953,7 +953,7 @@ class PersistenciaP4Test {
                 .getString("data_abertura"),
         )
 
-        val fila = SyncOperationRepository(database.syncOperationDao())
+        val fila = SyncOperationRepository(database)
         val primeiraTentativa = fila.pendentes(1).single()
         fila.marcarEmProcessamento(1, primeiraTentativa.idOperacao)
         fila.devolverParaPendente(1, primeiraTentativa.idOperacao)
