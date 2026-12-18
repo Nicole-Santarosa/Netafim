@@ -91,6 +91,11 @@
     <string name="atendimento_abrir_erro_descricao_problema">Informe a descrição do problema</string>
     <string name="atendimento_abrir_erro_descricao_duvida">Informe a descrição da dúvida</string>
     <string name="atendimento_abrir_erro_descricao_necessidade">Descreva a necessidade</string>
+    <string name="atendimento_abrir_problemas">Problemas identificados (selecione um ou mais)</string>
+    <string name="atendimento_abrir_erro_problemas">Selecione ao menos um problema</string>
+    <string name="atendimento_abrir_erro_problemas_muito_longo">Selecione no máximo %d problemas</string>
+    <string name="atendimento_abrir_erro_subitem">Escolha ao menos um subitem</string>
+    <string name="atendimento_abrir_catalogo_vazio">O catálogo de problemas ainda não está disponível neste aparelho. Sincronize quando houver conexão.</string>
 
     <!-- Escolha dos problemas do catálogo (categoria e subitem) -->
     <string name="atendimento_problemas_subitem">Subitem de %1$s</string>

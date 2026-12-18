@@ -59,28 +59,37 @@ import com.example.netafim.atendimento.dominio.ErrosFormulario
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.LIMITE_CIDADE
 import com.example.netafim.atendimento.dominio.LIMITE_CONTATO
+import com.example.netafim.atendimento.dominio.LIMITE_DE_PROBLEMAS
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_FAZENDA
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_PRODUTOR
 import com.example.netafim.atendimento.dominio.LIMITE_NUMERO_PROJETO_BR
+import com.example.netafim.atendimento.dominio.comCategoriaAlternada
 import com.example.netafim.atendimento.dominio.comCulturaAlternada
 import com.example.netafim.atendimento.dominio.comMotivo
+import com.example.netafim.atendimento.dominio.comSubitemAlternado
 import com.example.netafim.atendimento.dominio.comTipoVenda
+import com.example.netafim.atendimento.dominio.doMotivo
 import com.example.netafim.atendimento.dominio.pedeNecessidade
+import com.example.netafim.atendimento.dominio.temCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.tipoVendaEfetivo
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
 import com.example.netafim.atendimento.ui.comum.ChipDeSelecao
 import com.example.netafim.atendimento.ui.comum.MensagemDeErro
 import com.example.netafim.atendimento.ui.comum.Rotulo
+import com.example.netafim.atendimento.ui.comum.SeletorDeProblemas
 import com.example.netafim.atendimento.ui.comum.TemaDePreview
 import com.example.netafim.atendimento.ui.comum.coresDoCampo
 import com.example.netafim.atendimento.ui.comum.formaDoCampo
 import com.example.netafim.atendimento.ui.comum.rotulo
 import com.example.netafim.core.modelo.AreaDoSetor
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.TipoVenda
 
 // Formulário de abertura de atendimento. Tela sem estado: mostra o formulário e os erros que receber e
@@ -91,6 +100,8 @@ import com.example.netafim.core.modelo.TipoVenda
 // repositório ou a sessão recusaram depois que o formulário já estava válido.
 // "pedeContato" é verdadeiro quando o cadastro de quem está logado não tem um telefone que sirva de contato. Quem
 // decide é o chamador, que conhece a sessão; a tela só mostra ou esconde o campo.
+// "categorias" é o catálogo de problemas guardado no aparelho. Pode vir com outros motivos, porque a tela separa as do
+// motivo escolhido.
 @Composable
 fun AbrirAtendimentoTela(
     formulario: FormularioAbertura,
@@ -99,6 +110,7 @@ fun AbrirAtendimentoTela(
     erros: ErrosFormulario,
     culturas: List<Cultura>,
     distribuidores: List<Distribuidor>,
+    categorias: List<CategoriaDeProblema>,
     enviando: Boolean,
     erro: ErroAoSalvar?,
     aoAlterar: (FormularioAbertura) -> Unit,
@@ -128,8 +140,8 @@ fun AbrirAtendimentoTela(
             // - cliente final: distribuidor, cidade, nome da fazenda, cultura e motivo;
             // - distribuidor: nome do produtor, cidade, cultura e motivo;
             // - Netafim: área ou setor, nome do produtor, cidade, cultura e motivo.
-            // O fim volta a ser igual para todas: a descrição, que depende do motivo e por isso fica abaixo dele, e o
-            // contato, só para quem não tem um telefone que sirva no cadastro.
+            // O fim volta a ser igual para todas: os problemas e a descrição, que dependem do motivo e por isso ficam
+            // abaixo dele, e o contato, só para quem não tem um telefone que sirva no cadastro.
             val ehCliente = origem == OrigemAtendimento.CLIENTE_FINAL
             val ehNetafim = origem == OrigemAtendimento.NETAFIM
             // Aparece em todos os motivos e começa sem nenhuma opção marcada. comTipoVenda, e não um copy direto,
@@ -222,9 +234,26 @@ fun AbrirAtendimentoTela(
                 habilitado = habilitado,
                 aoEscolher = { aoAlterar(formulario.comMotivo(it)) },
             )
+            val motivo = formulario.motivo
+            // Problemas: só em Pós-venda e Digital Farming, que são os motivos com catálogo. Nos outros a API recusa a
+            // lista, então a seção nem aparece, e sem motivo escolhido também não.
+            // O filtro por motivo fica aqui para a tela nunca desenhar chips de outro motivo: logo depois de uma
+            // troca, a lista que chega ainda pode ser a do motivo anterior.
+            if (motivo.temCatalogoDeProblemas()) {
+                SecaoProblemas(
+                    categorias = categorias.doMotivo(motivo),
+                    selecionados = formulario.problemas,
+                    erro = erros.problemas,
+                    erroDoSubitem = erros.subitens,
+                    habilitado = habilitado,
+                    aoAlternarCategoria = { aoAlterar(formulario.comCategoriaAlternada(it.id)) },
+                    aoAlternarSubitem = { categoria, subitem ->
+                        aoAlterar(formulario.comSubitemAlternado(categoria.id, subitem.id))
+                    },
+                )
+            }
             // Descrição: só depois de escolher o motivo, porque é ele que diz o que descrever (o problema, a dúvida ou
             // a necessidade). Trocar de motivo muda o rótulo e mantém o texto já digitado.
-            val motivo = formulario.motivo
             if (motivo != null) {
                 CampoDeTexto(
                     rotulo = stringResource(rotuloDaDescricao(motivo)),
@@ -389,6 +418,62 @@ private fun SecaoCulturas(
             MensagemDeErro(textoDoErro(erro, R.string.atendimento_abrir_erro_cultura, limite = 0))
         }
     }
+}
+
+// Problemas do motivo escolhido: os chips das categorias e, em cada uma marcada, o campo dos subitens.
+// Com a lista vazia não há o que escolher, então o título fica e a mensagem de catálogo vazio entra no lugar dos
+// chips. Ela quer dizer que o aparelho não tem o catálogo guardado, quase sempre porque ainda não sincronizou com
+// conexão, e por isso pede a sincronização. Começa em texto neutro, porque a pessoa não errou nada, e só vira erro depois
+// de uma tentativa de envio: aí é ela que explica por que a solicitação não saiu, já que "selecione um problema" seria
+// cobrar o impossível.
+@Composable
+private fun SecaoProblemas(
+    categorias: List<CategoriaDeProblema>,
+    selecionados: Set<ProblemaDaSolicitacao>,
+    erro: ErroCampo?,
+    erroDoSubitem: ErroCampo?,
+    habilitado: Boolean,
+    aoAlternarCategoria: (CategoriaDeProblema) -> Unit,
+    aoAlternarSubitem: (CategoriaDeProblema, SubcategoriaDeProblema) -> Unit,
+) {
+    val titulo = stringResource(R.string.atendimento_abrir_problemas)
+    if (categorias.isNotEmpty()) {
+        SeletorDeProblemas(
+            rotulo = titulo,
+            categorias = categorias,
+            selecionados = selecionados,
+            erro = erro?.let { textoDoErroDeProblemas(it) },
+            // O subitem só tem o erro de falta de escolha, então o texto é um só.
+            erroDoSubitem = erroDoSubitem?.let { stringResource(R.string.atendimento_abrir_erro_subitem) },
+            habilitado = habilitado,
+            aoAlternarCategoria = aoAlternarCategoria,
+            aoAlternarSubitem = aoAlternarSubitem,
+        )
+    } else {
+        Column {
+            Rotulo(titulo)
+            Spacer(Modifier.size(8.dp))
+            val mensagem = stringResource(R.string.atendimento_abrir_catalogo_vazio)
+            if (erro == null) {
+                Text(
+                    text = mensagem,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                MensagemDeErro(mensagem)
+            }
+        }
+    }
+}
+
+// Texto do erro da seção de problemas. Não usa o textoDoErro porque aqui MUITO_LONGO é quantidade de itens marcados, e
+// aquele texto diria "caracteres".
+@Composable
+private fun textoDoErroDeProblemas(erro: ErroCampo): String = when (erro) {
+    ErroCampo.OBRIGATORIO -> stringResource(R.string.atendimento_abrir_erro_problemas)
+    ErroCampo.MUITO_LONGO ->
+        stringResource(R.string.atendimento_abrir_erro_problemas_muito_longo, LIMITE_DE_PROBLEMAS)
 }
 
 // Campo de texto com o rótulo acima. O rótulo, o campo e a mensagem de erro formam um
@@ -607,6 +692,18 @@ private val distribuidoresDoPreview = listOf(
     Distribuidor(11, "Revenda Exemplo Centro"),
     Distribuidor(12, "Agro Exemplo Sul"),
 )
+
+// Catálogo de exemplo, só de Pós-venda: uma categoria que pede subitem e uma que não tem nenhum. Os previews de
+// Digital Farming ficam sem categoria do seu motivo e por isso mostram a mensagem de catálogo vazio.
+private val categoriasDoPreview = listOf(
+    CategoriaDeProblema(
+        id = 1,
+        nome = "Bombeamento",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(SubcategoriaDeProblema(11, "Falta de pressão"), SubcategoriaDeProblema(12, "Sucção")),
+    ),
+    CategoriaDeProblema(2, "Chave de partida", MotivoAtendimento.POS_VENDA, emptyList()),
+)
 private val formularioPreenchido = FormularioAbertura(
     motivo = MotivoAtendimento.DIGITAL_FARMING,
     culturas = setOf(2, 4),
@@ -628,6 +725,8 @@ private val formularioDoDistribuidor = FormularioAbertura(
     nomeProdutor = "José da Silva",
     tipoVenda = TipoVenda.VENDA_REGULAR,
     descricao = "Vazamento no cavalete do setor 2.",
+    // Bombeamento marcado com um subitem, para o preview mostrar os dois níveis do seletor.
+    problemas = setOf(ProblemaDaSolicitacao(1, 11)),
 )
 private val formularioDaNetafim = FormularioAbertura(
     motivo = MotivoAtendimento.TREINAMENTO,
@@ -657,6 +756,7 @@ private fun TelaDePreview(
             erros = erros,
             culturas = culturasDoPreview,
             distribuidores = distribuidoresDoPreview,
+            categorias = categoriasDoPreview,
             enviando = enviando,
             erro = erro,
             aoAlterar = {},
