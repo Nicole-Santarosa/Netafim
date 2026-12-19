@@ -17,7 +17,10 @@ import com.example.netafim.data.repository.SyncOperationRepository
 import com.example.netafim.data.repository.SyncConflictRepository
 import com.example.netafim.data.repository.HistoricoRepository
 import com.example.netafim.data.repository.EvidenciaSyncRepository
+import com.example.netafim.data.repository.RelatorioRepositorioImpl
+import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
 import kotlinx.coroutines.flow.map
+import java.io.File
 
 // Cria uma instância do DataStore para armazenar o cursor global.
 private val Context.cursorGlobalDataStore by preferencesDataStore(
@@ -36,6 +39,7 @@ object PersistenciaGrafo {
     private lateinit var conflitosSyncLocal: SyncConflictRepository // Repositório de conflitos de sincronização.
     private lateinit var historicoLocal: HistoricoRepository // Repositório de histórico dos atendimentos.
     private lateinit var evidenciasSyncLocal: EvidenciaSyncRepository // Registro e dependências das evidências.
+    private lateinit var fabricaRelatorioLocal: (Int) -> RelatorioRepositorio
     private lateinit var cursorGlobalLocal: CursorGlobalDataStore // Repositório do cursor global.
 
     // Cria o cliente autenticado só quando a aplicação pedir o coordenador, após configurar o acesso.
@@ -88,6 +92,18 @@ object PersistenciaGrafo {
         evidenciasSyncLocal = EvidenciaSyncRepository(
             banco = bancoLocal
         )
+
+        val diretorioAssinaturas = File(contexto.applicationContext.filesDir, "relatorio/assinaturas")
+        fabricaRelatorioLocal = { usuarioDonoId ->
+            RelatorioRepositorioImpl(
+                banco = bancoLocal,
+                // Uma tela antiga não pode gravar seu rascunho na conta que entrou depois.
+                usuarioDonoIdAtual = {
+                    AcessoGrafo.repositorio.sessao.value?.usuario?.id?.takeIf { it == usuarioDonoId }
+                },
+                diretorioAssinaturas = diretorioAssinaturas,
+            )
+        }
 
         // Repositório do cursor global de sincronização.
         cursorGlobalLocal = CursorGlobalDataStore(
@@ -181,6 +197,12 @@ object PersistenciaGrafo {
             check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
             return evidenciasSyncLocal
         }
+
+    /** Vincula o repositório à conta que abriu a tela do relatório. */
+    fun criarRepositorioRelatorio(usuarioDonoId: Int): RelatorioRepositorio {
+        check(inicializado) { "PersistenciaGrafo ainda não foi inicializado." }
+        return fabricaRelatorioLocal(usuarioDonoId)
+    }
 
     /**
      * Disponibiliza o armazenamento do cursor global.

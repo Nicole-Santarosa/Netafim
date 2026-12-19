@@ -1,7 +1,6 @@
 package com.example.netafim.feature.relatorio
 
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
-import com.example.netafim.feature.relatorio.data.RelatorioRepositorioImpl
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
@@ -658,11 +657,4 @@ class RascunhoDoRelatorioTest {
         assertEquals("at-2", vm.uiState.value.rascunho.idAtendimento)
     }
 
-    @Test
-    fun repositorioProvisorioNaoTemRascunhoEFalhaAoGravar() = runBlocking {
-        val repo = RelatorioRepositorioImpl()
-        assertNull(repo.recuperarRelatorio("at-1").getOrThrow())
-        assertTrue(repo.salvarRascunho(RelatorioRascunho()).isFailure)
-        assertTrue(repo.salvarRelatorio(RelatorioRascunho()).isFailure)
-    }
 }
