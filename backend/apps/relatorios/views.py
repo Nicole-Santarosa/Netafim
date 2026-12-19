@@ -1,4 +1,4 @@
-"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.2.0).
+"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.3.0).
 
 As views só leem a entrada, chamam o serviço e escolhem o status HTTP. Quem é o usuário e o que
 ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autenticação JWT dentro da
@@ -25,6 +25,7 @@ from apps.relatorios.serializers import (
     EvidenciaSerializer,
     RelatorioEntradaSerializer,
     RelatorioSerializer,
+    TipoTreinamentoSerializer,
 )
 
 
@@ -147,3 +148,16 @@ class AssinaturasView(_ViewQueGravaArquivo):
             self.transacao,
         )
         return Response(AssinaturaSerializer(assinatura).data, status=_criado_ou_ok(criada))
+
+
+class TiposTreinamentoView(APIView):
+    """GET com o catálogo oficial de tipos de treinamento, para o aplicativo montar a seleção
+    múltipla do relatório de Treinamento. Sem paginação: o catálogo é pequeno e o aplicativo
+    precisa dele inteiro, inclusive para guardar uma cópia e funcionar sem rede."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["relatorio"], responses=TipoTreinamentoSerializer(many=True))
+    def get(self, request):
+        tipos = servicos.listar_tipos_treinamento()
+        return Response(TipoTreinamentoSerializer(tipos, many=True).data)

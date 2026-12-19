@@ -1,4 +1,4 @@
-"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.2.0).
+"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.3.0).
 
 O banco é a fonte da verdade: RLS decide quem vê e quem altera, e os gatilhos decidem versão,
 hash da assinatura, finalização e a proteção do documento finalizado (migração 026). Este módulo
@@ -166,6 +166,20 @@ def obter_relatorio(id_atendimento) -> dict:
     if relatorio is None:
         raise NotFound("Este atendimento ainda não tem relatório.")
     return _completo(relatorio)
+
+
+# ------------------------------------------------------------------ tipos de treinamento
+def listar_tipos_treinamento() -> list[dict]:
+    """Catálogo oficial de tipos de treinamento (tabela ``tipo_treinamento``).
+
+    Só os tipos em uso, em ordem de nome, com o id para desempatar. Os ids são os do banco
+    (identity), e é com eles que o aplicativo marca os tipos no relatório. O RLS libera a
+    leitura para todo usuário ativo, mas não esconde os excluídos logicamente.
+    """
+    return _linhas(
+        "select id_tipo_treinamento, nome from tipo_treinamento"
+        " where deletado_em is null order by nome, id_tipo_treinamento"
+    )
 
 
 # --------------------------------------------------------------------------- relatório

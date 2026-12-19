@@ -61,6 +61,9 @@ dependencies {
     // Navegação do Compose: permite registrar a tela do relatório no NavHost
     // do :app (composable, navArgument e NavType) por meio do RelatorioNavegacao.
     implementation(libs.androidx.navigation.compose)
+    // Leitura do JSON do catálogo de tipos de treinamento (resposta da API e cópia guardada
+    // no aparelho). Só o parser genérico; o módulo não usa o plugin de serialização.
+    implementation(libs.kotlinx.serialization.json)
 
     // Testes unitários do ViewModel, do validador e do armazenamento local.
     testImplementation(libs.junit)
