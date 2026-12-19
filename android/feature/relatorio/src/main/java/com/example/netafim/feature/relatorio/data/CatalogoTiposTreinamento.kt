@@ -4,6 +4,9 @@ import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinament
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +42,8 @@ interface ArmazenamentoCatalogoTiposTreinamento {
 
 /**
  * Guarda o catálogo num arquivo da pasta interna do app. A gravação usa um arquivo temporário
- * e troca de nome no fim, para um desligamento no meio não deixar um JSON pela metade.
+ * e troca de nome no fim, para um desligamento no meio não deixar um JSON pela metade. A cópia
+ * anterior nunca é apagada antes: se a gravação nova falhar, ela continua valendo.
  */
 class ArquivoCatalogoTiposTreinamento(private val arquivo: File) : ArmazenamentoCatalogoTiposTreinamento {
 
@@ -48,13 +52,28 @@ class ArquivoCatalogoTiposTreinamento(private val arquivo: File) : Armazenamento
     override fun gravar(json: String) {
         arquivo.parentFile?.mkdirs()
         val temporario = File(arquivo.parentFile, "${arquivo.name}.tmp")
-        temporario.writeText(json)
-        if (!temporario.renameTo(arquivo)) {
-            arquivo.delete()
-            if (!temporario.renameTo(arquivo)) {
-                temporario.delete()
-                throw IOException("Não foi possível guardar o catálogo de tipos de treinamento.")
-            }
+        try {
+            temporario.writeText(json)
+            substituir(temporario, arquivo)
+        } catch (erro: IOException) {
+            // A cópia anterior só é trocada quando a nova já está completa. Se algo falha,
+            // ela continua no lugar e só o temporário é descartado.
+            temporario.delete()
+            throw IOException("Não foi possível guardar o catálogo de tipos de treinamento.", erro)
+        }
+    }
+
+    /** Troca o arquivo de uma vez: ou fica a cópia nova inteira, ou continua a anterior. */
+    private fun substituir(origem: File, destino: File) {
+        try {
+            Files.move(
+                origem.toPath(),
+                destino.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(origem.toPath(), destino.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 

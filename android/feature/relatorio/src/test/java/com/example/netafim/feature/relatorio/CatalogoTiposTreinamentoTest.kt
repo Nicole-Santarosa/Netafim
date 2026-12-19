@@ -6,10 +6,12 @@ import com.example.netafim.feature.relatorio.data.RepositorioTiposTreinamento
 import com.example.netafim.feature.relatorio.data.lerTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -133,6 +135,35 @@ class CatalogoTiposTreinamentoTest {
         reaberto.atualizar()
 
         assertEquals(EstadoCatalogoTiposTreinamento.Disponivel(opcoesOficiais), reaberto.estado.value)
+    }
+
+    @Test
+    fun gravacaoNovaSubstituiACopiaAnterior() {
+        val arquivo = ArquivoCatalogoTiposTreinamento.naPastaDoApp(pasta.root)
+        arquivo.gravar("""[{"id_tipo_treinamento": 1, "nome": "Agronômico"}]""")
+        arquivo.gravar(respostaOficial)
+
+        assertEquals(respostaOficial, arquivo.ler())
+        assertFalse(File(File(pasta.root, "relatorio"), "tipos_treinamento.json.tmp").exists())
+    }
+
+    @Test
+    fun falhaNaGravacaoPreservaACopiaAnterior() {
+        val arquivo = ArquivoCatalogoTiposTreinamento.naPastaDoApp(pasta.root)
+        arquivo.gravar(respostaOficial)
+
+        // Uma pasta com conteúdo no lugar do temporário faz a gravação nova falhar.
+        val pastaRelatorio = File(pasta.root, "relatorio")
+        File(File(pastaRelatorio, "tipos_treinamento.json.tmp"), "ocupado").apply {
+            parentFile?.mkdirs()
+            writeText("x")
+        }
+
+        val erro = runCatching { arquivo.gravar("""[{"id_tipo_treinamento": 9, "nome": "Novo"}]""") }
+            .exceptionOrNull()
+
+        assertTrue(erro is IOException)
+        assertEquals(respostaOficial, arquivo.ler())
     }
 
     @Test
