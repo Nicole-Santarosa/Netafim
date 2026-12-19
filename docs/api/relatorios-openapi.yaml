@@ -1,10 +1,11 @@
 openapi: 3.0.3
 info:
-  title: API Netafim Pós-venda - Relatórios (PROPOSTA)
+  title: API Netafim Pós-venda - Relatórios
   version: 0.2.0
   description: |-
-    **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
-    contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
+    **Contrato aprovado pelo grupo (#57 e #85) e implementado no backend pelo #86
+    (`backend/apps/relatorios/`). Só a rota do PDF ainda não tem código: entra em outro PR, junto
+    com a geração.** Seguiu o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
     As rotas e os campos saem do esquema do banco (`infra/db/base/001_schema_inicial.sql`) e das
     regras já impostas por ele. As decisões tomadas estão em `x-decisoes` e o que ainda não está
     decidido aparece em `x-decisoes-em-aberto`, no fim.
@@ -50,8 +51,8 @@ info:
     Visibilidade e permissão
     - Atendimento que a pessoa não vê responde 404 (igual a id inexistente).
     - Depois que o relatório do atendimento está finalizado, só o Administrador Netafim altera o
-      documento (RF24 / RN15 do MER; migração 026, ainda não aplicada). Para os demais perfis,
-      alterar relatório, acrescentar evidência ou alterar assinatura responde 422
+      documento (RF24 / RN15 do MER; migração 026, aplicada no Supabase em 13/12/2026). Para os
+      demais perfis, alterar relatório, acrescentar evidência ou alterar assinatura responde 422
       `regra_de_negocio`. O acompanhamento do upload da evidência continua liberado.
     - Quem pode criar o relatório, separando o que o banco já faz do que falta decidir:
       - **Configurado hoje no banco:** a policy `relatorio_atendimento_insert` exige
@@ -225,6 +226,8 @@ paths:
       tags: [relatorio]
       summary: Link temporário para baixar o PDF do relatório
       description: |-
+        **Ainda não implementada** (a geração do PDF e esta rota entram em outro PR).
+
         Decisão do grupo no #57: o PDF é gerado pelo servidor depois da finalização, e não pelo
         aparelho. Cada geração grava uma linha em `relatorio_pdf` (versão do relatório,
         `storage_key`, `hash_arquivo`, `tamanho_bytes` e `data_geracao`). Quando o Netafim Admin
@@ -414,15 +417,21 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErroPadrao'
+                $ref: '#/components/schemas/ErroRegra'
+              example:
+                codigo: arquivo_grande_demais
+                detail: O arquivo passa do limite de 20971520 bytes para o tipo.
         '415':
           description: >-
-            `Content-Type` diferente do `mime_type` registrado. Não muda `status_upload` nem soma
-            em `tentativas_upload`.
+            `tipo_de_midia_nao_suportado`: `Content-Type` diferente do `mime_type` registrado.
+            Não muda `status_upload` nem soma em `tentativas_upload`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErroPadrao'
+                $ref: '#/components/schemas/ErroRegra'
+              example:
+                codigo: tipo_de_midia_nao_suportado
+                detail: O Content-Type precisa ser o mesmo registrado na evidência (image/jpeg).
         '422':
           description: >-
             `arquivo_divergente` (tamanho recebido diferente do declarado ou SHA-256 diferente; soma 1 em
@@ -450,7 +459,7 @@ paths:
 
         - `especialista`: só o especialista responsável do relatório, e só ele grava a própria
           assinatura (`id_usuario` é sempre o usuário autenticado; o aparelho de outra pessoa não
-          assina em nome dele). Migração 026, ainda não aplicada.
+          assina em nome dele). Migração 026, aplicada no Supabase em 13/12/2026.
         - `cliente`: quem assina pelo cliente pode não ter conta (`id_usuario` fica vazio). O
           banco exige a assinatura do cliente em todos os motivos, menos Programação de Feiras;
           a obrigatoriedade está **a confirmar com a Netafim** (pendência 8).
@@ -542,17 +551,37 @@ components:
       bearerFormat: JWT
   responses:
     NaoAutenticado:
-      description: Sem token ou token inválido (formato padrão do DRF, sem `codigo`).
+      description: >-
+        Sem acesso na chamada autenticada, com `codigo` como em `erros-http.md`:
+        `nao_autenticado` (sem token), `token_invalido` (access inválido, vencido ou cortado),
+        `conta_inativa` ou `dispositivo_revogado`. Nos dois primeiros, o app renova uma vez com
+        o refresh; nos outros, encerra a sessão local.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErroPadrao'
+            $ref: '#/components/schemas/ErroRegra'
+          examples:
+            sem_token:
+              summary: Chamada sem token
+              value:
+                codigo: nao_autenticado
+                detail: As credenciais de autenticação não foram fornecidas.
+            token_invalido:
+              summary: Access inválido ou vencido
+              value:
+                codigo: token_invalido
+                detail: O token informado não é válido para qualquer tipo de token
     NaoEncontrado:
-      description: Não existe ou a pessoa não pode ver (a API não revela qual).
+      description: >-
+        `nao_encontrado`: não existe ou a pessoa não pode ver (a API não revela qual). O app
+        mostra a própria mensagem de "não encontrado", sem exibir o `detail`.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErroPadrao'
+            $ref: '#/components/schemas/ErroRegra'
+          example:
+            codigo: nao_encontrado
+            detail: Não encontrado.
     SemPermissao:
       description: A pessoa vê o atendimento, mas o banco não deixou a operação.
       content:
@@ -597,18 +626,15 @@ components:
                 codigo: regra_de_negocio
                 detail: a assinatura do especialista só pode ser gravada por ele mesmo
   schemas:
-    ErroPadrao:
-      type: object
-      properties:
-        detail:
-          type: string
     ErroRegra:
       type: object
       required: [codigo, detail]
       properties:
         codigo:
           type: string
-          description: Estável; o app decide por ele, nunca pelo texto de `detail`.
+          description: >-
+            Estável; o app decide por ele, nunca pelo texto de `detail`. Os códigos seguem
+            `erros-http.md`.
         detail:
           type: string
         versao_atual:
