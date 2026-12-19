@@ -220,14 +220,22 @@ def _trocar_tipos_treinamento(id_atendimento, ids: list[int]) -> None:
                     ]
                 }
             )
+    # Só grava o que mudou. Reenviar o mesmo conjunto não toca na tabela: depois da finalização,
+    # o gatilho da 027 roda antes do ON CONFLICT e recusaria até um tipo que já está gravado.
+    ativos = set(_tipos_treinamento(id_atendimento))
+    desmarcados = sorted(ativos - set(ids))
+    novos = [id_tipo for id_tipo in ids if id_tipo not in ativos]
+    if not desmarcados and not novos:
+        return
     with connection.cursor() as cursor:
-        cursor.execute(
-            "update atendimento_tipo_treinamento set deletado_em = now()"
-            " where id_atendimento = %s and deletado_em is null"
-            " and not (id_tipo_treinamento = any(%s))",
-            [id_atendimento, ids],
-        )
-        for id_tipo in ids:
+        if desmarcados:
+            cursor.execute(
+                "update atendimento_tipo_treinamento set deletado_em = now()"
+                " where id_atendimento = %s and deletado_em is null"
+                " and id_tipo_treinamento = any(%s)",
+                [id_atendimento, desmarcados],
+            )
+        for id_tipo in novos:
             # O sync_seq é preenchido pelo gatilho trg_sync; o 0 só satisfaz o NOT NULL.
             cursor.execute(
                 "insert into atendimento_tipo_treinamento"
