@@ -1,19 +1,23 @@
-"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.4.0).
+"""Rotas do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.5.0).
 
 As views só leem a entrada, chamam o serviço e escolhem o status HTTP. Quem é o usuário e o que
 ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autenticação JWT dentro da
 transação da requisição (ATOMIC_REQUESTS).
 """
 
+import io
 import json
+from urllib.parse import urlencode
 
 from django.db.transaction import non_atomic_requests
+from django.http import FileResponse, Http404
+from django.utils import timezone
 from django.utils.decorators import method_decorator
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -24,6 +28,7 @@ from apps.relatorios.serializers import (
     EvidenciaEntradaSerializer,
     EvidenciaSerializer,
     RelatorioEntradaSerializer,
+    RelatorioPdfSerializer,
     RelatorioSerializer,
     TipoTreinamentoSerializer,
 )
@@ -31,38 +36,6 @@ from apps.relatorios.serializers import (
 
 def _criado_ou_ok(criado: bool) -> int:
     return status.HTTP_201_CREATED if criado else status.HTTP_200_OK
-
-
-class RelatorioView(APIView):
-    """GET devolve o relatório do atendimento; PUT cria ou atualiza o rascunho."""
-
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(tags=["relatorio"], responses=RelatorioSerializer)
-    def get(self, request, id_atendimento):
-        return Response(RelatorioSerializer(servicos.obter_relatorio(id_atendimento)).data)
-
-    @extend_schema(
-        tags=["relatorio"],
-        request=RelatorioEntradaSerializer,
-        responses={200: RelatorioSerializer, 201: RelatorioSerializer},
-    )
-    def put(self, request, id_atendimento):
-        entrada = RelatorioEntradaSerializer(data=request.data)
-        entrada.is_valid(raise_exception=True)
-        relatorio, criado = servicos.salvar_relatorio(
-            id_atendimento, entrada.validated_data, request.user
-        )
-        return Response(RelatorioSerializer(relatorio).data, status=_criado_ou_ok(criado))
-
-
-class FinalizarRelatorioView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(tags=["relatorio"], request=None, responses=RelatorioSerializer)
-    def post(self, request, id_atendimento):
-        relatorio = servicos.finalizar_relatorio(id_atendimento)
-        return Response(RelatorioSerializer(relatorio).data)
 
 
 class EvidenciasView(APIView):
@@ -90,6 +63,43 @@ class _ViewQueGravaArquivo(APIView):
     def dispatch(self, request, *args, **kwargs):
         with armazenamento.transacao_com_arquivos() as self.transacao:
             return super().dispatch(request, *args, **kwargs)
+
+
+class RelatorioView(_ViewQueGravaArquivo):
+    """GET devolve o relatório do atendimento; PUT cria ou atualiza o rascunho.
+
+    Grava arquivo porque a alteração de um relatório finalizado (Netafim Admin) gera o PDF da
+    versão nova."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["relatorio"], responses=RelatorioSerializer)
+    def get(self, request, id_atendimento):
+        return Response(RelatorioSerializer(servicos.obter_relatorio(id_atendimento)).data)
+
+    @extend_schema(
+        tags=["relatorio"],
+        request=RelatorioEntradaSerializer,
+        responses={200: RelatorioSerializer, 201: RelatorioSerializer},
+    )
+    def put(self, request, id_atendimento):
+        entrada = RelatorioEntradaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        relatorio, criado = servicos.salvar_relatorio(
+            id_atendimento, entrada.validated_data, request.user, self.transacao
+        )
+        return Response(RelatorioSerializer(relatorio).data, status=_criado_ou_ok(criado))
+
+
+class FinalizarRelatorioView(_ViewQueGravaArquivo):
+    """Finaliza e, se todos os arquivos das evidências já chegaram, grava o PDF."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["relatorio"], request=None, responses=RelatorioSerializer)
+    def post(self, request, id_atendimento):
+        relatorio = servicos.finalizar_relatorio(id_atendimento, self.transacao)
+        return Response(RelatorioSerializer(relatorio).data)
 
 
 class ArquivoDaEvidenciaView(_ViewQueGravaArquivo):
@@ -161,3 +171,65 @@ class TiposTreinamentoView(APIView):
     def get(self, request):
         tipos = servicos.listar_tipos_treinamento()
         return Response(TipoTreinamentoSerializer(tipos, many=True).data)
+
+
+class PdfDoRelatorioView(_ViewQueGravaArquivo):
+    """Metadados do PDF da versão atual e um link temporário para baixar o arquivo.
+
+    Grava arquivo porque, se o PDF ainda não foi gerado (falha na finalização, por exemplo), a
+    chamada tenta gerar de novo.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["relatorio"],
+        responses={
+            200: RelatorioPdfSerializer,
+            409: OpenApiResponse(description="pdf_em_geracao"),
+        },
+    )
+    def get(self, request, id_atendimento):
+        registro, nome = servicos.obter_pdf(id_atendimento, self.transacao)
+        token = armazenamento.token_do_link(registro["storage_key"], nome)
+        url = request.build_absolute_uri(
+            f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}"
+        )
+        dados = {
+            **registro,
+            "url": url,
+            "expira_em": armazenamento.expiracao_do_link(timezone.now()),
+        }
+        return Response(RelatorioPdfSerializer(dados).data)
+
+
+class ArquivoDoPdfView(APIView):
+    """Download pelo link temporário. Sem JWT: quem tem o link baixa até ele expirar, como numa
+    URL pré-assinada. O token não leva nada além da chave e do nome do arquivo, e expira no
+    tempo de RELATORIO_PDF_LINK_MINUTOS. Não consulta o banco."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=["relatorio"],
+        parameters=[OpenApiParameter("token", str, required=True)],
+        responses={
+            (200, "application/pdf"): OpenApiResponse(description="O PDF."),
+            404: OpenApiResponse(description="Link inválido ou expirado."),
+        },
+    )
+    def get(self, request):
+        lido = armazenamento.ler_token_do_link(request.query_params.get("token", ""))
+        if lido is None or not lido[0].startswith("relatorios/"):
+            raise Http404("Link inválido ou expirado.")
+        chave, nome = lido
+        try:
+            conteudo = armazenamento.ler(chave)
+        except OSError:
+            raise Http404("Link inválido ou expirado.") from None
+        resposta = FileResponse(
+            io.BytesIO(conteudo), content_type="application/pdf", as_attachment=True, filename=nome
+        )
+        resposta["Cache-Control"] = "private, no-store"
+        return resposta

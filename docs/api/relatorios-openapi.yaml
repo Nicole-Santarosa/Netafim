@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Netafim Pós-venda - Relatórios (PROPOSTA)
-  version: 0.4.0
+  version: 0.5.0
   description: |-
     **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
     contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
@@ -18,6 +18,10 @@ info:
 
     A versão 0.4.0 acrescenta `tipos_treinamento` ao `PUT` e ao `GET` do relatório: o conjunto de
     tipos de treinamento do atendimento, que o especialista confirma ou ajusta antes de finalizar.
+
+    A versão 0.5.0 implementa o PDF do relatório: `GET .../relatorio/pdf` passa a existir no
+    servidor e ganha a rota de download pelo link temporário
+    (`GET /api/v1/relatorios/pdf/arquivo`). A resposta de `GET .../relatorio/pdf` não mudou.
 
     Canal
     - Relatório, evidência e assinatura usam rotas próprias, chamadas depois do push do
@@ -238,16 +242,21 @@ paths:
         altera um relatório finalizado e a `versao` sobe, o servidor gera um PDF novo para a nova
         versão; os anteriores continuam guardados.
 
+        Quando o PDF é gerado: assim que o relatório está finalizado e todos os arquivos das
+        evidências chegaram (`status_upload = enviado`), porque as fotos entram no PDF. Na prática,
+        na própria finalização ou no envio do último arquivo que faltava. Se a geração falhar,
+        esta rota tenta de novo.
+
         Esta rota devolve os metadados do PDF da versão mais recente e um link temporário para
-        baixar o arquivo. O link é pedido na hora em que o usuário toca em "Baixar PDF": não fica
-        guardado no aparelho e não passa pela sincronização. Se ele expirar, basta chamar a rota de
-        novo. O tempo de validade do link depende da decisão sobre o armazenamento (veja
-        `x-decisoes-em-aberto`).
+        baixar o arquivo (`GET /api/v1/relatorios/pdf/arquivo`). O link é pedido na hora em que o
+        usuário toca em "Baixar PDF": não fica guardado no aparelho e não passa pela
+        sincronização. Se ele expirar, basta chamar a rota de novo. A validade é de 15 minutos
+        (configurável no servidor; veja `x-decisoes-em-aberto`).
 
         - 404 se o atendimento não é visível, se não há relatório ou se o relatório ainda não foi
           finalizado.
-        - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto.
-          O aparelho tenta de novo depois.
+        - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto
+          (falta arquivo de evidência ou a geração falhou). O aparelho tenta de novo depois.
       responses:
         '200':
           description: PDF disponível.
@@ -265,6 +274,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErroRegra'
+  /api/v1/relatorios/pdf/arquivo:
+    get:
+      operationId: v1_relatorio_pdf_arquivo_retrieve
+      tags: [relatorio]
+      summary: Baixa o PDF pelo link temporário
+      description: |-
+        É a `url` devolvida por `GET .../relatorio/pdf`; o aparelho não monta este endereço. Não
+        usa JWT: o `token` assinado pelo servidor é a credencial, como numa URL pré-assinada, e
+        vale até `expira_em`. Quando o Object Storage definitivo for escolhido (ADR-004), a `url`
+        pode passar a apontar direto para o provedor, sem mudar `GET .../relatorio/pdf`.
+
+        - 404 se o token é inválido, foi alterado ou expirou: peça um link novo.
+      security: []
+      parameters:
+      - name: token
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: O arquivo, com `Content-Disposition` de anexo.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
   /api/v1/atendimentos/{id_atendimento}/evidencias:
     parameters:
     - $ref: '#/components/parameters/IdAtendimento'
@@ -930,9 +968,10 @@ x-decisoes:
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
   - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica.'
+  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão, em `relatorios/{id_atendimento}/v{versao}.pdf`. As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
-  - 'PDF gerado em segundo plano: link de 15 min proposto, a confirmar.'
+  - 'Validade do link do PDF: 15 minutos por padrão (`RELATORIO_PDF_LINK_MINUTOS` no servidor), a confirmar com o grupo.'
   - 'Atendimento online/presencial (`tipo_atendimento`): proposta de aceitar a alteração pelo contrato de atendimentos enquanto o relatório não for finalizado.'
   - 'CPF do assinante: não é coletado na v1.'
   - 'Pendência 7 do MER, com a Netafim: alcance de "Responder atendimento" para os perfis de cliente.'
