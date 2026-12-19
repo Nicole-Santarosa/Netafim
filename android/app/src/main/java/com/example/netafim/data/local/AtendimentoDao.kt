@@ -178,11 +178,34 @@ interface AtendimentoDao {
     // EXCLUSÕES CONTROLADAS
     // ---------------------------------------------------------
 
+    /** Evita excluir atendimentos cujos dados do relatório ainda precisam ser preservados. */
+    @Query("""
+        SELECT COUNT(*) FROM ATENDIMENTO_LOCAL a
+        WHERE a.usuarioDonoId = :usuarioDonoId
+        AND (:idAtendimento IS NULL OR a.idAtendimento = :idAtendimento)
+        AND (
+            EXISTS (SELECT 1 FROM RELATORIO_LOCAL r
+                WHERE r.usuarioDonoId = a.usuarioDonoId AND r.idAtendimento = a.idAtendimento)
+            OR EXISTS (SELECT 1 FROM EVIDENCIA_SYNC e
+                WHERE e.usuarioDonoId = a.usuarioDonoId AND e.idAtendimento = a.idAtendimento)
+            OR EXISTS (SELECT 1 FROM ASSINATURA_LOCAL s
+                WHERE s.usuarioDonoId = a.usuarioDonoId AND s.idAtendimento = a.idAtendimento)
+            OR EXISTS (SELECT 1 FROM ATENDIMENTO_TIPO_TREINAMENTO_LOCAL t
+                WHERE t.usuarioDonoId = a.usuarioDonoId AND t.idAtendimento = a.idAtendimento)
+        )
+    """)
+    suspend fun contarComDadosDeRelatorio(usuarioDonoId: Int, idAtendimento: String? = null): Int
+
     // Remove somente um atendimento pertencente ao usuário informado.
     @Query("""
         DELETE FROM ATENDIMENTO_LOCAL
         WHERE usuarioDonoId = :usuarioDonoId
         AND idAtendimento = :idAtendimento
+        AND NOT EXISTS (
+            SELECT 1 FROM EVIDENCIA_SYNC e
+            WHERE e.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND e.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
     """)
     suspend fun excluirPorId(
         usuarioDonoId: Int,
@@ -193,6 +216,11 @@ interface AtendimentoDao {
     @Query("""
         DELETE FROM ATENDIMENTO_LOCAL
         WHERE usuarioDonoId = :usuarioDonoId
+        AND NOT EXISTS (
+            SELECT 1 FROM EVIDENCIA_SYNC e
+            WHERE e.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND e.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
     """)
     suspend fun excluirTodosDoUsuario(usuarioDonoId: Int): Int
 
@@ -219,6 +247,26 @@ interface AtendimentoDao {
         WHERE usuarioDonoId = :usuarioDonoId
         AND idAtendimento = :idAtendimento
         AND statusLocal = 'sincronizado'
+        AND NOT EXISTS (
+            SELECT 1 FROM RELATORIO_LOCAL r
+            WHERE r.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND r.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM EVIDENCIA_SYNC e
+            WHERE e.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND e.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM ASSINATURA_LOCAL a
+            WHERE a.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND a.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM ATENDIMENTO_TIPO_TREINAMENTO_LOCAL t
+            WHERE t.usuarioDonoId = ATENDIMENTO_LOCAL.usuarioDonoId
+            AND t.idAtendimento = ATENDIMENTO_LOCAL.idAtendimento
+        )
     """)
     suspend fun excluirSeSincronizado(
         usuarioDonoId: Int,

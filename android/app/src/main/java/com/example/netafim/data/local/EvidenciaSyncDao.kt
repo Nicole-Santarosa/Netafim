@@ -33,6 +33,21 @@ interface EvidenciaSyncDao {
         idAtendimento: String
     ): List<EvidenciaSyncEntity>
 
+    // Atualiza somente a referência ao arquivo; o JSON pode já refletir um registro confirmado no servidor.
+    @Query("""
+        UPDATE EVIDENCIA_SYNC
+        SET caminhoLocal = :caminhoLocal
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idAtendimento = :idAtendimento
+        AND idEvidencia = :idEvidencia
+    """)
+    suspend fun atualizarDadosLocais(
+        usuarioDonoId: Int,
+        idAtendimento: String,
+        idEvidencia: String,
+        caminhoLocal: String?,
+    ): Int
+
     // Conta somente metadados ainda não confirmados; o estado do upload não interfere na finalização.
     @Query("""
         SELECT COUNT(*) FROM EVIDENCIA_SYNC

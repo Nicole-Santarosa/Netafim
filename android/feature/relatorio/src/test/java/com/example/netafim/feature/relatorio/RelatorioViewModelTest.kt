@@ -23,7 +23,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -76,6 +79,7 @@ class RelatorioViewModelTest {
         var rascunhoRecuperado: RelatorioRascunho? = null
         var bloqueio: CompletableDeferred<Result<Unit>>? = null
         var entrouEmSalvar: CompletableDeferred<Unit>? = null
+        var recuperacaoBloqueada: CompletableDeferred<Result<RelatorioRascunho?>>? = null
 
         enum class Modo { SUCESSO, FALHA_RETORNO, EXCECAO, BLOQUEADO }
 
@@ -96,11 +100,49 @@ class RelatorioViewModelTest {
 
         override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> {
             rascunhosSalvos += rascunho
+            entrouEmSalvar?.complete(Unit)
             return Result.success(Unit)
         }
 
         override suspend fun recuperarRelatorio(idAtendimento: String): Result<RelatorioRascunho?> =
-            Result.success(rascunhoRecuperado)
+            recuperacaoBloqueada?.await() ?: Result.success(rascunhoRecuperado)
+    }
+
+    @Test
+    fun salvaRascunhoIncompletoSomenteDepoisDaRecuperacao() = runBlocking {
+        val escopo = CoroutineScope(coroutineContext + SupervisorJob())
+        val recuperacao = CompletableDeferred<Result<RelatorioRascunho?>>()
+        val salvou = CompletableDeferred<Unit>()
+        val repo = FakeRelatorioRepositorio().apply {
+            recuperacaoBloqueada = recuperacao
+            entrouEmSalvar = salvou
+        }
+        try {
+            val vm = RelatorioViewModel(repo, escopoAssincrono = escopo)
+            vm.iniciarRelatorio("", "at-1", "OS-1", "", "pos_venda")
+            vm.carregarRascunhoExistente("at-1")
+            vm.atualizarDescricaoConstatacoes("Constatação parcial")
+            delay(500)
+            assertEquals(0, repo.chamadasSalvar)
+            recuperacao.complete(Result.success(null))
+            withTimeout(5_000) { salvou.await() }
+            assertEquals("Constatação parcial", repo.rascunhosSalvos.last().descricaoConstatacoes)
+            assertEquals("", repo.rascunhosSalvos.last().planoAcao)
+        } finally {
+            escopo.cancel()
+        }
+    }
+
+    @Test
+    fun editarTextoInvalidaAssinaturasEcatalogoAusentePreservaTipos() {
+        val vm = criarVm(FakeRelatorioRepositorio())
+        vm.iniciarRelatorio("", "at-1", "OS-1", "", "treinamento", setOf(71, 93))
+        vm.definirOpcoesTipoTreinamento(emptyList())
+        assertEquals(setOf(71, 93), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        vm.confirmarAssinaturaCliente(criarArquivoValido("cliente.png").absolutePath, "Cliente")
+        assertTrue(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
+        vm.atualizarDescricaoConstatacoes("Texto alterado")
+        assertFalse(vm.uiState.value.rascunho.assinaturaCliente.confirmada)
     }
 
     private fun evidenciaReal(

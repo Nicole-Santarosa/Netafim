@@ -15,7 +15,7 @@ enum class MotivoAtendimento(val codigoBanco: String, val titulo: String) {
         // correspondente. A comparação é exata, igual à do banco: "POS_VENDA" não vale como
         // "pos_venda". Quando o código falta ou não existe, devolve uma falha com a mensagem
         // pronta para a tela, em vez de escolher um motivo por conta própria. Assim um
-        // relatório nunca é salvo com a classificação errada sem ninguém perceber.
+        // relatório nunca avança para finalização com uma classificação errada sem ninguém perceber.
         fun fromCodigo(codigo: String?): Result<MotivoAtendimento> {
             if (codigo.isNullOrBlank()) {
                 return Result.failure(IllegalArgumentException("Motivo do atendimento não informado."))
@@ -294,13 +294,23 @@ data class UsuarioDoRelatorio(
     val daNetafimOuDistribuidor: Boolean
 )
 
+enum class PapelEspecialistaRelatorio(val codigoBanco: String) {
+    RESPONSAVEL("responsavel"),
+    APOIO("apoio")
+}
+
+data class EspecialistaRelatorio(
+    val idEspecialista: Int,
+    val papel: PapelEspecialistaRelatorio
+)
+
 data class RelatorioRascunho(
     val idRelatorio: String = "",
     val idAtendimento: String = "",
     val numeroOs: String = "",
     val dataConclusao: String = "",
     // Fica nulo até haver um motivo válido. Não existe motivo padrão: sem ele o relatório
-    // não avança nem é salvo, para não gravar uma classificação que ninguém escolheu.
+    // pode ser guardado como rascunho, mas não pode avançar para finalização.
     val motivo: MotivoAtendimento? = null,
     // Fica nulo até a pessoa escolher Online ou Presencial.
     val tipoAtendimento: TipoAtendimento? = null,
@@ -317,6 +327,7 @@ data class RelatorioRascunho(
     val atividadesExecutadas: String = "",
     val planoAcao: String = "",
     val conclusaoVisita: String = "",
+    val especialistas: List<EspecialistaRelatorio> = emptyList(),
     val evidencias: List<EvidenciaItem> = emptyList(),
     val assinaturaEspecialista: AssinaturaRegistro = AssinaturaRegistro(
         tipoAssinante = "especialista",

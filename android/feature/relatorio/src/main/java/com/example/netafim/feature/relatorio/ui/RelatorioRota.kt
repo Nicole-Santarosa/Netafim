@@ -51,11 +51,11 @@ fun RelatorioRota(
     // Catálogo oficial de tipos de treinamento, entregue por quem usa o módulo; o módulo não
     // define nenhum tipo nem id. Sem fonte, o catálogo fica indisponível.
     fonteTiposTreinamento: FonteTiposTreinamento? = null,
-    // Ids dos tipos solicitados na abertura do atendimento (ponto de partida do relatório).
     tiposTreinamentoDaAbertura: suspend (idAtendimento: String) -> List<Int> = { emptyList() },
     usuarioLogado: UsuarioDoRelatorio? = null,
     // Técnico atribuído ao atendimento; nulo quando não há nenhum.
-    idTecnicoResponsavel: Int? = null
+    idTecnicoResponsavel: Int? = null,
+    tiposTreinamentoIds: Set<Int> = emptySet(),
 ) {
     LaunchedEffect(usuarioLogado, idTecnicoResponsavel) {
         viewModel.definirUsuario(usuarioLogado, idTecnicoResponsavel)
@@ -75,7 +75,7 @@ fun RelatorioRota(
         fonteTiposTreinamento?.atualizar()
     }
 
-    LaunchedEffect(idRelatorio, idAtendimento, numeroOs, dataConclusao, motivoCodigo) {
+    LaunchedEffect(idRelatorio, idAtendimento, numeroOs, dataConclusao, motivoCodigo, tiposTreinamentoIds) {
         if (
             idRelatorio.isNotBlank() ||
             idAtendimento.isNotBlank() ||
@@ -88,23 +88,15 @@ fun RelatorioRota(
                 idAtendimento = idAtendimento,
                 numeroOs = numeroOs,
                 dataConclusao = dataConclusao,
-                motivoCodigo = motivoCodigo
+                motivoCodigo = motivoCodigo,
             )
             if (idAtendimento.isNotBlank()) {
-                // Traz o rascunho gravado no aparelho, se houver (app fechado no meio do
-                // preenchimento). Depois, os tipos da abertura entram só se não houver rascunho
-                // gravado: com um rascunho recuperado, mesmo de seleção vazia, vale o que a
-                // pessoa deixou.
-                // Se a leitura falhar, o ViewModel bloqueia o salvamento automático (para não
-                // apagar um rascunho que existe e não pôde ser lido) e não aplica os tipos da
-                // abertura; a tela segue com o aviso visível.
                 viewModel.carregarRascunhoExistente(idAtendimento).join()
-                viewModel.definirTiposDaAbertura(tiposTreinamentoDaAbertura(idAtendimento))
+                viewModel.definirTiposDaAbertura(tiposTreinamentoIds + tiposTreinamentoDaAbertura(idAtendimento))
             }
         }
     }
 
-    // App em segundo plano (ou fechado): grava o rascunho como está.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.salvarRascunho() }
 
     val context = LocalContext.current

@@ -2016,6 +2016,10 @@ class AtendimentoRepository(
                 "Não é possível excluir: o atendimento possui conflito de sincronização."
             }
 
+            check(atendimentoDao.contarComDadosDeRelatorio(usuarioDonoId, idAtendimento) == 0) {
+                "Não é possível excluir: o atendimento possui dados de relatório locais."
+            }
+
             atendimentoDao.excluirPorId(
                 usuarioDonoId = usuarioDonoId,
                 idAtendimento = idAtendimento
@@ -2060,6 +2064,10 @@ class AtendimentoRepository(
             // Se houver conflitos, lança uma exceção com uma mensagem apropriada.
             check(conflitos == 0) {
                 "Não é possível excluir todos: existem conflitos de sincronização."
+            }
+
+            check(atendimentoDao.contarComDadosDeRelatorio(usuarioDonoId) == 0) {
+                "Não é possível excluir todos: existem atendimentos com dados de relatório locais."
             }
 
             atendimentoDao.excluirTodosDoUsuario(usuarioDonoId) // Exclui todos os atendimentos do usuário, já que todas as condições foram atendidas.
