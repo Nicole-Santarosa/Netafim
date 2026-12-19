@@ -239,3 +239,41 @@ def test_finalizar_treinamento_sem_tipos_responde_422(como, tecnico, treinamento
 
     assert resposta.status_code == 422
     assert "tipo de treinamento" in str(resposta.data)
+
+
+def _finalizar_treinamento(api, treinamento, tecnico, tipos):
+    campos = {
+        "local_treinamento": "Fazenda Boa Vista",
+        "qtd_pessoas_treinadas": 8,
+        "conclusao_visita": "Treinamento realizado",
+    }
+    criado = put(api, treinamento, tecnico, tipos_treinamento=tipos, **campos)
+    assert criado.status_code == 201, criado.data
+    _preparar_para_finalizar(api, treinamento)
+    finalizado = api.post(f"{url_relatorio(treinamento)}/finalizar")
+    assert finalizado.status_code == 200, finalizado.data
+    return finalizado.data, campos
+
+
+def test_reenviar_os_mesmos_tipos_depois_de_finalizar_nao_e_alteracao(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    """O aparelho pode repetir o último PUT (fila offline) depois da finalização. Com o mesmo
+    conjunto nada muda, então a 027 não tem o que recusar."""
+    api = como(tecnico)
+    tipos = [id_tipo("Operação/Manutenção")]
+    relatorio, campos = _finalizar_treinamento(api, treinamento, tecnico, tipos)
+
+    resposta = put(
+        api,
+        treinamento,
+        tecnico,
+        versao=relatorio["versao"],
+        id_relatorio=relatorio["id_relatorio"],
+        tipos_treinamento=tipos,
+        **campos,
+    )
+
+    assert resposta.status_code == 200, resposta.data
+    assert resposta.data["tipos_treinamento"] == tipos
+    assert linhas(banco_sql, treinamento) == [(tipos[0], True)]
