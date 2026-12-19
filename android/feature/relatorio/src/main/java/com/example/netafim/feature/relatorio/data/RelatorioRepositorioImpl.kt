@@ -17,9 +17,15 @@ class RelatorioRepositorioImpl : RelatorioRepositorio {
         )
     }
 
-    override suspend fun recuperarRelatorio(idAtendimento: String): Result<RelatorioRascunho?> {
+    override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> {
         return Result.failure(
-            IOException("Não foi possível recuperar o relatório neste aparelho ainda.")
+            IOException("Não foi possível salvar o rascunho neste aparelho ainda.")
         )
+    }
+
+    // Como nada é gravado ainda, também não há rascunho para recuperar: devolve "nada gravado"
+    // em vez de erro, para a tela não mostrar uma falha toda vez que é aberta.
+    override suspend fun recuperarRelatorio(idAtendimento: String): Result<RelatorioRascunho?> {
+        return Result.success(null)
     }
 }

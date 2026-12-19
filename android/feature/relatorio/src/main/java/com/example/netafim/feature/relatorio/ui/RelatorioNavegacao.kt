@@ -9,6 +9,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.netafim.feature.relatorio.data.FonteTiposTreinamento
+import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorioImpl
 import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 
@@ -39,11 +40,11 @@ fun rotaRelatorio(
         "&motivoCodigo=${Uri.encode(motivoCodigo)}" +
         "&idTecnicoResponsavel=${idTecnicoResponsavel?.toString().orEmpty()}"
 
-// Fábrica que cria o ViewModel do relatório com o repositório atual. O repositório é
-// provisório: ele falha de forma explícita (não finge que salvou) até a Pessoa 4
-// integrar o Room.
-private val fabricaRelatorio = viewModelFactory {
-    initializer { RelatorioViewModel(RelatorioRepositorioImpl()) }
+// Fábrica que cria o ViewModel do relatório com o repositório entregue pelo :app. O padrão é
+// provisório: ele falha de forma explícita (não finge que salvou) até a persistência local
+// (Room) ser ligada.
+private fun fabricaRelatorio(repositorio: () -> RelatorioRepositorio) = viewModelFactory {
+    initializer { RelatorioViewModel(repositorio()) }
 }
 
 /**
@@ -54,6 +55,9 @@ private val fabricaRelatorio = viewModelFactory {
  * /api/v1/tipos-treinamento, com cópia no aparelho). Sem fonte, o catálogo fica indisponível e
  * o relatório de treinamento não avança.
  *
+ * [repositorio] é a persistência local do relatório (Room); [tiposTreinamentoDaAbertura] devolve
+ * os ids dos tipos solicitados na abertura do atendimento, que entram como ponto de partida.
+ * Enquanto o :app não entrega os dois, valem o repositório provisório e nenhum tipo da abertura.
  * [usuarioLogado] diz quem está usando o app; só o especialista responsável assina como
  * especialista.
  *
@@ -62,6 +66,8 @@ private val fabricaRelatorio = viewModelFactory {
  */
 fun NavGraphBuilder.telaRelatorio(
     fonteTiposTreinamento: FonteTiposTreinamento? = null,
+    repositorio: () -> RelatorioRepositorio = { RelatorioRepositorioImpl() },
+    tiposTreinamentoDaAbertura: suspend (idAtendimento: String) -> List<Int> = { emptyList() },
     usuarioLogado: () -> UsuarioDoRelatorio? = { null },
 ) {
     composable(
@@ -76,12 +82,13 @@ fun NavGraphBuilder.telaRelatorio(
     ) { entrada ->
         val argumentos = entrada.arguments
         RelatorioRota(
-            viewModel = viewModel(factory = fabricaRelatorio),
+            viewModel = viewModel(factory = fabricaRelatorio(repositorio)),
             idAtendimento = argumentos?.getString("idAtendimento").orEmpty(),
             numeroOs = argumentos?.getString("numeroOs").orEmpty(),
             dataConclusao = argumentos?.getString("dataConclusao").orEmpty(),
             motivoCodigo = argumentos?.getString("motivoCodigo").orEmpty(),
             fonteTiposTreinamento = fonteTiposTreinamento,
+            tiposTreinamentoDaAbertura = tiposTreinamentoDaAbertura,
             usuarioLogado = usuarioLogado(),
             // Vazio ou não numérico vira nulo (sem técnico), em vez de derrubar o app.
             idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel")?.toIntOrNull(),

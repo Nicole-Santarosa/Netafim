@@ -1,4 +1,4 @@
-"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.3.0).
+"""Regras da API do relatório (contrato: docs/api/relatorios-openapi.yaml, versão 0.4.0).
 
 O banco é a fonte da verdade: RLS decide quem vê e quem altera, e os gatilhos decidem versão,
 hash da assinatura, finalização e a proteção do documento finalizado (migração 026). Este módulo
@@ -155,6 +155,7 @@ def _completo(relatorio: dict) -> dict:
     return {
         **relatorio,
         "especialistas": _especialistas(relatorio["id_relatorio"]),
+        "tipos_treinamento": _tipos_treinamento(relatorio["id_atendimento"]),
         "evidencias": _evidencias(relatorio["id_atendimento"]),
         "assinaturas": _assinaturas(relatorio["id_atendimento"]),
     }
@@ -180,6 +181,70 @@ def listar_tipos_treinamento() -> list[dict]:
         "select id_tipo_treinamento, nome from tipo_treinamento"
         " where deletado_em is null order by nome, id_tipo_treinamento"
     )
+
+
+def _tipos_treinamento(id_atendimento) -> list[int]:
+    """Ids dos tipos de treinamento ativos do atendimento (atendimento_tipo_treinamento)."""
+    return [
+        linha["id_tipo_treinamento"]
+        for linha in _linhas(
+            "select id_tipo_treinamento from atendimento_tipo_treinamento"
+            " where id_atendimento = %s and deletado_em is null order by id_tipo_treinamento",
+            id_atendimento,
+        )
+    ]
+
+
+def _trocar_tipos_treinamento(id_atendimento, ids: list[int]) -> None:
+    """Grava o conjunto de tipos de treinamento do atendimento, como o especialista confirmou.
+
+    O conjunto é único por atendimento (decisão do grupo, migração 027): a abertura grava os
+    tipos solicitados e o relatório ajusta. O que estiver gravado na finalização vale como o
+    treinamento ministrado. Tipo desmarcado recebe exclusão lógica; marcar de novo reativa a
+    mesma linha, sem duplicar a chave (id_atendimento, id_tipo_treinamento). Quem pode gravar
+    é o RLS (app_atendimento_operavel); depois da finalização, a 027 recusa a mudança.
+    """
+    if ids:
+        motivo = _uma("select motivo from atendimento where id_atendimento = %s", id_atendimento)
+        if motivo["motivo"] != "treinamento":
+            raise ValidationError(
+                {"tipos_treinamento": ["Tipos de treinamento só valem no motivo treinamento."]}
+            )
+        existentes = {t["id_tipo_treinamento"] for t in listar_tipos_treinamento()}
+        inexistentes = sorted(set(ids) - existentes)
+        if inexistentes:
+            raise ValidationError(
+                {
+                    "tipos_treinamento": [
+                        f"Tipo de treinamento inexistente: {', '.join(map(str, inexistentes))}."
+                    ]
+                }
+            )
+    # Só grava o que mudou. Reenviar o mesmo conjunto não toca na tabela: depois da finalização,
+    # o gatilho da 027 roda antes do ON CONFLICT e recusaria até um tipo que já está gravado.
+    ativos = set(_tipos_treinamento(id_atendimento))
+    desmarcados = sorted(ativos - set(ids))
+    novos = [id_tipo for id_tipo in ids if id_tipo not in ativos]
+    if not desmarcados and not novos:
+        return
+    with connection.cursor() as cursor:
+        if desmarcados:
+            cursor.execute(
+                "update atendimento_tipo_treinamento set deletado_em = now()"
+                " where id_atendimento = %s and deletado_em is null"
+                " and id_tipo_treinamento = any(%s)",
+                [id_atendimento, desmarcados],
+            )
+        for id_tipo in novos:
+            # O sync_seq é preenchido pelo gatilho trg_sync; o 0 só satisfaz o NOT NULL.
+            cursor.execute(
+                "insert into atendimento_tipo_treinamento"
+                " (id_atendimento, id_tipo_treinamento, sync_seq) values (%s, %s, 0)"
+                " on conflict (id_atendimento, id_tipo_treinamento) do update"
+                " set deletado_em = null"
+                " where atendimento_tipo_treinamento.deletado_em is not null",
+                [id_atendimento, id_tipo],
+            )
 
 
 # --------------------------------------------------------------------------- relatório
@@ -294,6 +359,8 @@ def salvar_relatorio(id_atendimento, dados: dict, usuario) -> tuple[dict, bool]:
         criado = _relatorio_do_atendimento(id_atendimento)
         if "especialistas" in dados:
             _trocar_especialistas(criado, dados["especialistas"], usuario)
+        if "tipos_treinamento" in dados:
+            _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"])
         return _completo(criado), True
 
     if str(atual["id_relatorio"]) != str(dados["id_relatorio"]):
@@ -313,6 +380,8 @@ def salvar_relatorio(id_atendimento, dados: dict, usuario) -> tuple[dict, bool]:
             )
     if "especialistas" in dados:
         _trocar_especialistas(atual, dados["especialistas"], usuario)
+    if "tipos_treinamento" in dados:
+        _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"])
     return _completo(_relatorio_do_atendimento(id_atendimento)), False
 
 

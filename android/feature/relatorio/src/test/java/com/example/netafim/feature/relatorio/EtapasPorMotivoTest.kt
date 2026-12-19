@@ -28,6 +28,7 @@ class EtapasPorMotivoTest {
 
     private class RepositorioVazio : RelatorioRepositorio {
         override suspend fun salvarRelatorio(rascunho: RelatorioRascunho) = Result.success(Unit)
+        override suspend fun salvarRascunho(rascunho: RelatorioRascunho) = Result.success(Unit)
         override suspend fun recuperarRelatorio(idAtendimento: String) = Result.success<RelatorioRascunho?>(null)
     }
 

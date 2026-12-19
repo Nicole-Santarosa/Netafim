@@ -307,6 +307,10 @@ data class RelatorioRascunho(
     // Ids dos tipos de treinamento marcados. Um atendimento aceita vários tipos (tabela
     // atendimento_tipo_treinamento), por isso é um conjunto e não um texto livre.
     val tiposTreinamentoIds: Set<Int> = emptySet(),
+    // Verdadeiro quando o especialista confirmou os tipos marcados: marcando ou desmarcando um
+    // tipo, ou no botão de confirmar. Os tipos que vêm da abertura chegam sem confirmação, porque
+    // o que for gravado na finalização vale como o treinamento ministrado.
+    val tiposTreinamentoConfirmados: Boolean = false,
     val localTreinamento: String = "",
     val qtdPessoasTreinadas: String = "",
     val descricaoConstatacoes: String = "",
