@@ -58,11 +58,11 @@ registrado.
 | Resposta | Quando | Efeito no registro |
 |---|---|---|
 | 200 | Tamanho e SHA-256 conferem, ou o arquivo já estava gravado igual | `enviado`, `data_upload` preenchida |
-| 413 | Os bytes recebidos passam do limite do tipo | Nada muda. Erro definitivo daquele arquivo |
-| 415 | `Content-Type` diferente do `mime_type` registrado | Nada muda |
+| 413 `arquivo_grande_demais` | Os bytes recebidos passam do limite do tipo | Nada muda. Erro definitivo daquele arquivo |
+| 415 `tipo_de_midia_nao_suportado` | `Content-Type` diferente do `mime_type` registrado | Nada muda |
 | 422 `arquivo_divergente` | Tamanho diferente do declarado (dentro do limite) ou SHA-256 diferente | `status_upload = erro`, `tentativas_upload` + 1, metadados intactos |
 | 422 `arquivo_divergente`, evidência já `enviado` | Reenvio que não bate (por exemplo, cortado no meio) | Nada muda; o arquivo bom continua gravado |
-| 403, 404 | Sem permissão ou evidência não visível | Nada muda |
+| 403 `sem_permissao`, 404 `nao_encontrado` | Sem permissão ou evidência não visível | Nada muda |
 
 ## 5. Ordem dentro do atendimento
 

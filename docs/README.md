@@ -24,6 +24,8 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 | [Usuários](api/usuarios.md) | Rotas de usuários, perfis e permissões: quem pode o quê. |
 | [Erros HTTP](api/erros-http.md) | Formato das respostas de erro e os `codigo` estáveis que o app usa. |
 | [Sincronização](api/sync.md) | Rotas de pull e push entre o aplicativo e a API. |
+| [Relatórios, evidências e assinaturas](api/relatorios.md) | Resumo do contrato de relatórios: rotas, formato das requisições, ordem de envio, especialista responsável, erros e pendências. |
+| [Envio das evidências](sincronizacao/upload-evidencias.md) | Metadados e arquivos das evidências fora do `/sync`: respostas, idempotência, novas tentativas e regra para finalizar. |
 
 ## 3. Módulos
 
@@ -39,9 +41,18 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 |---|---|
 | [Segurança e permissões](arquitetura/seguranca-e-permissoes.md) | Autenticação, autorização, perfis e proteção dos dados, com o que está na base e em cada migração. |
 | [ADR-001: PostgreSQL](arquitetura/decisoes-arquiteturais/ADR-001-postgresql.md) | PostgreSQL como banco central. |
+| [ADR-004: Object Storage](arquitetura/decisoes-arquiteturais/ADR-004-object-storage.md) | Object Storage privado para fotos, vídeos, assinaturas e PDFs, fora do banco: envio pela API, `storage_key` gerada pelo servidor e a pasta local usada até a escolha do provedor. |
 | [ADR-005: Autenticação JWT](arquitetura/decisoes-arquiteturais/ADR-005-autenticacao-jwt.md) | Tokens Bearer: access JWT e refresh opaco. |
 
-## 5. Banco de dados central
+## 5. Design e fluxos
+
+| Documento | Conteúdo |
+|---|---|
+| [Protótipo](design/prototipo.md) | Link do protótipo do aplicativo no Figma. |
+| [Wireframe](design/wireframe.md) | Link do wireframe do aplicativo no Figma. |
+| [Fluxo do formulário do relatório](<fluxos/Fluxo formulário do relatório.pdf>) | Fluxo das etapas do formulário do relatório do atendimento (PDF). |
+
+## 6. Banco de dados central
 
 | Documento | Conteúdo |
 |---|---|
@@ -51,7 +62,7 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 
 Os scripts do banco ficam fora de `docs/`: a base em `infra/db/base/` e as migrações em `infra/db/migracoes/` (veja [`infra/db/README.md`](../infra/db/README.md)).
 
-## 6. Fora deste diretório
+## 7. Fora deste diretório
 
 | Documento | Conteúdo |
 |---|---|
@@ -60,13 +71,13 @@ Os scripts do banco ficam fora de `docs/`: a base em `infra/db/base/` e as migra
 | [`android/README.md`](../android/README.md) | Como compilar e testar o aplicativo. |
 | [`infra/db/README.md`](../infra/db/README.md) | Como aplicar a base e as migrações do banco. |
 
-## 7. Como ler a situação de cada documento
+## 8. Como ler a situação de cada documento
 
 - Cada documento diz no topo de onde vem e quando foi conferido. Quando um texto e o código divergirem, vale o código, e o documento deve ser corrigido.
 - O que está na `main` não está, necessariamente, aplicado no banco do grupo (Supabase). As migrações só entram lá com o de acordo do grupo.
 - Uma decisão marcada como pendente num documento ou num ADR precisa de aprovação antes de ser tratada como definitiva.
 
-## 8. Manutenção
+## 9. Manutenção
 
 Quando uma mudança alterar o comportamento documentado:
 

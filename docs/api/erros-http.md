@@ -137,6 +137,16 @@ Login sem `dispositivo` volta no **formato B**: `{"dispositivo": [...]}`. O cód
 
 > **Tradução automática de erros do banco** (`apps/core/erros.py`): `23505` → 409 `duplicado` · `23503` → 422 `referencia_invalida` · `23514` → 422 `regra_de_negocio` (mensagem do gatilho segue como está; violação de CHECK usa mensagem fixa) · `23502` → 422 `campo_obrigatorio` · `42501` → 403 `sem_permissao` · classe `22` → 400 `valor_invalido`. No módulo de acesso, as recusas do banco já são traduzidas antes pelo próprio serviço (seção 3.3), por isso lá aparecem `400 regra_do_banco`, `email_em_uso` etc., e não `422`.
 
+### 3.6 Relatórios, evidências e assinaturas
+
+Além dos códigos gerais acima (`sem_permissao`, `duplicado`, `conflito_de_versao`, `regra_de_negocio` etc.), o módulo de relatórios usa estes no envio do arquivo da evidência (`PUT /evidencias/{id_evidencia}/arquivo`). Detalhes em [`relatorios.md`](relatorios.md) e no contrato [`relatorios-openapi.yaml`](relatorios-openapi.yaml).
+
+| `codigo` | Status | Quando acontece |
+|---|---|---|
+| `arquivo_grande_demais` | 413 | Os bytes recebidos passam do limite do tipo (foto e PDF 20 MB, vídeo 500 MB). Nada é gravado; erro definitivo daquele arquivo |
+| `tipo_de_midia_nao_suportado` | 415 | `Content-Type` diferente do `mime_type` registrado na evidência |
+| `arquivo_divergente` | 422 | Tamanho ou SHA-256 recebido não confere com os metadados |
+
 ---
 
 ## 4. O 409 tem mais de um significado

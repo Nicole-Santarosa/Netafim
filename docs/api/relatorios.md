@@ -12,7 +12,16 @@
 
 ## 1. Rotas
 
-Base `/api/v1`, rotas sem barra final, JSON, `Authorization: Bearer <access>` em todas.
+Base `/api/v1`, rotas sem barra final, `Authorization: Bearer <access>` em todas. As respostas
+são sempre JSON. O corpo das requisições muda conforme a rota:
+
+- **JSON** (`application/json`): `PUT .../relatorio`, `POST .../evidencias` e, sem corpo,
+  `POST .../relatorio/finalizar`.
+- **Bytes do arquivo**: `PUT /evidencias/{id_evidencia}/arquivo` recebe o arquivo inteiro no
+  corpo, com `Content-Type` igual ao `mime_type` registrado nos metadados (por exemplo,
+  `image/jpeg` ou `video/mp4`).
+- **`multipart/form-data`**: `POST .../assinaturas`, com a parte `dados` (JSON) e a parte
+  `imagem` (PNG).
 
 | Método e rota | Função | Estado |
 |---|---|---|
@@ -83,8 +92,18 @@ assinar invalida a assinatura para a finalização.
 `data_finalizacao`, `data_criacao`, `data_atualizacao`, `versao_relatorio_assinada`,
 `conteudo_hash` e `storage_key`. O `sync_seq` não aparece nas respostas na v1.
 
-Erros seguem o formato de [`erros-http.md`](erros-http.md): 404 para o que a pessoa não vê
-(igual a id inexistente), 409 para duplicidade e versão, 422 para regra do banco.
+Erros seguem o formato de [`erros-http.md`](erros-http.md), sempre com `codigo`, exceto a
+validação por campo (400):
+
+| Status | `codigo` |
+|---|---|
+| 401 | `nao_autenticado`, `token_invalido`, `conta_inativa` ou `dispositivo_revogado` |
+| 403 | `sem_permissao` |
+| 404 | `nao_encontrado` (o que a pessoa não vê responde igual a id inexistente) |
+| 409 | `duplicado` ou `conflito_de_versao` |
+| 413 | `arquivo_grande_demais` (envio do arquivo da evidência) |
+| 415 | `tipo_de_midia_nao_suportado` (`Content-Type` diferente do registrado) |
+| 422 | `regra_de_negocio`, `referencia_invalida`, `campo_obrigatorio` ou `arquivo_divergente` |
 
 ---
 
