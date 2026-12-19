@@ -29,6 +29,7 @@ import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinament
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
 import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
+import com.example.netafim.feature.relatorio.model.tituloDaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AssinaturaEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.AtividadesEtapa
 import com.example.netafim.feature.relatorio.ui.etapas.ConstatacoesEtapa
@@ -176,8 +177,10 @@ fun RelatorioRota(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Numeração e título seguem as etapas do motivo: Treinamento, por exemplo, tem três.
                 Text(
-                    text = "Etapa ${state.etapaAtual.ordem}/4: ${state.etapaAtual.titulo}",
+                    text = "Etapa ${state.etapas.indexOf(state.etapaAtual) + 1}/${state.etapas.size}: " +
+                        tituloDaEtapa(state.etapaAtual, rascunho.motivo),
                     style = MaterialTheme.typography.titleMedium
                 )
 
@@ -269,7 +272,7 @@ fun RelatorioRota(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (state.etapaAtual.anterior() != null) {
+                if (state.etapas.indexOf(state.etapaAtual) > 0) {
                     OutlinedButton(
                         onClick = viewModel::voltarEtapa,
                         enabled = !state.salvando

@@ -37,20 +37,24 @@ fun PlanoAcaoEtapa(
     val evidenciasGerais = rascunho.evidencias.filter { it.etapa == EtapaEvidencia.GERAL }
     val anexosPdf = rascunho.evidencias.filter { it.etapa == EtapaEvidencia.ANEXO_EXTRA }
     // Sem motivo definido não há evidência geral a exigir; a seção simplesmente não aparece.
-    val exigeEvidenciaGeral = rascunho.motivo
-        ?.let { CatalogoMotivoCampoRelatorio.configuracaoPara(it).evidenciaGeralObrigatoria }
-        ?: false
+    val config = rascunho.motivo?.let { CatalogoMotivoCampoRelatorio.configuracaoPara(it) }
+    val exigeEvidenciaGeral = config?.evidenciaGeralObrigatoria ?: false
+    // Plano de ação só nos motivos em que o formulário da Netafim tem o campo (Digital Farming,
+    // Entrega Técnica e Pós-venda). Sem motivo, a tela não esconde nada.
+    val exibePlanoAcao = config?.exibePlanoAcao ?: true
 
     Column(
         modifier = modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        OutlinedTextField(
-            value = rascunho.planoAcao,
-            onValueChange = onPlanoAcaoChange,
-            label = { Text("Plano de ação") },
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (exibePlanoAcao) {
+            OutlinedTextField(
+                value = rascunho.planoAcao,
+                onValueChange = onPlanoAcaoChange,
+                label = { Text("Plano de ação") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         OutlinedTextField(
             value = rascunho.conclusaoVisita,
             onValueChange = onConclusaoVisitaChange,

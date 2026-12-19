@@ -108,7 +108,51 @@ data class ConfiguracaoMotivoRelatorio(
     val evidenciaGeralObrigatoria: Boolean = false,
     val assinaturaEspecialistaObrigatoria: Boolean = true,
     val assinaturaClienteObrigatoria: Boolean = false
-)
+) {
+    // O que aparece na tela. A "Estruturação do Formulário do Relatório do Atendimento" da
+    // Netafim mostra, em cada motivo, exatamente os campos que o seed marca como obrigatórios
+    // (RNF02 e RF18: só os campos pertinentes ao motivo). Por isso a exibição sai da mesma
+    // configuração, sem uma segunda lista. Anexos extras e conclusão aparecem em todos.
+    val exibeConstatacoes: Boolean
+        get() = descricaoConstatacoesObrigatoria || evidenciaConstatacaoObrigatoria
+    val exibeAtividades: Boolean
+        get() = atividadesExecutadasObrigatoria || evidenciaAtividadeObrigatoria
+    val exibePlanoAcao: Boolean
+        get() = planoAcaoObrigatorio
+
+    // A primeira etapa também guarda o tipo do atendimento e os dados do treinamento.
+    val temEtapaConstatacoes: Boolean
+        get() = exibeConstatacoes || tipoAtendimentoObrigatorio || tipoTreinamentoObrigatorio ||
+            localTreinamentoObrigatorio || qtdPessoasTreinadasObrigatoria
+}
+
+/**
+ * Etapas que o relatório percorre para o motivo. Uma etapa sem nenhum campo do motivo é pulada:
+ * Treinamento e Programação de Feiras não têm atividades, e Feiras também não tem nada na
+ * primeira etapa. Plano de Ação (onde fica a conclusão) e Assinatura existem em todos. Sem
+ * motivo, mostra as quatro; o relatório não anda até haver um motivo válido.
+ */
+fun etapasDoRelatorio(motivo: MotivoAtendimento?): List<EtapaRelatorio> {
+    if (motivo == null) return EtapaRelatorio.entries
+    val config = CatalogoMotivoCampoRelatorio.configuracaoPara(motivo)
+    return EtapaRelatorio.entries.filter { etapa ->
+        when (etapa) {
+            EtapaRelatorio.CONSTATACOES -> config.temEtapaConstatacoes
+            EtapaRelatorio.ATIVIDADES -> config.exibeAtividades
+            EtapaRelatorio.PLANO_ACAO, EtapaRelatorio.ASSINATURA -> true
+        }
+    }
+}
+
+/** Título da etapa para o motivo: sem constatações ou sem plano de ação, o nome muda junto. */
+fun tituloDaEtapa(etapa: EtapaRelatorio, motivo: MotivoAtendimento?): String {
+    val config = motivo?.let { CatalogoMotivoCampoRelatorio.configuracaoPara(it) } ?: return etapa.titulo
+    return when {
+        etapa == EtapaRelatorio.CONSTATACOES && !config.exibeConstatacoes -> "Dados do atendimento"
+        etapa == EtapaRelatorio.PLANO_ACAO && !config.exibePlanoAcao -> "Conclusão"
+        else -> etapa.titulo
+    }
+}
 
 object CatalogoMotivoCampoRelatorio {
     // Espelha o seed da tabela motivo_campo_relatorio em infra/db/base/001_schema_inicial.sql
@@ -304,6 +348,10 @@ data class RelatorioUiState(
     // atendimento fica sem responsável, e a tela explica por quê.
     val semResponsavel: Boolean = false
 ) {
+    // Etapas que este relatório percorre, conforme o motivo (ver etapasDoRelatorio).
+    val etapas: List<EtapaRelatorio>
+        get() = etapasDoRelatorio(rascunho.motivo)
+
     // Tipos que podem ser marcados agora: os do catálogo, ou nenhum enquanto ele não está pronto.
     val opcoesTipoTreinamento: List<OpcaoTipoTreinamento>
         get() = (catalogoTiposTreinamento as? EstadoCatalogoTiposTreinamento.Disponivel)?.opcoes.orEmpty()

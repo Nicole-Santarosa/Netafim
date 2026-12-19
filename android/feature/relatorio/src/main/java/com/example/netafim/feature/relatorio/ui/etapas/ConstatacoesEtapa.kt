@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.example.netafim.feature.relatorio.model.CatalogoMotivoCampoRelatorio
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
@@ -117,7 +118,9 @@ fun ConstatacoesEtapa(
             )
         }
 
-        if (motivo != MotivoAtendimento.ENTREGA_TECNICA && motivo != MotivoAtendimento.PROGRAMACAO_FEIRAS) {
+        // Constatações só nos motivos em que o formulário da Netafim tem o campo (Digital
+        // Farming, Dúvidas e Pós-venda).
+        if (CatalogoMotivoCampoRelatorio.configuracaoPara(motivo).exibeConstatacoes) {
             OutlinedTextField(
                 value = rascunho.descricaoConstatacoes,
                 onValueChange = onDescricaoConstatacoesChange,
