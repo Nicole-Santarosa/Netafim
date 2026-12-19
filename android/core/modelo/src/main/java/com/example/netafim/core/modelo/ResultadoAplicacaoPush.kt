@@ -8,6 +8,9 @@ sealed interface ResultadoAplicacaoPush {
     /** A mesma resposta semântica já havia sido persistida para esta operação. */
     data object JaAplicado : ResultadoAplicacaoPush
 
+    /** A resposta recebida é obsoleta e não deve ser aplicada. */
+    data object RespostaObsoleta : ResultadoAplicacaoPush
+
     /** A operação já tem outro resultado persistido; o resultado anterior permanece intacto. */
     data class ResultadoDivergenteParaOperacao(val idOperacao: String) : ResultadoAplicacaoPush
 

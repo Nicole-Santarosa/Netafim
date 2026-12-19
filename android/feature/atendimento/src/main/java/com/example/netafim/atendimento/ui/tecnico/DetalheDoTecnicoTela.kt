@@ -29,6 +29,7 @@ import com.example.netafim.atendimento.dominio.podeIniciar
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
 import com.example.netafim.atendimento.ui.comum.AvisoDeSincronizacao
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
+import com.example.netafim.atendimento.ui.comum.BotaoCorrigirAbertura
 import com.example.netafim.atendimento.ui.comum.CampoDeLeitura
 import com.example.netafim.atendimento.ui.comum.TemaDePreview
 import com.example.netafim.atendimento.ui.comum.atendimentoDePreview
@@ -56,6 +57,7 @@ fun DetalheDoTecnicoTela(
     aoDispensarErro: () -> Unit,
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
+    aoCorrigir: (() -> Unit)? = null,
 ) {
     val naoInformado = stringResource(R.string.atendimento_tecnico_nao_informado)
     Column(
@@ -105,6 +107,7 @@ fun DetalheDoTecnicoTela(
                 Spacer(Modifier.height(if (erro != null) 16.dp else 34.dp))
                 BotaoIniciar(iniciando = iniciando, aoIniciar = aoIniciar)
             }
+            BotaoCorrigirAbertura(aoCorrigir)
             Spacer(Modifier.height(24.dp))
         }
     }

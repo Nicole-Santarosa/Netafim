@@ -22,7 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NetafimPosVenda"
+rootProject.name = "Netafim"
 
 include(":app")
 include(":feature:acesso")

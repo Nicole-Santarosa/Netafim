@@ -25,6 +25,8 @@ import com.example.netafim.atendimento.ui.comum.MensagemDeEstadoVazio
 import com.example.netafim.atendimento.ui.detalhe.DetalheAtendimentoTela
 import com.example.netafim.atendimento.ui.detalhe.DetalheAtendimentoViewModel
 import com.example.netafim.atendimento.ui.detalhe.EstadoDoDetalhe
+import com.example.netafim.atendimento.ui.correcao.CorrigirAberturaTela
+import com.example.netafim.atendimento.ui.correcao.CorrigirAberturaViewModel
 import com.example.netafim.atendimento.ui.distribuidor.DetalheDoDistribuidorTela
 import com.example.netafim.atendimento.ui.edicao.EdicaoDoAtendimentoTela
 import com.example.netafim.atendimento.ui.edicao.EdicaoDoAtendimentoViewModel
@@ -56,6 +58,7 @@ object RotasAtendimento {
     const val ABRIR = "atendimento/abrir"
     const val DETALHE = "atendimento/detalhe/{id}"
     const val EDICAO = "atendimento/edicao/{id}"
+    const val CORRIGIR_ABERTURA = "atendimento/correcao-abertura/{id}"
 
     // Nome do argumento das rotas com id. O id é o UUID do atendimento, que é texto.
     internal const val ARGUMENTO_ID = "id"
@@ -65,6 +68,8 @@ object RotasAtendimento {
 
     // Monta a rota concreta da edição de um atendimento (só o Netafim Admin chega a ela).
     fun edicao(id: String) = "atendimento/edicao/$id"
+
+    fun corrigirAbertura(id: String) = "atendimento/correcao-abertura/$id"
 }
 
 // Primeira tela de atendimento de quem está logado. A regra vale para os seis perfis e fica isolada aqui, para
@@ -227,7 +232,26 @@ fun NavGraphBuilder.telasAtendimento(
         val id = entrada.arguments?.getString(RotasAtendimento.ARGUMENTO_ID) ?: return@composable
         // A chave é o id: se a pilha tiver dois detalhes de atendimentos diferentes, cada um tem o seu ViewModel.
         val viewModel: DetalheAtendimentoViewModel = viewModel(key = id, factory = fabricaDoDetalhe(id))
-        RotaDoDetalhe(viewModel = viewModel, sessao = sessao, aoVoltar = voltar)
+        RotaDoDetalhe(
+            id = id,
+            viewModel = viewModel,
+            repositorio = repositorio,
+            sessao = sessao,
+            aoVoltar = voltar,
+            aoCorrigir = { navController.navigate(RotasAtendimento.corrigirAbertura(id)) },
+        )
+    }
+
+    composable(
+        route = RotasAtendimento.CORRIGIR_ABERTURA,
+        arguments = listOf(navArgument(RotasAtendimento.ARGUMENTO_ID) { type = NavType.StringType }),
+    ) { entrada ->
+        val id = entrada.arguments?.getString(RotasAtendimento.ARGUMENTO_ID) ?: return@composable
+        val viewModel: CorrigirAberturaViewModel = viewModel(
+            key = "correcao-$id",
+            factory = CorrigirAberturaViewModel.fabrica(id, repositorio),
+        )
+        CorrigirAberturaTela(viewModel = viewModel, aoVoltar = voltar)
     }
 
     composable(
@@ -287,11 +311,22 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
 // cliente, técnico e distribuidor usam o mesmo estado) e o que muda é a tela, escolhida pelo perfil de quem
 // está logado.
 @Composable
-private fun RotaDoDetalhe(viewModel: DetalheAtendimentoViewModel, sessao: SessaoDoUsuario, aoVoltar: () -> Unit) {
+private fun RotaDoDetalhe(
+    id: String,
+    viewModel: DetalheAtendimentoViewModel,
+    repositorio: AtendimentoRepository,
+    sessao: SessaoDoUsuario,
+    aoVoltar: () -> Unit,
+    aoCorrigir: () -> Unit,
+) {
     val usuario by sessao.usuario.collectAsStateWithLifecycle()
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val iniciando by viewModel.iniciando.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
+    val aberturaParaCorrecao by remember(id, repositorio) {
+        repositorio.observarAberturaParaCorrecao(id)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val acaoDeCorrecao = if (aberturaParaCorrecao != null) aoCorrigir else null
 
     val usuarioAtual = usuario
     val estadoAtual = estado
@@ -317,12 +352,21 @@ private fun RotaDoDetalhe(viewModel: DetalheAtendimentoViewModel, sessao: Sessao
                         aoIniciar = viewModel::iniciar,
                         aoDispensarErro = viewModel::dispensarErro,
                         aoVoltar = aoVoltar,
+                        aoCorrigir = acaoDeCorrecao,
                     )
                 // O Distribuidor Admin só acompanha a região: tela de leitura, sem ações.
                 TipoDeDetalhe.DISTRIBUIDOR ->
-                    DetalheDoDistribuidorTela(atendimento = atendimento, aoVoltar = aoVoltar)
+                    DetalheDoDistribuidorTela(
+                        atendimento = atendimento,
+                        aoVoltar = aoVoltar,
+                        aoCorrigir = acaoDeCorrecao,
+                    )
                 // Cliente e Netafim Admin: detalhe de acompanhamento, só de leitura.
-                TipoDeDetalhe.CLIENTE -> DetalheAtendimentoTela(atendimento = atendimento, aoVoltar = aoVoltar)
+                TipoDeDetalhe.CLIENTE -> DetalheAtendimentoTela(
+                    atendimento = atendimento,
+                    aoVoltar = aoVoltar,
+                    aoCorrigir = acaoDeCorrecao,
+                )
             }
         }
     }

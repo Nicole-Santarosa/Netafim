@@ -1,9 +1,14 @@
 package com.example.netafim.ui
 
 import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
@@ -14,6 +19,25 @@ import retrofit2.http.GET
 internal interface CatalogoApi {
     @GET("culturas")
     suspend fun culturas(): ResponseBody
+
+    @GET("problemas")
+    suspend fun problemas(): ResponseBody
+}
+
+/** Atualiza o catálogo de problemas da abertura a partir do contrato GET /api/v1/problemas. */
+class CatalogoDeProblemasDoApp(
+    private val buscarProblemas: suspend () -> String,
+    private val gravarProblemas: suspend (List<CategoriaDeProblema>) -> Unit,
+) {
+    constructor(retrofit: Retrofit, gravarProblemas: suspend (List<CategoriaDeProblema>) -> Unit) : this(
+        buscarProblemas = { retrofit.create(CatalogoApi::class.java).problemas().use { it.string() } },
+        gravarProblemas = gravarProblemas,
+    )
+
+    suspend fun atualizar() {
+        val categorias = lerProblemas(buscarProblemas())
+        if (categorias.isNotEmpty()) gravarProblemas(categorias)
+    }
 }
 
 /**
@@ -48,4 +72,69 @@ internal fun lerCulturas(json: String): List<Cultura> {
         val nome = objeto["nome"]?.jsonPrimitive?.takeIf { it.isString }?.content?.trim().orEmpty()
         if (id > 0 && nome.isNotEmpty()) Cultura(id, nome) else null
     }
+}
+
+/** Lê todas as categorias do GET /problemas; uma resposta incompatível não substitui o catálogo local. */
+internal fun lerProblemas(json: String): List<CategoriaDeProblema> {
+    val lista = Json.parseToJsonElement(json) as? JsonArray
+        ?: throw IllegalArgumentException("A resposta de /problemas não é uma lista.")
+    return lista.mapIndexed { indice, item ->
+        val objeto = item as? JsonObject
+            ?: throw IllegalArgumentException("A categoria na posição $indice não é um objeto.")
+        val id = objeto.inteiro("id_categoria")
+            ?: throw IllegalArgumentException("A categoria na posição $indice não tem id válido.")
+        val nome = objeto.texto("nome")?.trim()?.takeIf(String::isNotEmpty)
+            ?: throw IllegalArgumentException("A categoria na posição $indice não tem nome válido.")
+        val codigoMotivo = objeto.texto("aplicavel_a")
+            ?: throw IllegalArgumentException("A categoria na posição $indice não tem motivo válido.")
+        val motivo = MotivoAtendimento.entries.firstOrNull { it.codigo == codigoMotivo }
+            ?.takeIf { it == MotivoAtendimento.POS_VENDA || it == MotivoAtendimento.DIGITAL_FARMING }
+            ?: throw IllegalArgumentException("A categoria na posição $indice tem motivo incompatível.")
+        val subcategoriasJson = objeto["subcategorias"] as? JsonArray
+            ?: throw IllegalArgumentException("A categoria na posição $indice não tem lista de subcategorias.")
+        if (id <= 0) throw IllegalArgumentException("A categoria na posição $indice tem id inválido.")
+        val subcategorias = subcategoriasJson.mapIndexed { indiceSubcategoria, subcategoriaItem ->
+            val subcategoria = subcategoriaItem as? JsonObject
+                ?: throw IllegalArgumentException("A subcategoria na posição $indiceSubcategoria não é um objeto.")
+            val subcategoriaId = subcategoria.inteiro("id_subcategoria")
+                ?: throw IllegalArgumentException("A subcategoria na posição $indiceSubcategoria não tem id válido.")
+            val descricao = subcategoria.texto("descricao")?.trim()?.takeIf(String::isNotEmpty)
+                ?: throw IllegalArgumentException("A subcategoria na posição $indiceSubcategoria não tem descrição válida.")
+            if (subcategoriaId <= 0) {
+                throw IllegalArgumentException("A subcategoria na posição $indiceSubcategoria tem id inválido.")
+            }
+            SubcategoriaDeProblema(subcategoriaId, descricao)
+        }
+        CategoriaDeProblema(id, nome, motivo, subcategorias)
+    }
+}
+
+private fun JsonObject.inteiro(chave: String): Int? =
+    (this[chave] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+
+private fun JsonObject.texto(chave: String): String? =
+    (this[chave] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+internal suspend fun atualizarCatalogosIndependentemente(
+    atualizarCulturas: suspend () -> Unit,
+    atualizarProblemas: suspend () -> Unit,
+) {
+    var falha: Exception? = null
+    try {
+        atualizarCulturas()
+    } catch (cancelamento: CancellationException) {
+        throw cancelamento
+    } catch (erro: Exception) {
+        falha = erro
+    }
+
+    try {
+        atualizarProblemas()
+    } catch (cancelamento: CancellationException) {
+        throw cancelamento
+    } catch (erro: Exception) {
+        if (falha == null) falha = erro else falha.addSuppressed(erro)
+    }
+
+    falha?.let { throw it }
 }

@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -43,6 +46,13 @@ import java.io.File
 fun AssinaturaEtapa(
     assinaturaEspecialista: AssinaturaRegistro,
     assinaturaCliente: AssinaturaRegistro,
+    // Nome do usuário logado, que preenche a assinatura do especialista.
+    nomeEspecialista: String,
+    podeAssinarComoEspecialista: Boolean,
+    // Verdadeiro enquanto o usuário logado ainda não chegou: mostra carregando, e não o aviso.
+    carregandoEspecialista: Boolean,
+    // Mostrado quando quem está logado não pode assinar como especialista.
+    avisoEspecialistaBloqueado: String,
     // nomeAssinante: nome digitado de quem assinou, gravado em nome_assinante (linha 662 do banco).
     onExportarAssinaturaEspecialista: (
         tracos: List<List<Pair<Float, Float>>>,
@@ -67,6 +77,10 @@ fun AssinaturaEtapa(
         BlocoAssinaturaIndependente(
             titulo = "Assinatura do Especialista",
             registro = assinaturaEspecialista,
+            nomeFixo = nomeEspecialista,
+            habilitado = podeAssinarComoEspecialista && !carregandoEspecialista,
+            carregando = carregandoEspecialista,
+            avisoDesabilitado = avisoEspecialistaBloqueado,
             onConfirmarTracos = onExportarAssinaturaEspecialista,
             onLimpar = onLimparAssinaturaEspecialista
         )
@@ -85,9 +99,15 @@ private fun BlocoAssinaturaIndependente(
     titulo: String,
     registro: AssinaturaRegistro,
     onConfirmarTracos: (List<List<Pair<Float, Float>>>, Float, Float, String) -> Unit,
-    onLimpar: () -> Unit
+    onLimpar: () -> Unit,
+    // Quando informado, o nome vem pronto e não pode ser editado.
+    nomeFixo: String? = null,
+    habilitado: Boolean = true,
+    // Enquanto carrega, o bloco fica desabilitado sem mostrar o aviso de bloqueio.
+    carregando: Boolean = false,
+    avisoDesabilitado: String = ""
 ) {
-    // Nome de quem assina, digitado à mão (sem preenchimento pela sessão). Começa com o nome
+    // Nome de quem assina, digitado à mão quando não há nome fixo. Começa com o nome
     // já gravado no registro e é reiniciado junto com os traços quando a assinatura muda.
     var nome by remember(registro.caminhoImagemLocal, registro.confirmada) {
         mutableStateOf(registro.nomeAssinante)
@@ -97,6 +117,12 @@ private fun BlocoAssinaturaIndependente(
     }
     var tracoAtual by remember(registro.caminhoImagemLocal, registro.confirmada) {
         mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    }
+    // Assinatura já confirmada mostra o nome gravado nela, e não o de quem está olhando.
+    val nomeExibido = when {
+        nomeFixo == null -> nome
+        registro.confirmada -> registro.nomeAssinante
+        else -> nomeFixo
     }
     var larguraCanvas by remember { mutableFloatStateOf(1f) }
     var alturaCanvas by remember { mutableFloatStateOf(1f) }
@@ -114,13 +140,29 @@ private fun BlocoAssinaturaIndependente(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = titulo, style = MaterialTheme.typography.titleSmall)
 
+        if (carregando) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(text = "Carregando usuário...", style = MaterialTheme.typography.bodyMedium)
+            }
+        } else if (!habilitado) {
+            Text(
+                text = avisoDesabilitado,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
         // O banco exige o nome de quem assina (nome_assinante, linha 662). Depois de
         // confirmada, a assinatura fica travada: para mudar o nome, é preciso limpar e assinar de novo.
         OutlinedTextField(
-            value = nome,
+            value = nomeExibido,
             onValueChange = { nome = it },
             label = { Text("Nome de quem assina") },
-            readOnly = registro.confirmada,
+            readOnly = registro.confirmada || nomeFixo != null,
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -147,7 +189,8 @@ private fun BlocoAssinaturaIndependente(
                         larguraCanvas = size.width.toFloat().coerceAtLeast(1f)
                         alturaCanvas = size.height.toFloat().coerceAtLeast(1f)
                     }
-                    .pointerInput(titulo) {
+                    .pointerInput(titulo, habilitado) {
+                        if (!habilitado) return@pointerInput
                         detectDragGestures(
                             onDragStart = { offset ->
                                 tracoAtual = listOf(offset.x to offset.y)
@@ -190,9 +233,9 @@ private fun BlocoAssinaturaIndependente(
             Button(
                 onClick = {
                     val listaCompleta = tracos.toList() + listOfNotNull(tracoAtual.takeIf { it.isNotEmpty() })
-                    onConfirmarTracos(listaCompleta, larguraCanvas, alturaCanvas, nome.trim())
+                    onConfirmarTracos(listaCompleta, larguraCanvas, alturaCanvas, nomeExibido.trim())
                 },
-                enabled = nome.isNotBlank()
+                enabled = habilitado && nomeExibido.isNotBlank()
             ) {
                 Text("Confirmar assinatura")
             }
@@ -203,7 +246,8 @@ private fun BlocoAssinaturaIndependente(
                     tracoAtual = emptyList()
                     nome = ""
                     onLimpar()
-                }
+                },
+                enabled = habilitado
             ) {
                 Text("Limpar")
             }

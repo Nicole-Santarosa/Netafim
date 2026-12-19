@@ -2,6 +2,9 @@ package com.example.netafim.ui
 
 import com.example.netafim.core.modelo.CoordenadorDeSincronizacao
 import com.example.netafim.core.modelo.Cultura
+import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.MotivoDaResincronizacaoCompleta
 import com.example.netafim.core.modelo.ResultadoDoCiclo
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +40,94 @@ class CatalogoDoAppTest {
     @Test(expected = IllegalArgumentException::class)
     fun `resposta que nao e lista nao vira catalogo`() {
         lerCulturas("""{"detail": "erro"}""")
+    }
+
+    @Test
+    fun `le categorias e subcategorias pelos campos do contrato e preserva a ordem`() {
+        val categorias = lerProblemas(
+            """[
+                {"id_categoria": 10, "nome": "Pragas", "aplicavel_a": "pos_venda", "ordem": 2, "subcategorias": [
+                    {"id_subcategoria": 101, "descricao": "Lagarta", "ordem": 1}
+                ]},
+                {"id_categoria": 11, "nome": "Gestão", "aplicavel_a": "digital_farming", "ordem": 1, "subcategorias": []}
+            ]""",
+        )
+
+        assertEquals(
+            listOf(
+                CategoriaDeProblema(10, "Pragas", MotivoAtendimento.POS_VENDA, listOf(SubcategoriaDeProblema(101, "Lagarta"))),
+                CategoriaDeProblema(11, "Gestão", MotivoAtendimento.DIGITAL_FARMING, emptyList()),
+            ),
+            categorias,
+        )
+    }
+
+    @Test
+    fun `resposta de problemas parcialmente invalida nao vira catalogo parcial`() {
+        val resultado = runCatching {
+            lerProblemas(
+                """[
+                    {"id_categoria": 10, "nome": "Pragas", "aplicavel_a": "pos_venda", "subcategorias": []},
+                    {"id_categoria": 11, "nome": "Sem motivo", "subcategorias": []}
+                ]""",
+            )
+        }
+
+        assertTrue(resultado.isFailure)
+    }
+
+    @Test
+    fun `atualizar problemas grava o catalogo recebido`() = runBlocking {
+        var gravadas: List<CategoriaDeProblema>? = null
+        val categorias = listOf(CategoriaDeProblema(12, "Nutrição", MotivoAtendimento.POS_VENDA, emptyList()))
+        CatalogoDeProblemasDoApp(
+            buscarProblemas = { """[{"id_categoria":12,"nome":"Nutrição","aplicavel_a":"pos_venda","ordem":1,"subcategorias":[]}]""" },
+            gravarProblemas = { gravadas = it },
+        ).atualizar()
+        assertEquals(categorias, gravadas)
+    }
+
+    @Test
+    fun `resposta vazia de problemas nao substitui o catalogo`() = runBlocking {
+        var gravou = false
+        CatalogoDeProblemasDoApp(
+            buscarProblemas = { "[]" },
+            gravarProblemas = { gravou = true },
+        ).atualizar()
+
+        assertFalse(gravou)
+    }
+
+    @Test
+    fun `resposta incompatível de problemas nao chama a persistencia`() = runBlocking {
+        var gravou = false
+        val resultado = runCatching {
+            CatalogoDeProblemasDoApp(
+                buscarProblemas = {
+                    """[{"id_categoria":10,"nome":"Válida","aplicavel_a":"pos_venda","subcategorias":[]},{"id_categoria":11,"nome":"Incompatível","aplicavel_a":"outro","subcategorias":[]}]"""
+                },
+                gravarProblemas = { gravou = true },
+            ).atualizar()
+        }
+
+        assertTrue(resultado.isFailure)
+        assertFalse(gravou)
+    }
+
+    @Test
+    fun `erro ao atualizar culturas nao impede tentativa do catalogo de problemas`() = runBlocking {
+        val erroCulturas = IllegalStateException("Falha no catálogo de culturas")
+        var atualizouProblemas = false
+
+        val erro = runCatching {
+            atualizarCatalogosIndependentemente(
+                atualizarCulturas = { throw erroCulturas },
+                atualizarProblemas = { atualizouProblemas = true },
+            )
+        }.exceptionOrNull()
+
+        assertTrue(atualizouProblemas)
+        assertEquals(erroCulturas, erro)
     }
 
     @Test

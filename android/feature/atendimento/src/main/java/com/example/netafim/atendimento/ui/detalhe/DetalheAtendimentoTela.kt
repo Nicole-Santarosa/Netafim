@@ -38,6 +38,7 @@ import com.example.netafim.atendimento.dominio.selo
 import com.example.netafim.atendimento.dominio.statusAntesDoCancelamento
 import com.example.netafim.atendimento.ui.comum.AvisoDeSincronizacao
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
+import com.example.netafim.atendimento.ui.comum.BotaoCorrigirAbertura
 import com.example.netafim.atendimento.ui.comum.TemaDePreview
 import com.example.netafim.atendimento.ui.comum.atendimentoDePreview
 import com.example.netafim.atendimento.ui.comum.comSincronizacao
@@ -57,6 +58,7 @@ fun DetalheAtendimentoTela(
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
     acoes: @Composable ColumnScope.() -> Unit = {},
+    aoCorrigir: (() -> Unit)? = null,
 ) {
     val protocolo = atendimento.item.protocolo
     Column(
@@ -99,6 +101,7 @@ fun DetalheAtendimentoTela(
                 CartaoDeInformacoes(atendimento)
             }
             acoes()
+            BotaoCorrigirAbertura(aoCorrigir)
         }
     }
 }

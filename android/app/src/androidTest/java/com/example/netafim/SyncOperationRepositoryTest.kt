@@ -1,15 +1,19 @@
 package com.example.netafim
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.netafim.data.local.AtendimentoEntity
 import com.example.netafim.data.local.NetafimDatabase
+import com.example.netafim.data.local.SyncStatus
 import com.example.netafim.data.repository.SyncOperationRepository
 import com.example.netafim.data.sync.SyncOperationEntity
 import com.example.netafim.data.sync.SyncOperationStatus
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,7 +56,7 @@ class SyncOperationRepositoryTest {
             nomeBanco // Nome do banco de dados usado para testes.
         ).build()
 
-        repository = SyncOperationRepository(database.syncOperationDao()) // Inicializa o repositório de operações de sincronização com o DAO do banco de dados.
+        repository = SyncOperationRepository(database)
     }
 
     // Cria uma entidade de operação de sincronização para testes.
@@ -96,6 +100,143 @@ class SyncOperationRepositoryTest {
         assertEquals(operacao.campos, recuperada?.campos) // Verifica se os campos da operação recuperada são iguais aos campos da operação original, garantindo que os dados da operação foram preservados corretamente.
         assertEquals(operacao.estado, recuperada?.estado) // Verifica se o estado da operação recuperada é igual ao estado da operação original, garantindo que o estado da operação foi registrado corretamente.
         assertEquals(0, recuperada?.tentativas) // Verifica se o número de tentativas da operação recuperada é igual a 0, garantindo que a operação foi registrada com o número correto de tentativas iniciais.
+    }
+
+    @Test
+    fun recuperaDataAberturaDoSnapshotParaOperacaoAntigaERepeteOMesmoPayload() = runBlocking {
+        val idAtendimento = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val dataOriginal = "2026-11-02T11:03:11-03:00"
+        val payloadAntigo = """{"id_atendimento":"$idAtendimento","motivo":"duvidas","descricao_problema":"Dúvida"}"""
+        repository.registrarOperacao(
+            criarOperacao(idOperacao = idOperacao, idAtendimento = idAtendimento).copy(campos = payloadAntigo),
+        )
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = usuarioA,
+                idAtendimento = idAtendimento,
+                dadosJson = """{"id_atendimento":"$idAtendimento","data_abertura":"$dataOriginal"}""",
+                origemRegistro = "LOCAL",
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            ),
+        )
+
+        val primeiraTentativa = repository.pendentes(usuarioA).single()
+        val segundaTentativa = repository.pendentes(usuarioA).single()
+
+        assertEquals(idOperacao, primeiraTentativa.idOperacao.valor)
+        assertEquals(dataOriginal, JSONObject(primeiraTentativa.payloadJson).getString("data_abertura"))
+        assertEquals(primeiraTentativa.idOperacao, segundaTentativa.idOperacao)
+        assertEquals(primeiraTentativa.payloadJson, segundaTentativa.payloadJson)
+        assertEquals(payloadAntigo, repository.buscarOperacao(usuarioA, idOperacao)?.campos)
+    }
+
+    @Test
+    fun naoSubstituiDataAberturaAusentePeloHorarioLocalQuandoSnapshotNaoTemData() = runBlocking {
+        val idAtendimento = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        val payloadAntigo = """{"id_atendimento":"$idAtendimento","motivo":"duvidas"}"""
+        repository.registrarOperacao(
+            criarOperacao(idOperacao = idOperacao, idAtendimento = idAtendimento).copy(campos = payloadAntigo),
+        )
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = usuarioA,
+                idAtendimento = idAtendimento,
+                dadosJson = """{"id_atendimento":"$idAtendimento"}""",
+                origemRegistro = "LOCAL",
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            ),
+        )
+
+        assertTrue(repository.pendentes(usuarioA).isEmpty())
+
+        val erro = repository.buscarOperacao(usuarioA, idOperacao)!!
+        assertEquals(SyncOperationStatus.ERRO, erro.estado)
+        assertEquals("data_abertura_indisponivel", erro.codigoErro)
+        assertEquals(payloadAntigo, erro.campos)
+        assertTrue(JSONObject(erro.detalhesErroJson!!).has("data_abertura"))
+        assertEquals(
+            "erro",
+            database.atendimentoDao().buscarPorId(usuarioA, idAtendimento)?.statusLocal,
+        )
+    }
+
+    @Test
+    fun recuperacaoDaDataAberturaRespeitaOUsuarioDono() = runBlocking {
+        val idAtendimento = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        repository.registrarOperacao(
+            criarOperacao(idOperacao = idOperacao, idAtendimento = idAtendimento).copy(
+                campos = """{"id_atendimento":"$idAtendimento","motivo":"duvidas"}""",
+            ),
+        )
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = usuarioB,
+                idAtendimento = idAtendimento,
+                dadosJson = """{"id_atendimento":"$idAtendimento","data_abertura":"2026-11-02T11:03:11-03:00"}""",
+                origemRegistro = "LOCAL",
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            ),
+        )
+
+        assertTrue(repository.pendentes(usuarioA).isEmpty())
+        assertEquals("data_abertura_indisponivel", repository.buscarOperacao(usuarioA, idOperacao)?.codigoErro)
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            database.atendimentoDao().buscarPorId(usuarioB, idAtendimento)?.statusLocal,
+        )
+    }
+
+    @Test
+    fun falhaAoAtualizarAtendimentoDesfazClassificacaoDaOperacao() = runBlocking {
+        val idAtendimento = UUID.randomUUID().toString()
+        val idOperacao = UUID.randomUUID().toString()
+        repository.registrarOperacao(
+            criarOperacao(idOperacao = idOperacao, idAtendimento = idAtendimento).copy(
+                campos = """{"id_atendimento":"$idAtendimento","motivo":"duvidas"}""",
+            ),
+        )
+        database.atendimentoDao().salvarLocalmente(
+            AtendimentoEntity(
+                usuarioDonoId = usuarioA,
+                idAtendimento = idAtendimento,
+                dadosJson = """{"id_atendimento":"$idAtendimento"}""",
+                origemRegistro = "LOCAL",
+                statusLocal = SyncStatus.PENDENTE_ENVIO,
+                versaoBase = 0,
+                dataCriacaoLocal = 1_795_000_000_000L,
+            ),
+        )
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER rejeitar_estado_erro
+            BEFORE UPDATE ON ATENDIMENTO_LOCAL
+            WHEN NEW.statusLocal = 'erro'
+            BEGIN
+                SELECT RAISE(ABORT, 'falha simulada');
+            END
+            """.trimIndent(),
+        )
+
+        assertThrows(SQLiteException::class.java) {
+            runBlocking { repository.pendentes(usuarioA) }
+        }
+
+        val operacao = repository.buscarOperacao(usuarioA, idOperacao)!!
+        assertEquals(SyncOperationStatus.PENDENTE, operacao.estado)
+        assertNull(operacao.codigoErro)
+        assertEquals(
+            SyncStatus.PENDENTE_ENVIO,
+            database.atendimentoDao().buscarPorId(usuarioA, idAtendimento)?.statusLocal,
+        )
     }
 
     @Test

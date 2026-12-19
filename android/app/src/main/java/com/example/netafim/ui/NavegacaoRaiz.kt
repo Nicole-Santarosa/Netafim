@@ -44,10 +44,12 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 import com.example.netafim.notificacoes.ui.telaNotificacoes
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
+import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
 import kotlinx.coroutines.CoroutineScope
@@ -72,13 +74,23 @@ internal object AtendimentoNoApp {
         CatalogoDoApp(AcessoGrafo.retrofitAutenticado, PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoCulturas)
     }
 
+    /** Categorias e subcategorias para a correção local de aberturas incompatíveis. */
+    private val catalogoProblemas: CatalogoDeProblemasDoApp by lazy {
+        CatalogoDeProblemasDoApp(
+            AcessoGrafo.retrofitAutenticado,
+            PersistenciaGrafo.repositorioAtendimentoLocal::atualizarCatalogoProblemas,
+        )
+    }
+
     /** Ciclo PUSH/PULL do coordenador, um por vez, seguido da atualização do catálogo. */
     val sincronizacao: SincronizacaoDoApp by lazy {
         SincronizacaoDoApp(
             coordenador = { PersistenciaGrafo.coordenadorDeSincronizacao },
             escopo = escopo,
             usuarioAtual = { AcessoGrafo.repositorio.sessao.value?.usuario?.id },
-            depoisDoCiclo = { catalogo.atualizar() },
+            depoisDoCiclo = {
+                atualizarCatalogosIndependentemente(catalogo::atualizar, catalogoProblemas::atualizar)
+            },
         )
     }
 }
@@ -180,6 +192,18 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
             } else {
                 emptyList()
             },
+            usuarioLogado = {
+                sessao?.usuario?.let {
+                    // Conta ainda sem organização definida não conta como Netafim nem distribuidor.
+                    val organizacao = it.paraUsuarioDaSessao()?.tipoDeOrganizacao
+                    UsuarioDoRelatorio(
+                        id = it.id,
+                        nome = it.nome,
+                        daNetafimOuDistribuidor = organizacao == TipoDeOrganizacao.NETAFIM ||
+                            organizacao == TipoDeOrganizacao.DISTRIBUIDOR,
+                    )
+                }
+            },
         )
         composable(RotasApp.INICIO) {
             val usuario = sessao?.usuario
@@ -222,6 +246,16 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                                 numeroOs = "OS-EXEMPLO-0001",
                                 dataConclusao = "2026-12-04",
                                 motivoCodigo = motivoCodigo,
+                                // Só em debug: pós-venda usa o logado como técnico,
+                                // digital farming um técnico fictício e treinamento
+                                // fica sem técnico.
+                                // TODO: o técnico virá do id_tecnico_responsavel do
+                                // detalhe do atendimento (PR do Rafael).
+                                idTecnicoResponsavel = when (motivoCodigo) {
+                                    "pos_venda" -> usuario?.id
+                                    "treinamento" -> null
+                                    else -> 9999
+                                },
                             )
                         )
                     }
