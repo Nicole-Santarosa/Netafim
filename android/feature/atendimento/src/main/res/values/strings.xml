@@ -95,7 +95,11 @@
     <string name="atendimento_abrir_erro_problemas">Selecione ao menos um problema</string>
     <string name="atendimento_abrir_erro_problemas_muito_longo">Selecione no máximo %d problemas</string>
     <string name="atendimento_abrir_erro_subitem">Escolha ao menos um subitem</string>
-    <string name="atendimento_abrir_catalogo_vazio">O catálogo de problemas ainda não está disponível neste aparelho. Sincronize quando houver conexão.</string>
+    <!-- Situação do catálogo de problemas, a mesma na abertura e na correção -->
+    <string name="atendimento_catalogo_indisponivel">O catálogo de problemas ainda não está disponível neste aparelho. Sincronize quando houver conexão.</string>
+    <string name="atendimento_catalogo_carregando">Carregando os problemas do catálogo…</string>
+    <string name="atendimento_catalogo_vazio">Não há problemas cadastrados para este motivo.</string>
+    <string name="atendimento_catalogo_aguarde">Aguarde o carregamento dos problemas.</string>
 
     <!-- Escolha dos problemas do catálogo (categoria e subitem) -->
     <string name="atendimento_problemas_subitem">Subitem de %1$s</string>
@@ -109,7 +113,6 @@
     <string name="atendimento_correcao_erro_descricao">Informe a descrição.</string>
     <string name="atendimento_correcao_problemas">Problemas</string>
     <string name="atendimento_correcao_erro_problemas">Selecione ao menos um problema.</string>
-    <string name="atendimento_correcao_catalogo_vazio">O catálogo de problemas ainda não está disponível neste aparelho. Sincronize quando houver conexão.</string>
     <string name="atendimento_correcao_salvar">Salvar correção e liberar envio</string>
     <string name="atendimento_correcao_indisponivel">Esta abertura não está mais disponível para correção.</string>
     <string name="atendimento_area_comercial">Comercial</string>

@@ -5,24 +5,25 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.erroDoResultado
+import com.example.netafim.atendimento.dominio.observarCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.lista.ESPERA_SEM_TELA_MS
 import com.example.netafim.core.modelo.AtendimentoRepository
 import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.MotivoAtendimento
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,9 +40,11 @@ enum class CampoInvalidoDaCorrecao {
     PROBLEMAS,
 }
 
+// estadoDaBusca é a situação da busca do catálogo de problemas, que vem do app. Nulo quer dizer que ninguém informou.
 class CorrigirAberturaViewModel(
     private val id: String,
     private val repositorio: AtendimentoRepository,
+    estadoDaBusca: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>? = null,
 ) : ViewModel() {
     private val _estado = MutableStateFlow<EstadoDaCorrecaoAbertura>(EstadoDaCorrecaoAbertura.Carregando)
     val estado: StateFlow<EstadoDaCorrecaoAbertura> = _estado.asStateFlow()
@@ -52,20 +55,22 @@ class CorrigirAberturaViewModel(
     private val _problemas = MutableStateFlow<Set<ProblemaDaSolicitacao>>(emptySet())
     val problemas: StateFlow<Set<ProblemaDaSolicitacao>> = _problemas.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val categorias: StateFlow<List<CategoriaDeProblema>> = _estado
-        .map { (it as? EstadoDaCorrecaoAbertura.Pronto)?.dados?.motivo }
-        .distinctUntilChanged()
-        .flatMapLatest { motivo ->
-            if (motivo == MotivoAtendimento.POS_VENDA ||
-                motivo == MotivoAtendimento.DIGITAL_FARMING
-            ) {
-                repositorio.observarCategoriasDeProblema(motivo)
-            } else {
-                flowOf(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
+    // O mesmo catálogo da abertura, com a situação da busca no servidor. Começa em Carregando e fica assim até o banco
+    // local responder.
+    val catalogo: StateFlow<CatalogoDeProblemasNaTela> = repositorio.observarCatalogoDeProblemas(estadoDaBusca)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS),
+            CatalogoDeProblemasNaTela(),
+        )
+
+    // Categorias do motivo da abertura que está sendo corrigida.
+    val categorias: StateFlow<List<CategoriaDeProblema>> =
+        combine(
+            _estado.map { (it as? EstadoDaCorrecaoAbertura.Pronto)?.dados?.motivo }.distinctUntilChanged(),
+            catalogo,
+        ) { motivo, catalogo -> catalogo.categorias(motivo) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
 
     private val _campoInvalido = MutableStateFlow<CampoInvalidoDaCorrecao?>(null)
     val campoInvalido: StateFlow<CampoInvalidoDaCorrecao?> = _campoInvalido.asStateFlow()
@@ -156,7 +161,11 @@ class CorrigirAberturaViewModel(
     }
 
     companion object {
-        fun fabrica(id: String, repositorio: AtendimentoRepository): ViewModelProvider.Factory =
-            viewModelFactory { initializer { CorrigirAberturaViewModel(id, repositorio) } }
+        fun fabrica(
+            id: String,
+            repositorio: AtendimentoRepository,
+            estadoDaBusca: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>? = null,
+        ): ViewModelProvider.Factory =
+            viewModelFactory { initializer { CorrigirAberturaViewModel(id, repositorio, estadoDaBusca) } }
     }
 }

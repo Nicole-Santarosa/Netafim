@@ -19,6 +19,7 @@ import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 
@@ -58,6 +59,10 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
     private val culturas = MutableStateFlow<List<Cultura>>(emptyList())
     private val distribuidores = MutableStateFlow<List<Distribuidor>>(emptyList())
     private val categoriasDeProblema = MutableStateFlow<List<CategoriaDeProblema>>(emptyList())
+
+    // Motivos cujo catálogo o "banco" ainda não entregou. Vazio, o normal, quer dizer que todos respondem na hora.
+    private val motivosSemResposta = MutableStateFlow<Set<MotivoAtendimento>>(emptySet())
+
     private val aberturaParaCorrecao = MutableStateFlow<DadosParaCorrigirAbertura?>(null)
 
     // Define o atendimento que o detalhe vai encontrar (nulo = não existe). Emite de novo ao mudar.
@@ -75,6 +80,12 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
 
     fun definirCategoriasDeProblema(novas: List<CategoriaDeProblema>) {
         categoriasDeProblema.value = novas
+    }
+
+    // Segura o catálogo destes motivos, como um Room que ainda não leu o disco. Sem isso o falso responde na hora e
+    // esconde o Carregando. Chamar de novo troca o conjunto, e chamar sem nenhum motivo libera todos.
+    fun segurarCatalogoDeProblemas(vararg motivos: MotivoAtendimento) {
+        motivosSemResposta.value = motivos.toSet()
     }
 
     fun definirAberturaParaCorrecao(dados: DadosParaCorrigirAbertura?) {
@@ -152,7 +163,9 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
     override fun observarCategoriasDeProblema(
         motivo: MotivoAtendimento,
     ): Flow<List<CategoriaDeProblema>> =
-        categoriasDeProblema.map { lista -> lista.filter { it.aplicavelA == motivo } }
+        combine(categoriasDeProblema, motivosSemResposta) { lista, semResposta ->
+            if (motivo in semResposta) null else lista.filter { it.aplicavelA == motivo }
+        }.filterNotNull()
 
     override fun observarSubcategoriasDaCategoria(
         idCategoria: Int,

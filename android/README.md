@@ -4,7 +4,7 @@
 
 | Módulo | Conteúdo | Responsável |
 |---|---|---|
-| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**). Também guarda a persistência local (Room, fila de operações e cursor em DataStore, em `data/`) e liga o coordenador da sincronização em `PersistenciaGrafo.kt`. Em `ui/`: a barra inferior (`BarraInferior.kt`), a tela Sincronizar, a ligação das telas de atendimento com a sessão e o repositório (`NavegacaoRaiz.kt`), a `SincronizacaoDoApp` (um ciclo por vez, por conta), o `CatalogoDoApp` (culturas depois de cada ciclo) e o `MonitorDeConexao` (sincroniza quando a internet volta) | a alinhar |
+| `:app` | Application, MainActivity, tema e navegação raiz (**provisório**). Também guarda a persistência local (Room, fila de operações e cursor em DataStore, em `data/`) e liga o coordenador da sincronização em `PersistenciaGrafo.kt`. Em `ui/`: a barra inferior (`BarraInferior.kt`), a tela Sincronizar, a ligação das telas de atendimento com a sessão e o repositório (`NavegacaoRaiz.kt`), a `SincronizacaoDoApp` (um ciclo por vez, por conta), o `CatalogoDoApp` (culturas e problemas depois de cada ciclo) e o `MonitorDeConexao` (sincroniza quando a internet volta) | a alinhar |
 | `:feature:acesso` | login, solicitação de cadastro, esqueci a senha, perfil, sessão e links de convite e redefinição de senha | Rodrigo |
 | `:feature:atendimento` | telas, ViewModels e regras de domínio da abertura, das listas, do detalhe e da edição de atendimentos, por perfil | Rafael Avelar |
 | `:feature:notificacoes` | tela de notificações, com camadas de dados, domínio e interface | Douglas Mateus de Souza |
@@ -71,6 +71,23 @@ O `assembleRelease` **falha** se a API não for `https://` ou se `netafim.linkHo
 ```
 
 O `testDebugUnitTest` roda os testes de todos os módulos. Nos módulos Android a tarefa já existe. Os módulos Kotlin/JVM puros (`:core:modelo` e `:core:sincronizacao`) só têm a tarefa `test`, então cada um registra uma tarefa `testDebugUnitTest` ligada ao `test`. É o mesmo comando que o CI roda, junto com `lintDebug` e `assembleDebug`.
+
+## Catálogo de problemas
+
+A abertura e a correção de um atendimento usam o catálogo de problemas guardado no aparelho. Ele é buscado no servidor depois de cada ciclo de sincronização, e a seção de problemas mostra uma destas situações:
+
+| Situação | Quando |
+|---|---|
+| Carregando | o banco do aparelho ainda não respondeu, ou não há catálogo guardado e a busca ainda não trouxe resultado |
+| Disponível | há problemas guardados para o motivo escolhido |
+| Vazio | há catálogo guardado, mas nada para aquele motivo, ou o servidor respondeu sem nenhum problema |
+| Indisponível | não há catálogo guardado e a busca falhou |
+
+O que já está no aparelho sempre vale. Uma busca que falha ou volta vazia não apaga a cópia guardada, e com ela no aparelho o resultado da busca não muda a tela. Numa nova tentativa continua valendo o último resultado, até ela terminar. Ao trocar de conta a situação da busca recomeça do zero, mas o catálogo guardado fica, porque é o mesmo para todos.
+
+Em Pós-venda e Digital Farming a solicitação só é enviada com o catálogo disponível.
+
+Quem faz o quê: `CatalogoDeProblemasDoApp` (no `:app`) informa como foi a busca, `telasAtendimento` recebe isso em `estadoDaBuscaDoCatalogo`, e `CatalogoDeProblemasNaTela` (no `:feature:atendimento`) junta com o que está guardado e decide a situação. Sem esse parâmetro, a falta do catálogo aparece como indisponível.
 
 ## Sessão e segurança
 

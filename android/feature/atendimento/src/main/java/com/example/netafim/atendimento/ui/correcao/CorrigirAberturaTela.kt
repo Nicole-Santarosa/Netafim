@@ -26,11 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
+import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
+import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
 import com.example.netafim.atendimento.ui.comum.IndicadorDeCarregando
 import com.example.netafim.atendimento.ui.comum.MensagemDeEstadoVazio
-import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
@@ -41,7 +43,7 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val descricao by viewModel.descricao.collectAsStateWithLifecycle()
     val problemas by viewModel.problemas.collectAsStateWithLifecycle()
-    val categorias by viewModel.categorias.collectAsStateWithLifecycle()
+    val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
     val campoInvalido by viewModel.campoInvalido.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val salvando by viewModel.salvando.collectAsStateWithLifecycle()
@@ -59,7 +61,7 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
             dados = estadoAtual.dados,
             descricao = descricao,
             problemas = problemas,
-            categorias = categorias,
+            catalogo = catalogo,
             campoInvalido = campoInvalido,
             erro = erro,
             salvando = salvando,
@@ -77,7 +79,7 @@ private fun ConteudoDaCorrecao(
     dados: DadosParaCorrigirAbertura,
     descricao: String,
     problemas: Set<ProblemaDaSolicitacao>,
-    categorias: List<CategoriaDeProblema>,
+    catalogo: CatalogoDeProblemasNaTela,
     campoInvalido: CampoInvalidoDaCorrecao?,
     erro: com.example.netafim.atendimento.dominio.ErroAoSalvar?,
     salvando: Boolean,
@@ -132,14 +134,10 @@ private fun ConteudoDaCorrecao(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
-                if (categorias.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.atendimento_correcao_catalogo_vazio),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                categorias.forEach { categoria ->
+                val estadoDoCatalogo = catalogo.estado(dados.motivo)
+                val faltaProblema = campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS
+                AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = faltaProblema)
+                catalogo.categorias(dados.motivo).forEach { categoria ->
                     Text(text = categoria.nome, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (categoria.subcategorias.isEmpty()) {
@@ -156,7 +154,8 @@ private fun ConteudoDaCorrecao(
                         }
                     }
                 }
-                if (campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS) {
+                // Fora do Disponivel quem explica a falta é o aviso acima: não há problema na tela para selecionar.
+                if (faltaProblema && estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {
                     Text(
                         text = stringResource(R.string.atendimento_correcao_erro_problemas),
                         color = MaterialTheme.colorScheme.error,

@@ -150,7 +150,8 @@ Pós-venda e Digital Farming exigem ao menos um problema. Nos outros motivos a s
 - Categoria marcada sem subitem escolhido barra o envio.
 - O limite é de 30 pares (categoria, subitem).
 - Só aparecem as categorias do motivo escolhido. Trocar de motivo desmarca os problemas.
-- O catálogo vem do banco local. Com ele vazio no aparelho, Pós-venda e Digital Farming ficam barrados, com uma mensagem pedindo para sincronizar. O app não sabe distinguir "carregando" de "vazio", então a mensagem pode piscar ao trocar de motivo.
+- O catálogo vem do banco local, e a seção distingue quatro situações: carregando, disponível, vazio (não há problemas cadastrados para o motivo) e indisponível (o aparelho não tem o catálogo e a busca falhou, então pede para sincronizar). Só com ele disponível a solicitação é enviada. Nas outras, tocar em Enviar mostra a mensagem da situação.
+- O catálogo guardado no aparelho continua valendo quando a busca falha ou volta vazia. Trocar de motivo não mostra a mensagem de vazio de passagem. A tela de correção da abertura segue as mesmas situações.
 
 Pergunta em aberto, para confirmar com a Netafim: um atendimento pode ter mais de um subitem da mesma categoria? O MER, o banco e a API aceitam.
 
@@ -164,11 +165,12 @@ Estas diferenças ainda não foram combinadas com o grupo.
 - O texto de apoio do distribuidor não está no Figma v2. Ele já existia na `main`.
 - O campo de subitem aceita escolha múltipla. O Figma v2 não desenha o menu aberto nem o estado com vários subitens.
 - O Nº do projeto é opcional no app. O formulário original o marca como obrigatório em Entrega Técnica e em Pós-venda (seção 3). É uma pergunta em aberto para a Netafim.
-- Os textos de erro novos e o texto de catálogo vazio são sugestão, não vêm do Figma.
+- Os textos de erro novos e os textos da situação do catálogo são sugestão, não vêm do Figma.
 
 ### 5.7 Estado e verificação
 
 - Implementado na branch `rafael-formulario-abertura`, não mesclado, com estado de 18/12/2026.
-- Os testes unitários de domínio e do ViewModel passam. Em 18/12/2026, com a main já mesclada na branch, eram 329 testes em `:feature:atendimento` e 916 no total (módulos Android e JVM), sem falhas.
+- Os testes unitários de domínio e do ViewModel passam. Em 20/12/2026, com a main já mesclada na branch, eram 346 testes em `:feature:atendimento` e 955 no total (módulos Android e JVM), sem falhas.
 - Visual conferido nas prévias do Android Studio em 18/12/2026, sem emulador.
+- Pendente: conferir nas prévias as situações do catálogo, que entraram depois dessa data.
 - Pendente: o fluxo real no emulador (Android 16 ou inferior), com o Rodrigo.

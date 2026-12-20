@@ -53,9 +53,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErroCampo
 import com.example.netafim.atendimento.dominio.ErrosFormulario
+import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.LIMITE_CIDADE
 import com.example.netafim.atendimento.dominio.LIMITE_CONTATO
@@ -68,11 +70,11 @@ import com.example.netafim.atendimento.dominio.comCulturaAlternada
 import com.example.netafim.atendimento.dominio.comMotivo
 import com.example.netafim.atendimento.dominio.comSubitemAlternado
 import com.example.netafim.atendimento.dominio.comTipoVenda
-import com.example.netafim.atendimento.dominio.doMotivo
 import com.example.netafim.atendimento.dominio.pedeNecessidade
 import com.example.netafim.atendimento.dominio.temCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.tipoVendaEfetivo
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
+import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
 import com.example.netafim.atendimento.ui.comum.ChipDeSelecao
 import com.example.netafim.atendimento.ui.comum.MensagemDeErro
@@ -86,6 +88,7 @@ import com.example.netafim.core.modelo.AreaDoSetor
 import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
@@ -100,8 +103,8 @@ import com.example.netafim.core.modelo.TipoVenda
 // repositório ou a sessão recusaram depois que o formulário já estava válido.
 // "pedeContato" é verdadeiro quando o cadastro de quem está logado não tem um telefone que sirva de contato. Quem
 // decide é o chamador, que conhece a sessão; a tela só mostra ou esconde o campo.
-// "categorias" é o catálogo de problemas guardado no aparelho. Pode vir com outros motivos, porque a tela separa as do
-// motivo escolhido.
+// "catalogo" é o catálogo de problemas do aparelho, com os dois motivos que têm um e a situação da busca. A tela pergunta
+// a ele pelo motivo escolhido.
 @Composable
 fun AbrirAtendimentoTela(
     formulario: FormularioAbertura,
@@ -110,7 +113,7 @@ fun AbrirAtendimentoTela(
     erros: ErrosFormulario,
     culturas: List<Cultura>,
     distribuidores: List<Distribuidor>,
-    categorias: List<CategoriaDeProblema>,
+    catalogo: CatalogoDeProblemasNaTela,
     enviando: Boolean,
     erro: ErroAoSalvar?,
     aoAlterar: (FormularioAbertura) -> Unit,
@@ -237,11 +240,12 @@ fun AbrirAtendimentoTela(
             val motivo = formulario.motivo
             // Problemas: só em Pós-venda e Digital Farming, que são os motivos com catálogo. Nos outros a API recusa a
             // lista, então a seção nem aparece, e sem motivo escolhido também não.
-            // O filtro por motivo fica aqui para a tela nunca desenhar chips de outro motivo: logo depois de uma
-            // troca, a lista que chega ainda pode ser a do motivo anterior.
+            // O estado e as categorias saem do catálogo na hora do desenho, pelo motivo que está no formulário. Assim uma
+            // troca nunca mostra os chips do motivo anterior nem passa pela mensagem de vazio.
             if (motivo.temCatalogoDeProblemas()) {
                 SecaoProblemas(
-                    categorias = categorias.doMotivo(motivo),
+                    estadoDoCatalogo = catalogo.estado(motivo),
+                    categorias = catalogo.categorias(motivo),
                     selecionados = formulario.problemas,
                     erro = erros.problemas,
                     erroDoSubitem = erros.subitens,
@@ -421,13 +425,10 @@ private fun SecaoCulturas(
 }
 
 // Problemas do motivo escolhido: os chips das categorias e, em cada uma marcada, o campo dos subitens.
-// Com a lista vazia não há o que escolher, então o título fica e a mensagem de catálogo vazio entra no lugar dos
-// chips. Ela quer dizer que o aparelho não tem o catálogo guardado, quase sempre porque ainda não sincronizou com
-// conexão, e por isso pede a sincronização. Começa em texto neutro, porque a pessoa não errou nada, e só vira erro depois
-// de uma tentativa de envio: aí é ela que explica por que a solicitação não saiu, já que "selecione um problema" seria
-// cobrar o impossível.
+// Fora do Disponivel não há o que escolher, então o título fica e o aviso do estado entra no lugar dos chips.
 @Composable
 private fun SecaoProblemas(
+    estadoDoCatalogo: EstadoDoCatalogoNaTela,
     categorias: List<CategoriaDeProblema>,
     selecionados: Set<ProblemaDaSolicitacao>,
     erro: ErroCampo?,
@@ -437,7 +438,7 @@ private fun SecaoProblemas(
     aoAlternarSubitem: (CategoriaDeProblema, SubcategoriaDeProblema) -> Unit,
 ) {
     val titulo = stringResource(R.string.atendimento_abrir_problemas)
-    if (categorias.isNotEmpty()) {
+    if (estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {
         SeletorDeProblemas(
             rotulo = titulo,
             categorias = categorias,
@@ -453,16 +454,7 @@ private fun SecaoProblemas(
         Column {
             Rotulo(titulo)
             Spacer(Modifier.size(8.dp))
-            val mensagem = stringResource(R.string.atendimento_abrir_catalogo_vazio)
-            if (erro == null) {
-                Text(
-                    text = mensagem,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                MensagemDeErro(mensagem)
-            }
+            AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = erro != null)
         }
     }
 }
@@ -695,7 +687,7 @@ private val distribuidoresDoPreview = listOf(
 
 // Catálogo de exemplo, só de Pós-venda: duas categorias que pedem subitem (a de Automação com nomes compridos, para
 // ver como o texto se comporta quando não cabe) e uma que não tem nenhum. Os ids só valem para os previews. Os de
-// Digital Farming ficam sem categoria do seu motivo e por isso mostram a mensagem de catálogo vazio.
+// Digital Farming ficam sem categoria do seu motivo e por isso mostram que não há problemas cadastrados.
 private val categoriasDoPreview = listOf(
     CategoriaDeProblema(
         id = 3,
@@ -758,6 +750,7 @@ private fun TelaDePreview(
     erros: ErrosFormulario = ErrosFormulario(),
     enviando: Boolean = false,
     erro: ErroAoSalvar? = null,
+    catalogo: CatalogoDeProblemasNaTela = CatalogoDeProblemasNaTela(categoriasDoPreview),
 ) {
     TemaDePreview {
         AbrirAtendimentoTela(
@@ -767,7 +760,7 @@ private fun TelaDePreview(
             erros = erros,
             culturas = culturasDoPreview,
             distribuidores = distribuidoresDoPreview,
-            categorias = categoriasDoPreview,
+            catalogo = catalogo,
             enviando = enviando,
             erro = erro,
             aoAlterar = {},
@@ -901,13 +894,32 @@ private fun AbrirAtendimentoPosVendaVariosSubitensPreview() {
     )
 }
 
-// Digital Farming em um aparelho sem o catálogo, depois de tentar enviar: a mensagem de catálogo vazio deixa de ser
-// neutra e passa a aparecer como erro.
+// Catálogo ainda a caminho, antes e depois de tentar enviar: o indicador fica dentro da seção, e a tentativa acrescenta
+// o pedido para aguardar.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoCatalogoCarregandoPreview() {
+    TelaDePreview(formulario = formularioPreenchido, catalogo = CatalogoDeProblemasNaTela())
+}
+
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoCatalogoCarregandoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido,
+        catalogo = CatalogoDeProblemasNaTela(),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// Digital Farming em um aparelho sem o catálogo e com a busca falhando, depois de tentar enviar: a mensagem de
+// indisponível deixa de ser neutra e passa a aparecer como erro.
 @Preview(showBackground = true, heightDp = 1700)
 @Composable
 private fun AbrirAtendimentoDigitalFarmingSemCatalogoComErroPreview() {
     TelaDePreview(
         formulario = formularioPreenchido.copy(descricao = ""),
+        catalogo = CatalogoDeProblemasNaTela(emptyList(), EstadoDaBuscaDoCatalogoDeProblemas.Falhou),
         erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO, descricao = ErroCampo.OBRIGATORIO),
     )
 }

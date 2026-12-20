@@ -3,6 +3,7 @@ package com.example.netafim.atendimento.ui.abrir
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErroCampo
+import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.OrigemDaAbertura
 import com.example.netafim.atendimento.dominio.comSubitemAlternado
@@ -14,6 +15,7 @@ import com.example.netafim.core.modelo.AreaDoSetor
 import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
@@ -26,6 +28,9 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -66,6 +71,9 @@ class AbrirAtendimentoViewModelTest {
         problemas = setOf(ProblemaDaSolicitacao(3, 31)),
     )
 
+    // Situação da busca do catálogo, que no app vem da sincronização. Começa como numa primeira instalação.
+    private val estadoDaBusca = MutableStateFlow(EstadoDaBuscaDoCatalogoDeProblemas.Buscando)
+
     // Categoria e subitem do problema marcado no formularioValido: é o catálogo que o repositório falso entrega.
     private val cavalete = CategoriaDeProblema(
         id = 3,
@@ -91,6 +99,7 @@ class AbrirAtendimentoViewModelTest {
         sessao = sessao,
         gerarId = { idFixo },
         relogio = { instanteFixo },
+        estadoDaBusca = estadoDaBusca,
     )
 
     // O ViewModel com o catálogo sendo coletado, como fica com a tela aberta. Sem isso categorias.value fica vazio e
@@ -682,6 +691,142 @@ class AbrirAtendimentoViewModelTest {
 
         assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
         assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    // ---- estados do catálogo de problemas
+
+    private val controlador = CategoriaDeProblema(
+        id = 20,
+        nome = "Controlador",
+        aplicavelA = MotivoAtendimento.DIGITAL_FARMING,
+        subcategorias = listOf(SubcategoriaDeProblema(201, "Sem sinal")),
+    )
+
+    // O estado que a tela desenharia agora, pelo motivo que está no formulário.
+    private fun AbrirAtendimentoViewModel.estadoNaTela() = catalogo.value.estado(formulario.value.motivo)
+
+    @Test
+    fun primeiraInstalacaoFicaCarregandoEBarraOEnvio() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+        assertEquals(EstadoDoCatalogoNaTela.Carregando, viewModel.estadoNaTela())
+
+        viewModel.enviar()
+
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+        assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    @Test
+    fun antesDeOBancoResponderFicaCarregandoMesmoComABuscaTerminada() = runTest {
+        repositorio.segurarCatalogoDeProblemas(MotivoAtendimento.POS_VENDA, MotivoAtendimento.DIGITAL_FARMING)
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        for (busca in EstadoDaBuscaDoCatalogoDeProblemas.entries) {
+            estadoDaBusca.value = busca
+            assertEquals(busca.name, EstadoDoCatalogoNaTela.Carregando, viewModel.estadoNaTela())
+        }
+
+        // Com só um dos motivos respondido ainda não dá para saber se existe catálogo.
+        repositorio.segurarCatalogoDeProblemas(MotivoAtendimento.POS_VENDA)
+        assertEquals(EstadoDoCatalogoNaTela.Carregando, viewModel.estadoNaTela())
+
+        repositorio.segurarCatalogoDeProblemas()
+        assertEquals(EstadoDoCatalogoNaTela.Disponivel, viewModel.estadoNaTela())
+    }
+
+    @Test
+    fun buscaQueFalhaSemCatalogoFicaIndisponivelEBarraOEnvio() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.Falhou
+        viewModel.enviar()
+
+        assertEquals(EstadoDoCatalogoNaTela.Indisponivel, viewModel.estadoNaTela())
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+        assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    @Test
+    fun buscaConcluidaSemItensFicaVazioEBarraOEnvio() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaSemItens
+        viewModel.enviar()
+
+        assertEquals(EstadoDoCatalogoNaTela.Vazio, viewModel.estadoNaTela())
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+        assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    @Test
+    fun buscaConcluidaComItensEsperaOBancoAvisar() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaComItens
+        assertEquals(EstadoDoCatalogoNaTela.Carregando, viewModel.estadoNaTela())
+
+        repositorio.definirCategoriasDeProblema(listOf(cavalete))
+        assertEquals(EstadoDoCatalogoNaTela.Disponivel, viewModel.estadoNaTela())
+        viewModel.enviar()
+        assertEquals(1, repositorio.aberturas.size)
+    }
+
+    @Test
+    fun catalogoGravadoDispensaABusca() = runTest {
+        val viewModel = criarColetando()
+        viewModel.alterar(formularioValido)
+
+        // Só há categoria de Pós-venda: Digital Farming é um vazio de verdade, qualquer que seja a busca.
+        for (busca in EstadoDaBuscaDoCatalogoDeProblemas.entries) {
+            estadoDaBusca.value = busca
+            assertEquals(busca.name, EstadoDoCatalogoNaTela.Disponivel, viewModel.estadoNaTela())
+            assertEquals(
+                busca.name,
+                EstadoDoCatalogoNaTela.Vazio,
+                viewModel.catalogo.value.estado(MotivoAtendimento.DIGITAL_FARMING),
+            )
+        }
+    }
+
+    @Test
+    fun trocarDeMotivoNuncaPassaPorVazio() = runTest {
+        repositorio.definirCategoriasDeProblema(listOf(cavalete, controlador))
+        val viewModel = criar()
+        // Tudo o que a tela poderia desenhar, na ordem, e não só o valor final de cada troca.
+        val vistos = mutableListOf<EstadoDoCatalogoNaTela>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            combine(viewModel.formulario, viewModel.catalogo) { formulario, catalogo ->
+                formulario.motivo?.let { catalogo.estado(it) }
+            }.collect { estado -> if (estado != null) vistos += estado }
+        }
+
+        repeat(2) {
+            for (motivo in listOf(MotivoAtendimento.POS_VENDA, MotivoAtendimento.DIGITAL_FARMING)) {
+                viewModel.alterar(viewModel.formulario.value.copy(motivo = motivo))
+                assertEquals(EstadoDoCatalogoNaTela.Disponivel, viewModel.estadoNaTela())
+            }
+        }
+
+        assertEquals(List(4) { EstadoDoCatalogoNaTela.Disponivel }, vistos)
+    }
+
+    @Test
+    fun semInformacaoDaBuscaESemCatalogoFicaIndisponivel() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = AbrirAtendimentoViewModel(repositorio, sessao)
+        manterColetando(viewModel.catalogo)
+        viewModel.alterar(formularioValido)
+
+        assertEquals(EstadoDoCatalogoNaTela.Indisponivel, viewModel.estadoNaTela())
     }
 
     // ---- contato da sessão

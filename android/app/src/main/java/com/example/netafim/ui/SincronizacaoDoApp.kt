@@ -41,6 +41,8 @@ class SincronizacaoDoApp(
     private val agora: () -> Instant = Instant::now,
     /** Roda depois de cada ciclo, com ou sem sucesso (hoje: o catálogo de culturas). Uma falha aqui é ignorada. */
     private val depoisDoCiclo: suspend () -> Unit = {},
+    /** Roda quando a conta muda, inclusive ao sair, antes do ciclo da conta nova. Precisa ser rápido: não suspende. */
+    private val aoTrocarDeConta: () -> Unit = {},
 ) {
     private val trava = Any()
     private var trabalho: Job? = null
@@ -65,13 +67,18 @@ class SincronizacaoDoApp(
     /**
      * A conta logada passou a ser [idDoUsuario] (null = ninguém logado). Cancela o ciclo de outra conta, se houver,
      * e começa um ciclo para esta. Se já há um ciclo desta mesma conta rodando, não faz nada.
+     *
+     * [aoTrocarDeConta] só é chamado quando a conta é outra. Um novo ciclo da mesma conta não conta como troca.
      */
     fun trocarDeSessao(idDoUsuario: Int?) {
         synchronized(trava) {
             val anterior = trabalho
             if (anterior?.isActive == true && donoDoTrabalho == idDoUsuario) return
             anterior?.cancel()
+            val mudouDeConta = donoDoTrabalho != idDoUsuario
             donoDoTrabalho = idDoUsuario
+            // Depois do cancelamento e antes do ciclo novo: o que for reiniciado aqui já vale para a conta que entrou.
+            if (mudouDeConta) aoTrocarDeConta()
             if (idDoUsuario == null) {
                 trabalho = null
                 _estado.value = EstadoDaSincronizacao.NuncaRodou
