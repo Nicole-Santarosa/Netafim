@@ -48,6 +48,8 @@ import com.example.netafim.core.modelo.StatusAtendimento
 // permite iniciar; nos outros status a tela é só de leitura. "iniciando" desabilita o botão e mostra o
 // indicador de progresso enquanto o pedido está a caminho. "erro" é o do último pedido de iniciar (nulo
 // quando não há) e aoDispensarErro avisa que o técnico fechou o aviso.
+// aoPreencherRelatorio é opcional: quando vem preenchido, a tela mostra o botão Preencher relatório no mesmo lugar
+// do Iniciar, e nunca os dois juntos. A tela não confere status nem motivo para isso, quem decide é quem chama.
 @Composable
 fun DetalheDoTecnicoTela(
     atendimento: Atendimento,
@@ -58,6 +60,7 @@ fun DetalheDoTecnicoTela(
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
     aoCorrigir: (() -> Unit)? = null,
+    aoPreencherRelatorio: (() -> Unit)? = null,
 ) {
     val naoInformado = stringResource(R.string.atendimento_tecnico_nao_informado)
     Column(
@@ -102,10 +105,25 @@ fun DetalheDoTecnicoTela(
                 AvisoDeErro(erro = erro, aoDispensar = aoDispensarErro)
             }
 
-            // Ação principal, só no status em que o back-end aceita iniciar.
+            // Ação principal. É uma só por vez: Iniciar no status em que o back-end aceita iniciar e, fora dele,
+            // Preencher relatório quando quem chama entregou o callback. O else garante que os dois não se somem,
+            // mesmo que o callback venha preenchido num atendimento ainda agendado.
+            val espacoDoBotao = if (erro != null) 16.dp else 34.dp
             if (podeIniciar(atendimento.item.status)) {
-                Spacer(Modifier.height(if (erro != null) 16.dp else 34.dp))
-                BotaoIniciar(iniciando = iniciando, aoIniciar = aoIniciar)
+                Spacer(Modifier.height(espacoDoBotao))
+                BotaoPrincipal(
+                    texto = stringResource(R.string.atendimento_tecnico_iniciar),
+                    carregando = iniciando,
+                    aoClicar = aoIniciar,
+                )
+            } else if (aoPreencherRelatorio != null) {
+                Spacer(Modifier.height(espacoDoBotao))
+                // Só abre outra tela, não espera resposta de ninguém, então nunca fica carregando.
+                BotaoPrincipal(
+                    texto = stringResource(R.string.atendimento_tecnico_preencher_relatorio),
+                    carregando = false,
+                    aoClicar = aoPreencherRelatorio,
+                )
             }
             BotaoCorrigirAbertura(aoCorrigir)
             Spacer(Modifier.height(24.dp))
@@ -114,12 +132,13 @@ fun DetalheDoTecnicoTela(
 }
 
 // Mesmo padrão do botão de enviar da abertura: cor primária, versão mais clara quando desabilitado e
-// indicador de progresso no lugar do texto enquanto o pedido está a caminho.
+// indicador de progresso no lugar do texto enquanto o pedido está a caminho. Serve para o Iniciar e para o
+// Preencher relatório, assim os dois têm sempre a mesma aparência.
 @Composable
-private fun BotaoIniciar(iniciando: Boolean, aoIniciar: () -> Unit) {
+private fun BotaoPrincipal(texto: String, carregando: Boolean, aoClicar: () -> Unit) {
     Button(
-        onClick = aoIniciar,
-        enabled = !iniciando,
+        onClick = aoClicar,
+        enabled = !carregando,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -131,7 +150,7 @@ private fun BotaoIniciar(iniciando: Boolean, aoIniciar: () -> Unit) {
             disabledContentColor = MaterialTheme.colorScheme.onPrimary,
         ),
     ) {
-        if (iniciando) {
+        if (carregando) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
@@ -139,7 +158,7 @@ private fun BotaoIniciar(iniciando: Boolean, aoIniciar: () -> Unit) {
             )
         } else {
             Text(
-                text = stringResource(R.string.atendimento_tecnico_iniciar),
+                text = texto,
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -160,7 +179,12 @@ private fun atendimentoDoPreview(
 )
 
 @Composable
-private fun TelaDePreview(atendimento: Atendimento, iniciando: Boolean = false, erro: ErroAoSalvar? = null) {
+private fun TelaDePreview(
+    atendimento: Atendimento,
+    iniciando: Boolean = false,
+    erro: ErroAoSalvar? = null,
+    aoPreencherRelatorio: (() -> Unit)? = null,
+) {
     TemaDePreview {
         DetalheDoTecnicoTela(
             atendimento = atendimento,
@@ -169,6 +193,7 @@ private fun TelaDePreview(atendimento: Atendimento, iniciando: Boolean = false, 
             aoIniciar = {},
             aoDispensarErro = {},
             aoVoltar = {},
+            aoPreencherRelatorio = aoPreencherRelatorio,
         )
     }
 }
@@ -189,6 +214,13 @@ private fun DetalheDoTecnicoIniciandoPreview() {
 @Composable
 private fun DetalheDoTecnicoEmAtendimentoPreview() {
     TelaDePreview(atendimentoDoPreview(status = StatusAtendimento.EM_ATENDIMENTO))
+}
+
+// Em atendimento, com o app entregando o callback: é o caso em que o botão do relatório aparece.
+@Preview(showBackground = true, widthDp = 360, heightDp = 828)
+@Composable
+private fun DetalheDoTecnicoPreencherRelatorioPreview() {
+    TelaDePreview(atendimentoDoPreview(status = StatusAtendimento.EM_ATENDIMENTO), aoPreencherRelatorio = {})
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 828)

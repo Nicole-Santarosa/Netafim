@@ -138,6 +138,7 @@
     <string name="atendimento_tecnico_cultura">Cultura</string>
     <string name="atendimento_tecnico_motivo">Motivo relatado</string>
     <string name="atendimento_tecnico_iniciar">Iniciar atendimento</string>
+    <string name="atendimento_tecnico_preencher_relatorio">Preencher relatório</string>
     <string name="atendimento_tecnico_nao_informado">Não informado</string>
 
     <!-- Detalhe do distribuidor -->
