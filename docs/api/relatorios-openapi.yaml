@@ -247,6 +247,11 @@ paths:
         na própria finalização ou no envio do último arquivo que faltava. Se a geração falhar,
         esta rota tenta de novo.
 
+        O PDF só é gerado quando todas as fotos e todos os desenhos de assinatura estão no
+        armazenamento: se um deles não for encontrado, nada é gerado nem registrado até o arquivo
+        voltar. Um arquivo que existe mas não abre como imagem não impede o PDF, e no lugar dele
+        aparece um aviso de imagem ou desenho indisponível.
+
         Esta rota devolve os metadados do PDF da versão mais recente e um link temporário para
         baixar o arquivo (`GET /api/v1/relatorios/pdf/arquivo`). O link é pedido na hora em que o
         usuário toca em "Baixar PDF": não fica guardado no aparelho e não passa pela
@@ -256,7 +261,8 @@ paths:
         - 404 se o atendimento não é visível, se não há relatório ou se o relatório ainda não foi
           finalizado.
         - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto
-          (falta arquivo de evidência ou a geração falhou). O aparelho tenta de novo depois.
+          (falta arquivo de evidência, um arquivo já enviado não foi encontrado no armazenamento
+          ou a geração falhou). O aparelho tenta de novo depois.
       responses:
         '200':
           description: PDF disponível.
@@ -269,7 +275,7 @@ paths:
         '404':
           $ref: '#/components/responses/NaoEncontrado'
         '409':
-          description: '`pdf_em_geracao`: relatório finalizado, mas o PDF ainda não está pronto.'
+          description: '`pdf_em_geracao`: relatório finalizado, mas o PDF ainda não está pronto, inclusive quando falta um arquivo no armazenamento.'
           content:
             application/json:
               schema:
@@ -285,7 +291,8 @@ paths:
         vale até `expira_em`. Quando o Object Storage definitivo for escolhido (ADR-004), a `url`
         pode passar a apontar direto para o provedor, sem mudar `GET .../relatorio/pdf`.
 
-        - 404 se o token é inválido, foi alterado ou expirou: peça um link novo.
+        - 404 se o token é inválido, foi alterado ou expirou: peça um link novo. A rota só entrega
+          PDF de relatório; um token com a chave de qualquer outro arquivo também recebe 404.
       security: []
       parameters:
       - name: token

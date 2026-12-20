@@ -6,7 +6,8 @@ finalizado e todos os arquivos das evidências chegaram; cada versão tem o seu 
 
 import hashlib
 import io
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 import pytest
 from django.db import transaction
@@ -14,7 +15,7 @@ from PIL import Image
 from rest_framework.exceptions import NotFound
 
 from apps.contas import contexto
-from apps.relatorios import pdf, servicos
+from apps.relatorios import armazenamento, pdf, servicos
 from apps.relatorios.sinais import pdf_do_relatorio_gerado
 from apps.relatorios.tests.test_relatorio_api import (
     assinar,
@@ -208,6 +209,60 @@ def test_alteracao_do_admin_gera_o_pdf_da_nova_versao(
     assert api.get(url_pdf(atendimento)).data["versao"] == alterado.data["versao"]
 
 
+# --------------------------------------------------------------------------- arquivo ausente
+@pytest.mark.parametrize("pasta", ["evidencias", "assinaturas"])
+def test_arquivo_ausente_nao_gera_pdf_ate_ele_voltar(
+    como, tecnico, atendimento, banco_sql, api, _armazenamento_temporario, sinais_recebidos, pasta
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    # preencher deixa um arquivo em cada pasta: a foto da evidência e o desenho do cliente (o
+    # especialista assina com o nome digitado, sem arquivo). Para o banco os dois estão
+    # entregues, e só o armazenamento sabe que um deles sumiu.
+    [arquivo] = (_armazenamento_temporario / pasta / str(atendimento)).iterdir()
+    conteudo = arquivo.read_bytes()
+    arquivo.unlink()
+
+    finalizar(tecnico_api, atendimento)  # a finalização não cai por causa do PDF
+
+    esperando = tecnico_api.get(url_pdf(atendimento))
+    assert esperando.status_code == 409
+    assert esperando.data["codigo"] == "pdf_em_geracao"
+    # Nada ficou para trás: nem registro, nem arquivo, nem aviso para quem envia o PDF.
+    assert pdfs(banco_sql, atendimento) == []
+    assert list((_armazenamento_temporario / "relatorios").rglob("*.pdf")) == []
+    assert sinais_recebidos == []
+
+    # Com o arquivo de volta, a própria leitura gera o PDF, e o link baixa normalmente.
+    arquivo.write_bytes(conteudo)
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.status_code == 200, lido.data
+    assert len(pdfs(banco_sql, atendimento)) == 1
+    baixado = baixar(api, lido.data["url"])
+    assert baixado.status_code == 200
+    assert b"".join(baixado.streaming_content).startswith(b"%PDF-")
+
+
+@pytest.mark.parametrize("conteudo", [b"nao e imagem", b""], ids=["invalido", "vazio"])
+def test_arquivo_presente_que_nao_e_imagem_ainda_gera_o_pdf(
+    como, tecnico, atendimento, api, _armazenamento_temporario, conteudo
+):
+    """Só a falta do arquivo segura o PDF. Um arquivo que existe mas não abre como imagem não vai
+    melhorar numa nova tentativa, então o PDF sai com o aviso no lugar da imagem."""
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    for pasta in ("evidencias", "assinaturas"):
+        [arquivo] = (_armazenamento_temporario / pasta / str(atendimento)).iterdir()
+        arquivo.write_bytes(conteudo)
+
+    finalizar(tecnico_api, atendimento)
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.status_code == 200, lido.data
+    baixado = baixar(api, lido.data["url"])
+    assert baixado.status_code == 200
+    assert b"".join(baixado.streaming_content).startswith(b"%PDF-")
+
+
 # --------------------------------------------------------------------------- link
 def test_link_alterado_ou_expirado_responde_404(como, tecnico, atendimento, api, settings):
     tecnico_api = como(tecnico)
@@ -222,14 +277,58 @@ def test_link_alterado_ou_expirado_responde_404(como, tecnico, atendimento, api,
 
 
 def test_link_nao_serve_arquivo_fora_dos_pdfs(api, _armazenamento_temporario):
-    from apps.relatorios import armazenamento
-
     (_armazenamento_temporario / "evidencias").mkdir(parents=True)
     (_armazenamento_temporario / "evidencias" / "x").write_bytes(b"foto")
     token = armazenamento.token_do_link("evidencias/x", "x.pdf")
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
     token = armazenamento.token_do_link("relatorios/nao-existe.pdf", "x.pdf")
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("chave", "gravado_em"),
+    [
+        ("relatorios/segredo.txt", "relatorios/segredo.txt"),
+        (
+            "relatorios/0f8fad5b-d9cb-469f-a165-70867728950e/v1.txt",
+            "relatorios/0f8fad5b-d9cb-469f-a165-70867728950e/v1.txt",
+        ),
+        # O prefixo está certo, mas o caminho sai da pasta dos PDFs e chega na evidência.
+        ("relatorios/../evidencias/x", "evidencias/x"),
+    ],
+)
+def test_link_so_serve_chave_no_formato_exato_do_pdf(
+    api, _armazenamento_temporario, chave, gravado_em
+):
+    # O arquivo existe e o token é válido: se a chave não fosse conferida, ele seria entregue.
+    arquivo = _armazenamento_temporario / gravado_em
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"conteudo reservado")
+    token = armazenamento.token_do_link(chave, "x.pdf")
+    resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}")
+    assert resposta.status_code == 404
+
+
+def test_formato_da_chave_do_pdf():
+    # O que chave_do_pdf gera tem de ser aceito: se um dos dois mudar sozinho, este teste avisa.
+    for versao in (1, 27):
+        assert servicos.chave_e_de_pdf_do_relatorio(servicos.chave_do_pdf(uuid4(), versao))
+
+    ident = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    for chave in (
+        "",
+        f"relatorios/{ident.upper()}/v1.pdf",
+        f"relatorios/{ident.replace('-', '')}/v1.pdf",
+        f"relatorios/{ident}/v.pdf",
+        f"relatorios/{ident}/v-1.pdf",
+        f"relatorios/{ident}/v1.txt",
+        f"relatorios/{ident}/v1xpdf",
+        f"relatorios/{ident}/extra/v1.pdf",
+        f"relatorios/{ident}/../{ident}/v1.pdf",
+        f"outra/relatorios/{ident}/v1.pdf",
+        f"relatorios/{ident}/v1.pdf\n",
+    ):
+        assert not servicos.chave_e_de_pdf_do_relatorio(chave), chave
 
 
 # ------------------------------------------------------------------ funções para outros módulos

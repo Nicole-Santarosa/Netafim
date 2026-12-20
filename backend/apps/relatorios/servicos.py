@@ -14,6 +14,7 @@ sempre como parâmetro (%s). Por isso o ``# noqa: S608``.
 
 import hashlib
 import logging
+import re
 import tempfile
 from datetime import datetime
 from decimal import Decimal
@@ -27,6 +28,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from apps.contas.constantes import TipoOrganizacao
 from apps.relatorios import armazenamento, pdf
 from apps.relatorios.excecoes import (
+    ArquivoDoRelatorioAusente,
     ArquivoGrandeDemais,
     ConflitoDeVersao,
     Duplicado,
@@ -663,8 +665,28 @@ def registrar_assinatura(
 # relatório finalizado tem o seu PDF (uma linha em relatorio_pdf); os anteriores ficam guardados.
 # O PDF só sai quando todos os arquivos das evidências chegaram, porque as fotos entram nele.
 # Até lá, o GET do PDF responde 409 pdf_em_geracao.
+#
+# O formato da chave do PDF fica definido só aqui: chave_do_pdf monta e o padrão abaixo confere.
+# Quem mudar um precisa mudar o outro. O UUID vale só em minúsculas porque é assim que o Python o
+# escreve.
+_PADRAO_CHAVE_DO_PDF = re.compile(
+    r"relatorios/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/v[0-9]+\.pdf"
+)
+
+
 def chave_do_pdf(id_atendimento, versao: int) -> str:
     return f"relatorios/{id_atendimento}/v{versao}.pdf"
+
+
+def chave_e_de_pdf_do_relatorio(chave: str) -> bool:
+    """Diz se a chave é exatamente a de um PDF de relatório.
+
+    O download pelo link não passa por login nem pelo banco, então esta conferência é o que
+    impede a rota de entregar outro arquivo do armazenamento. Olhar só o começo da chave não
+    basta: "relatorios/../evidencias/x" também começa com "relatorios/". O fullmatch exige que o
+    texto inteiro siga o formato, sem sobra antes nem depois.
+    """
+    return re.fullmatch(_PADRAO_CHAVE_DO_PDF, chave) is not None
 
 
 def nome_do_arquivo_pdf(protocolo: str, versao: int) -> str:
@@ -741,12 +763,18 @@ def _dados_do_pdf(relatorio: dict) -> dict:
     }
 
 
-def _ler_arquivo_ou_nada(chave: str) -> bytes | None:
+def _ler_arquivo_obrigatorio(chave: str) -> bytes:
+    """Lê um arquivo que tem de estar no PDF; se ele não puder ser lido, interrompe a geração.
+
+    O aviso no log leva a chave para dar para localizar o arquivo que sumiu. A exceção sai de
+    dentro de ``pdf.montar_pdf`` e vai até ``gerar_pdf_se_pronto``, que explica por que o PDF não
+    pode sair sem o arquivo.
+    """
     try:
         return armazenamento.ler(chave)
-    except OSError:
+    except OSError as erro:
         logger.warning("arquivo do relatório não encontrado no armazenamento: %s", chave)
-        return None
+        raise ArquivoDoRelatorioAusente() from erro
 
 
 def gerar_pdf_se_pronto(
@@ -759,6 +787,12 @@ def gerar_pdf_se_pronto(
     derruba a operação que chamou (finalizar, enviar arquivo, ler o PDF): a geração roda num
     savepoint, é registrada no log e tentada de novo na próxima oportunidade. O receptor de
     ``pdf_do_relatorio_gerado`` roda dentro do mesmo savepoint (veja ``sinais.py``).
+
+    Foto ou desenho de assinatura que sumiu do armazenamento também conta como falha. Se o PDF
+    saísse sem a imagem, ele ficaria registrado para sempre, porque as leituras seguintes
+    devolvem a versão que já existe e nunca a refazem, nem com o arquivo de volta. Sem registro,
+    a próxima leitura tenta de novo. Já o arquivo que existe mas não abre como imagem não impede
+    o PDF: tentar outra vez não mudaria nada, e no lugar dele entra um aviso (veja ``pdf.py``).
     """
     relatorio = _relatorio_do_atendimento(id_atendimento)
     if relatorio is None or relatorio["status"] != "finalizado":
@@ -775,7 +809,7 @@ def gerar_pdf_se_pronto(
     chave = chave_do_pdf(id_atendimento, relatorio["versao"])
     try:
         with transaction.atomic():
-            conteudo = pdf.montar_pdf(_dados_do_pdf(relatorio), _ler_arquivo_ou_nada)
+            conteudo = pdf.montar_pdf(_dados_do_pdf(relatorio), _ler_arquivo_obrigatorio)
             transacao.salvar(chave, ContentFile(conteudo))
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -807,8 +841,9 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
     """PDF da versão atual e o nome do arquivo para download (rota GET .../relatorio/pdf).
 
     404 se o atendimento não é visível ou o relatório não existe ou não foi finalizado; 409
-    ``pdf_em_geracao`` se ainda falta arquivo de evidência ou a geração falhou. Se o PDF não
-    tiver sido gerado antes (por exemplo, uma falha na finalização), esta chamada tenta de novo.
+    ``pdf_em_geracao`` se ainda falta arquivo de evidência ou a geração falhou (inclusive por
+    arquivo que sumiu do armazenamento). Se o PDF não tiver sido gerado antes (por exemplo, uma
+    falha na finalização), esta chamada tenta de novo.
     """
     _exigir_atendimento_visivel(id_atendimento)
     relatorio = _relatorio_do_atendimento(id_atendimento)

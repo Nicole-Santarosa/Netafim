@@ -221,7 +221,9 @@ class ArquivoDoPdfView(APIView):
     )
     def get(self, request):
         lido = armazenamento.ler_token_do_link(request.query_params.get("token", ""))
-        if lido is None or not lido[0].startswith("relatorios/"):
+        # A assinatura do token prova que ele saiu daqui, mas não que a chave é de um PDF. Esta rota
+        # só entrega PDF de relatório, então a chave precisa ter o formato exato.
+        if lido is None or not servicos.chave_e_de_pdf_do_relatorio(lido[0]):
             raise Http404("Link inválido ou expirado.")
         chave, nome = lido
         try:

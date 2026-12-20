@@ -54,6 +54,20 @@ class TipoDeArquivoDiferente(ErroRegra):
         )
 
 
+class ArquivoDoRelatorioAusente(ErroRegra):
+    """O banco diz que o arquivo chegou, mas ele não está no armazenamento.
+
+    Serve para interromper a geração do PDF e não chega ao aparelho: ``gerar_pdf_se_pronto``
+    trata, e quem pediu o PDF recebe ``pdf_em_geracao``.
+    """
+
+    def __init__(self):
+        super().__init__(
+            "arquivo_do_relatorio_ausente",
+            "Um arquivo do relatório não foi encontrado no armazenamento.",
+        )
+
+
 class PdfEmGeracao(ErroRegra):
     def __init__(self):
         super().__init__(
