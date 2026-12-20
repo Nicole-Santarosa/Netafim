@@ -8,8 +8,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.example.netafim.feature.relatorio.data.FonteTiposTreinamento
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorioImpl
-import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 
 // Padrão da rota do relatório. Os dados do atendimento viajam como argumentos
@@ -50,9 +50,9 @@ private val fabricaRelatorio = viewModelFactory {
  * Registra a tela do relatório no grafo de navegação. Lê os argumentos da rota
  * e os repassa para a [RelatorioRota], que inicia o relatório com eles.
  *
- * Recebe também a lista de tipos de treinamento, que virá da fonte oficial ainda a definir
- * (#57). Enquanto ela não for entregue o padrão é vazio, e o relatório de treinamento não
- * avança sem a lista.
+ * Recebe também a fonte do catálogo oficial de tipos de treinamento (GET
+ * /api/v1/tipos-treinamento, com cópia no aparelho). Sem fonte, o catálogo fica indisponível e
+ * o relatório de treinamento não avança.
  *
  * [usuarioLogado] diz quem está usando o app; só o especialista responsável assina como
  * especialista.
@@ -61,7 +61,7 @@ private val fabricaRelatorio = viewModelFactory {
  * Pessoa 4 integrar o Room.
  */
 fun NavGraphBuilder.telaRelatorio(
-    opcoesTipoTreinamento: List<OpcaoTipoTreinamento> = emptyList(),
+    fonteTiposTreinamento: FonteTiposTreinamento? = null,
     usuarioLogado: () -> UsuarioDoRelatorio? = { null },
 ) {
     composable(
@@ -81,7 +81,7 @@ fun NavGraphBuilder.telaRelatorio(
             numeroOs = argumentos?.getString("numeroOs").orEmpty(),
             dataConclusao = argumentos?.getString("dataConclusao").orEmpty(),
             motivoCodigo = argumentos?.getString("motivoCodigo").orEmpty(),
-            opcoesTipoTreinamento = opcoesTipoTreinamento,
+            fonteTiposTreinamento = fonteTiposTreinamento,
             usuarioLogado = usuarioLogado(),
             // Vazio ou não numérico vira nulo (sem técnico), em vez de derrubar o app.
             idTecnicoResponsavel = argumentos?.getString("idTecnicoResponsavel")?.toIntOrNull(),

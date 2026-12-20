@@ -20,9 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.MotivoAtendimento
-import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.RelatorioRascunho
 import com.example.netafim.feature.relatorio.model.TipoAtendimento
 
@@ -32,7 +32,7 @@ fun ConstatacoesEtapa(
     rascunho: RelatorioRascunho,
     onTipoAtendimentoChange: (TipoAtendimento) -> Unit,
     onDescricaoConstatacoesChange: (String) -> Unit,
-    opcoesTipoTreinamento: List<OpcaoTipoTreinamento>,
+    catalogoTiposTreinamento: EstadoCatalogoTiposTreinamento,
     onTipoTreinamentoChange: (Int) -> Unit,
     onLocalTreinamentoChange: (String) -> Unit,
     onQtdPessoasTreinadasChange: (String) -> Unit,
@@ -81,17 +81,20 @@ fun ConstatacoesEtapa(
         }
 
         if (motivo == MotivoAtendimento.TREINAMENTO) {
-            // Seleção múltipla: cada tipo recebido de fora vira um chip que liga e desliga.
-            // Se a lista não chegou, avisa em vez de mostrar chips vazios.
+            // Seleção múltipla: cada tipo do catálogo oficial vira um chip que liga e desliga.
+            // Enquanto o catálogo não chega, ou se não há como obtê-lo, avisa em vez de mostrar
+            // chips vazios.
             Text(text = "Tipos de treinamento")
-            if (opcoesTipoTreinamento.isEmpty()) {
-                Text(text = "Lista de tipos de treinamento indisponível no momento.")
-            } else {
-                FlowRow(
+            when (catalogoTiposTreinamento) {
+                EstadoCatalogoTiposTreinamento.Carregando ->
+                    Text(text = "Carregando a lista de tipos de treinamento...")
+                EstadoCatalogoTiposTreinamento.Indisponivel ->
+                    Text(text = "Lista de tipos de treinamento indisponível no momento. Conecte-se à internet para carregá-la.")
+                is EstadoCatalogoTiposTreinamento.Disponivel -> FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    opcoesTipoTreinamento.forEach { opcao ->
+                    catalogoTiposTreinamento.opcoes.forEach { opcao ->
                         FilterChip(
                             selected = opcao.id in rascunho.tiposTreinamentoIds,
                             onClick = { onTipoTreinamentoChange(opcao.id) },
