@@ -16,6 +16,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.dominio.callbackParaPreencherRelatorio
 import com.example.netafim.atendimento.ui.abrir.AbrirAtendimentoTela
 import com.example.netafim.atendimento.ui.abrir.AbrirAtendimentoViewModel
 import com.example.netafim.atendimento.ui.admin.ListaDoAdminTela
@@ -38,6 +39,7 @@ import com.example.netafim.atendimento.ui.lista.MeusAtendimentosViewModel
 import com.example.netafim.atendimento.ui.meus.MeusAtendimentosTela
 import com.example.netafim.atendimento.ui.regiao.AtendimentosDaRegiaoTela
 import com.example.netafim.atendimento.ui.tecnico.DetalheDoTecnicoTela
+import com.example.netafim.core.modelo.Atendimento
 import com.example.netafim.core.modelo.AtendimentoRepository
 import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
@@ -133,11 +135,18 @@ private fun UsuarioDaSessao.ehTecnico(): Boolean =
 // estadoDaBuscaDoCatalogo conta como foi a última busca do catálogo de problemas no servidor, e só a abertura e a
 // correção usam. Nulo quer dizer que o app não informou: sem catálogo no aparelho, elas mostram que ele está
 // indisponível.
+//
+// Os dois últimos parâmetros ligam o detalhe do técnico ao relatório, que mora em outro módulo. aoPreencherRelatorio
+// abre o relatório do atendimento recebido e podePreencherRelatorio diz se aquele atendimento pode ser preenchido.
+// A condição é consultada toda vez que o detalhe é desenhado, sempre com o atendimento atual, então quem a escreve
+// deve ler a sessão dentro dela, e não guardar o valor antes. Sem passar nada o botão não existe.
 fun NavGraphBuilder.telasAtendimento(
     navController: NavController,
     repositorio: AtendimentoRepository,
     estadoDaBuscaDoCatalogo: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>? = null,
     sessao: SessaoDoUsuario,
+    aoPreencherRelatorio: ((Atendimento) -> Unit)? = null,
+    podePreencherRelatorio: (Atendimento) -> Boolean = { false },
 ) {
     // Fábrica dos ViewModels que não dependem de id. Segue o molde do módulo de acesso: um viewModelFactory
     // com um initializer por classe, e o viewModel() de cada tela escolhe o seu pelo tipo. Ela é montada aqui
@@ -245,6 +254,8 @@ fun NavGraphBuilder.telasAtendimento(
             sessao = sessao,
             aoVoltar = voltar,
             aoCorrigir = { navController.navigate(RotasAtendimento.corrigirAbertura(id)) },
+            aoPreencherRelatorio = aoPreencherRelatorio,
+            podePreencherRelatorio = podePreencherRelatorio,
         )
     }
 
@@ -330,6 +341,8 @@ private fun RotaDoDetalhe(
     sessao: SessaoDoUsuario,
     aoVoltar: () -> Unit,
     aoCorrigir: () -> Unit,
+    aoPreencherRelatorio: ((Atendimento) -> Unit)?,
+    podePreencherRelatorio: (Atendimento) -> Boolean,
 ) {
     val usuario by sessao.usuario.collectAsStateWithLifecycle()
     val estado by viewModel.estado.collectAsStateWithLifecycle()
@@ -365,6 +378,11 @@ private fun RotaDoDetalhe(
                         aoDispensarErro = viewModel::dispensarErro,
                         aoVoltar = aoVoltar,
                         aoCorrigir = acaoDeCorrecao,
+                        aoPreencherRelatorio = callbackParaPreencherRelatorio(
+                            atendimento,
+                            aoPreencherRelatorio,
+                            podePreencherRelatorio,
+                        ),
                     )
                 // O Distribuidor Admin só acompanha a região: tela de leitura, sem ações.
                 TipoDeDetalhe.DISTRIBUIDOR ->

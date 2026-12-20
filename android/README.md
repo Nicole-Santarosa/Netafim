@@ -17,6 +17,12 @@ Todos os módulos compilam com Java 21 (`sourceCompatibility`, `targetCompatibil
 
 Cada integrante cria o próprio módulo em `feature/` e o registra no `settings.gradle.kts`, assim ninguém precisa editar o código do outro.
 
+### Detalhe do técnico (`:feature:atendimento`)
+
+O detalhe do técnico tem uma ação principal por vez. No atendimento agendado é "Iniciar atendimento". O botão "Preencher relatório" fica no mesmo lugar e só aparece quando o app fornece o que fazer no toque e a regra permite aquele atendimento.
+
+Quem liga o botão ao relatório é o `:app`, porque o relatório mora em outro módulo. O `telasAtendimento` recebe dois parâmetros opcionais, `aoPreencherRelatorio` e `podePreencherRelatorio`, e a tela recebe só o callback já decidido. Sem os dois parâmetros o botão não aparece, que é como está hoje: o `:app` ainda não os passa.
+
 ## Rodando
 
 1. Suba a API (veja `backend/README.md`).
