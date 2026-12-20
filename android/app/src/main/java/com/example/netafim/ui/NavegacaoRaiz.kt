@@ -3,6 +3,7 @@ package com.example.netafim.ui
 import androidx.compose.foundation.layout.WindowInsets
 import com.example.netafim.atendimento.ui.RotasAtendimento
 import com.example.netafim.R
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FloatingActionButton
@@ -48,7 +49,6 @@ import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 import com.example.netafim.notificacoes.ui.telaNotificacoes
-import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
@@ -118,6 +118,13 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         AtendimentoNoApp.sincronizacao.trocarDeSessao(idDoUsuario)
     }
 
+    // Catálogo oficial de tipos de treinamento do relatório. Ao entrar, traz a lista do servidor
+    // e guarda no aparelho, para o relatório de Treinamento abrir depois mesmo sem rede.
+    val tiposTreinamento = TiposTreinamentoNoApp.fonte(LocalContext.current)
+    LaunchedEffect(idDoUsuario) {
+        if (idDoUsuario != null) tiposTreinamento.atualizar()
+    }
+
     val usuarioDoAtendimento by AtendimentoNoApp.sessao.usuario.collectAsStateWithLifecycle()
     val rotaAtual = entrada?.destination?.route
     val abas = usuarioDoAtendimento?.let { abasPara(it) }.orEmpty()
@@ -179,19 +186,10 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
                 aoTocarNoSino = { navController.navigate(RotasNotificacoes.NOTIFICACOES) { launchSingleTop = true } },
             )
         }
-        // Registra a tela do relatório de resolução no grafo do app.
-        // TEMPORÁRIO: lista fictícia só para testar a tela em debug; a lista oficial virá da
-        // fonte ainda a definir no #57, e em release a lista segue vazia.
+        // Registra a tela do relatório de resolução no grafo do app, com o catálogo oficial de
+        // tipos de treinamento (GET /api/v1/tipos-treinamento, com cópia no aparelho).
         telaRelatorio(
-            opcoesTipoTreinamento = if (BuildConfig.DEBUG) {
-                listOf(
-                    OpcaoTipoTreinamento(1, "Tipo de exemplo A"),
-                    OpcaoTipoTreinamento(2, "Tipo de exemplo B"),
-                    OpcaoTipoTreinamento(3, "Tipo de exemplo C"),
-                )
-            } else {
-                emptyList()
-            },
+            fonteTiposTreinamento = tiposTreinamento,
             usuarioLogado = {
                 sessao?.usuario?.let {
                     // Conta ainda sem organização definida não conta como Netafim nem distribuidor.
