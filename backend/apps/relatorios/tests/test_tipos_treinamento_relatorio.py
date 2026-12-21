@@ -277,3 +277,150 @@ def test_reenviar_os_mesmos_tipos_depois_de_finalizar_nao_e_alteracao(
     assert resposta.status_code == 200, resposta.data
     assert resposta.data["tipos_treinamento"] == tipos
     assert linhas(banco_sql, treinamento) == [(tipos[0], True)]
+
+
+# ------------------------------------------------------------ assinaturas e troca de tipos
+# Os tipos fazem parte do que o especialista e o cliente assinaram, mas a fn_conteudo_hash do
+# banco não os enxerga e a versão do relatório não sobe em rascunho. Por isso quem invalida as
+# assinaturas quando o conjunto muda é a API (servicos._trocar_tipos_treinamento).
+def assinaturas(banco_sql, id_atendimento):
+    """Todas as assinaturas do atendimento, inclusive as excluídas: (tipo, está ativa?).
+
+    A ordem é determinística: por tipo de assinante e, dentro do tipo, a excluída (False) antes
+    da ativa (True). Não ordena por data de criação porque linhas gravadas na mesma transação
+    empatam nela (o now() do banco não muda dentro da transação).
+    """
+    return banco_sql.todos(
+        "select tipo_assinante, deletado_em is null from assinatura"
+        " where id_atendimento = %s order by tipo_assinante, (deletado_em is null)",
+        id_atendimento,
+    )
+
+
+def _assinado_com(api, treinamento, tecnico, tipos):
+    """Relatório em rascunho com os tipos dados, a evidência e as duas assinaturas já feitas.
+
+    Devolve o corpo do relatório e os campos de texto, para o PUT seguinte repetir o texto igual.
+    """
+    campos = {
+        "local_treinamento": "Fazenda Boa Vista",
+        "qtd_pessoas_treinadas": 8,
+        "conclusao_visita": "Treinamento realizado",
+    }
+    criado = put(api, treinamento, tecnico, tipos_treinamento=tipos, **campos)
+    assert criado.status_code == 201, criado.data
+    _preparar_para_finalizar(api, treinamento)
+    return criado.data, campos
+
+
+def _trocar_tipos(api, treinamento, tecnico, relatorio, campos, tipos):
+    return put(
+        api,
+        treinamento,
+        tecnico,
+        versao=relatorio["versao"],
+        id_relatorio=relatorio["id_relatorio"],
+        tipos_treinamento=tipos,
+        **campos,
+    )
+
+
+def test_trocar_os_tipos_depois_de_assinar_invalida_as_assinaturas(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    api = como(tecnico)
+    agro, prev = id_tipo("Agronômico"), id_tipo("Manutenção Preventiva")
+    relatorio, campos = _assinado_com(api, treinamento, tecnico, [agro])
+    assert assinaturas(banco_sql, treinamento) == [("cliente", True), ("especialista", True)]
+
+    trocado = _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [agro, prev])
+    assert trocado.status_code == 200, trocado.data
+    # As duas continuam no banco (exclusão lógica), mas nenhuma vale mais nem aparece na resposta.
+    assert assinaturas(banco_sql, treinamento) == [("cliente", False), ("especialista", False)]
+    assert trocado.data["assinaturas"] == []
+    assert api.get(url_relatorio(treinamento)).data["assinaturas"] == []
+
+    finalizar = api.post(f"{url_relatorio(treinamento)}/finalizar")
+    assert finalizar.status_code == 422
+    assert finalizar.data["codigo"] == "regra_de_negocio"
+    assert "assinatura do especialista (do conteúdo atual)" in finalizar.data["detail"]
+    assert "assinatura do cliente (do conteúdo atual)" in finalizar.data["detail"]
+
+
+def test_reenviar_o_mesmo_conjunto_depois_de_assinar_nao_invalida(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    """É o que a fila offline faz ao repetir o último PUT: sem mudança, nada a refazer."""
+    api = como(tecnico)
+    agro, prev = id_tipo("Agronômico"), id_tipo("Manutenção Preventiva")
+    relatorio, campos = _assinado_com(api, treinamento, tecnico, [agro, prev])
+
+    # Mesma lista, em outra ordem: continua sendo o mesmo conjunto.
+    repetido = _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [prev, agro])
+
+    assert repetido.status_code == 200, repetido.data
+    assert assinaturas(banco_sql, treinamento) == [("cliente", True), ("especialista", True)]
+    assert len(repetido.data["assinaturas"]) == 2
+    assert api.post(f"{url_relatorio(treinamento)}/finalizar").status_code == 200
+
+
+def test_refazer_as_assinaturas_depois_da_troca_permite_finalizar(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    api = como(tecnico)
+    agro, prev = id_tipo("Agronômico"), id_tipo("Manutenção Preventiva")
+    relatorio, campos = _assinado_com(api, treinamento, tecnico, [agro])
+    assert _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [prev]).status_code == 200
+
+    # Ids novos: as assinaturas antigas seguem no banco, só que excluídas.
+    assert assinar(api, treinamento, "especialista")[0].status_code == 201
+    assert assinar(api, treinamento, "cliente")[0].status_code == 201
+
+    finalizado = api.post(f"{url_relatorio(treinamento)}/finalizar")
+    assert finalizado.status_code == 200, finalizado.data
+    assert finalizado.data["tipos_treinamento"] == [prev]
+    assert len(finalizado.data["assinaturas"]) == 2
+    assert assinaturas(banco_sql, treinamento) == [
+        ("cliente", False),
+        ("cliente", True),
+        ("especialista", False),
+        ("especialista", True),
+    ]
+
+
+def test_desmarcar_e_marcar_o_mesmo_tipo_depois_de_assinar_invalida_a_cada_mudanca(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    api = como(tecnico)
+    agro, prev = id_tipo("Agronômico"), id_tipo("Manutenção Preventiva")
+    relatorio, campos = _assinado_com(api, treinamento, tecnico, [agro, prev])
+
+    # Desmarcar o tipo já é uma mudança do conjunto.
+    assert _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [agro]).status_code == 200
+    assert assinaturas(banco_sql, treinamento) == [("cliente", False), ("especialista", False)]
+
+    # Assinando de novo e marcando o mesmo tipo outra vez, o conjunto muda mais uma vez.
+    assert assinar(api, treinamento, "especialista")[0].status_code == 201
+    assert assinar(api, treinamento, "cliente")[0].status_code == 201
+    assert (
+        _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [agro, prev]).status_code == 200
+    )
+    assert [ativa for _, ativa in assinaturas(banco_sql, treinamento)] == [False] * 4
+
+    assert api.post(f"{url_relatorio(treinamento)}/finalizar").status_code == 422
+
+
+def test_trocar_os_tipos_depois_de_finalizar_continua_recusado_e_nao_toca_nas_assinaturas(
+    como, tecnico, treinamento, id_tipo, banco_sql
+):
+    api = como(tecnico)
+    agro, prev = id_tipo("Agronômico"), id_tipo("Manutenção Preventiva")
+    relatorio, campos = _finalizar_treinamento(api, treinamento, tecnico, [agro])
+
+    resposta = _trocar_tipos(api, treinamento, tecnico, relatorio, campos, [agro, prev])
+
+    # A migração 027 recusa; a API não invalida nada de um documento finalizado.
+    assert resposta.status_code == 422, resposta.data
+    assert "somente o Administrador Netafim" in resposta.data["detail"]
+    assert linhas(banco_sql, treinamento) == [(agro, True)]
+    assert assinaturas(banco_sql, treinamento) == [("cliente", True), ("especialista", True)]

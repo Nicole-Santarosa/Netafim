@@ -81,6 +81,9 @@ info:
     6. só depois de HTTP 200 em finalizar, alterar o atendimento para resolvido
        (contrato de atendimentos; o banco recusa resolvido sem relatório finalizado).
     Alterar o relatório após a assinatura invalida essa assinatura para a finalização.
+    Trocar o conjunto de `tipos_treinamento` de um relatório em rascunho também invalida: o PUT
+    exclui logicamente as assinaturas ativas do atendimento (especialista e cliente), que precisam
+    ser refeitas com novos ids. Reenviar o mesmo conjunto não invalida nada.
 
     Confirmação do registro dos metadados de evidência
     - HTTP 201 confirma a criação somente quando o corpo é válido, retorna o mesmo
@@ -929,7 +932,7 @@ x-decisoes:
   - 'Assinatura: `POST /assinaturas` é `multipart/form-data`, com a parte `dados` (`AssinaturaEntrada` em JSON) e a parte `imagem` (PNG até 2 MB, obrigatória em `desenho`). A `storage_key` é `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem é descartada.'
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
-  - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica.'
+  - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica. Trocar o conjunto num relatório em rascunho exclui as assinaturas ativas do atendimento, que precisam ser refeitas; reenviar o mesmo conjunto não invalida nada.'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
   - 'PDF gerado em segundo plano: link de 15 min proposto, a confirmar.'
