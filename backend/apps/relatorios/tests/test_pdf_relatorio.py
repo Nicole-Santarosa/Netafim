@@ -6,6 +6,8 @@ finalizado e todos os arquivos das evidências chegaram; cada versão tem o seu 
 
 import hashlib
 import io
+import json
+import logging
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
@@ -207,6 +209,87 @@ def test_alteracao_do_admin_gera_o_pdf_da_nova_versao(
     assert [p[0] for p in gravados] == [finalizado["versao"], alterado.data["versao"]]
     assert [s["versao"] for s in sinais_recebidos] == [p[0] for p in gravados]
     assert api.get(url_pdf(atendimento)).data["versao"] == alterado.data["versao"]
+
+
+# --------------------------------------------------------------------------- snapshots (jsonb)
+# O Django registra o jsonb como texto na conexão e o cursor direto de servicos devolve esse texto.
+# O banco_sql dos testes (psycopg puro) devolve dict e esconderia o problema: por isso estes testes
+# passam pela API, que lê pela conexão do Django, como em produção.
+SNAPSHOT_CLIENTE = {"nome": "Fazenda Santa Luzia Ltda", "telefone": "16999990000"}
+SNAPSHOT_PROPRIEDADE = {"nome_fazenda": "Sítio Boa Esperança", "localizacao": "Ribeirão Preto"}
+
+
+def definir_snapshots(banco_sql, atendimento, cliente, propriedade):
+    """Grava os snapshots do atendimento direto no banco; None grava NULL."""
+    banco_sql.executar(
+        "update atendimento set snapshot_cliente = %s::jsonb, snapshot_propriedade = %s::jsonb"
+        " where id_atendimento = %s",
+        None if cliente is None else json.dumps(cliente),
+        None if propriedade is None else json.dumps(propriedade),
+        atendimento,
+    )
+
+
+def test_snapshots_preenchidos_nao_travam_a_geracao_do_pdf(
+    como, tecnico, atendimento, banco_sql, sinais_recebidos
+):
+    definir_snapshots(banco_sql, atendimento, SNAPSHOT_CLIENTE, SNAPSHOT_PROPRIEDADE)
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+
+    # Se a leitura do snapshot falhasse, a geração seria engolida e a rota ficaria em 409.
+    assert api.get(url_pdf(atendimento)).status_code == 200
+    assert len(pdfs(banco_sql, atendimento)) == 1
+    assert len(sinais_recebidos) == 1
+
+
+def test_snapshot_anonimizado_ainda_gera_o_pdf(como, tecnico, atendimento, banco_sql):
+    # É o que a anonimização do cliente grava: um objeto sem nome, e a propriedade zerada.
+    definir_snapshots(banco_sql, atendimento, {"anonimizado": True}, None)
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+
+    assert api.get(url_pdf(atendimento)).status_code == 200
+    assert len(pdfs(banco_sql, atendimento)) == 1
+
+
+def test_dados_do_pdf_usa_o_nome_do_snapshot(como, tecnico, atendimento, banco_sql, monkeypatch):
+    definir_snapshots(banco_sql, atendimento, SNAPSHOT_CLIENTE, SNAPSHOT_PROPRIEDADE)
+    recebidos = []
+
+    def montar_falso(dados, ler_arquivo):
+        recebidos.append(dados)
+        return b"%PDF-falso"
+
+    # Só interessa o que a geração entrega ao montador: o texto do PDF não dá para ler dos bytes.
+    monkeypatch.setattr(pdf, "montar_pdf", montar_falso)
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+
+    [dados] = recebidos
+    assert dados["cliente"] == SNAPSHOT_CLIENTE["nome"]
+    assert dados["fazenda"] == SNAPSHOT_PROPRIEDADE["nome_fazenda"]
+
+
+def test_json_como_dict_aceita_dict_texto_e_nulo(caplog):
+    original = {"nome": "Fazenda"}
+    assert servicos._json_como_dict(original) == original
+    assert servicos._json_como_dict('{"nome": "Fazenda", "n": 1}') == {"nome": "Fazenda", "n": 1}
+    assert servicos._json_como_dict(None) == {}
+
+    # JSON válido que não é objeto não serve para quem chama .get: vira vazio, sem aviso.
+    for valor in ("[1, 2]", "42", '"texto"', "null"):
+        assert servicos._json_como_dict(valor) == {}
+    assert caplog.records == []
+
+    # Texto que não é JSON também vira vazio, com um aviso que não repete o conteúdo.
+    with caplog.at_level(logging.WARNING, logger=servicos.logger.name):
+        assert servicos._json_como_dict("isto não é json") == {}
+    assert len(caplog.records) == 1
+    assert "isto não é json" not in caplog.text
 
 
 # --------------------------------------------------------------------------- arquivo ausente

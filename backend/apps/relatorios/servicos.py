@@ -13,6 +13,7 @@ sempre como parâmetro (%s). Por isso o ``# noqa: S608``.
 """
 
 import hashlib
+import json
 import logging
 import re
 import tempfile
@@ -125,6 +126,28 @@ def _linhas(comando: str, *args) -> list[dict]:
 def _uma(comando: str, *args) -> dict | None:
     linhas = _linhas(comando, *args)
     return linhas[0] if linhas else None
+
+
+def _json_como_dict(valor) -> dict:
+    """Objeto JSON de uma coluna jsonb lida por cursor direto, sempre como ``dict``.
+
+    O Django registra o jsonb como texto na conexão (quem desserializa é o JSONField do ORM), e
+    as consultas deste módulo não passam pelo ORM: o cursor devolve o texto, e chamar ``.get``
+    nele daria ``AttributeError``. Aqui o valor vira dict se já for dict ou se for o texto de um
+    objeto JSON. Nulo, texto que não é JSON e JSON que não é objeto (lista, número, texto) viram
+    ``{}``: quem lê só procura chaves, e a falta delas já tem outro caminho. O texto inválido
+    deixa um aviso no log, sem o conteúdo, que pode ter dado pessoal.
+    """
+    if isinstance(valor, dict):
+        return valor
+    if isinstance(valor, str):
+        try:
+            lido = json.loads(valor)
+        except ValueError:
+            logger.warning("coluna jsonb com texto que não é JSON válido; usando vazio")
+            return {}
+        return lido if isinstance(lido, dict) else {}
+    return {}
 
 
 def _exigir_atendimento_visivel(id_atendimento) -> None:
@@ -744,8 +767,8 @@ def _dados_do_pdf(relatorio: dict) -> dict:
         " where a.id_atendimento = %s",
         id_atendimento,
     )
-    snapshot_cliente = atendimento["snapshot_cliente"] or {}
-    snapshot_propriedade = atendimento["snapshot_propriedade"] or {}
+    snapshot_cliente = _json_como_dict(atendimento["snapshot_cliente"])
+    snapshot_propriedade = _json_como_dict(atendimento["snapshot_propriedade"])
     # O RLS de usuario só mostra alguns nomes a cada perfil; quem não aparece fica de fora.
     especialistas = _linhas(
         "select u.nome, e.papel from relatorio_especialista e"
