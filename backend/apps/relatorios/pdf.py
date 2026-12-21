@@ -184,7 +184,16 @@ def _secao_evidencias(evidencias, ler_arquivo: LerArquivo, estilos) -> list:
     return partes
 
 
-def _secao_assinaturas(assinaturas, ler_arquivo: LerArquivo, estilos) -> list:
+def _secao_assinaturas(
+    assinaturas, ler_arquivo: LerArquivo, estilos, versao_do_relatorio: int | None = None
+) -> list:
+    """Seção de assinaturas: todas as ativas, cada uma com a versão do relatório em que foi feita.
+
+    Editar um relatório finalizado sobe a versão, mas as assinaturas continuam ativas e entram no
+    PDF novo. Sem a versão ao lado, o PDF novo pareceria assinado sobre o texto novo. Por isso,
+    quando a assinatura é de uma versão anterior à do PDF, o texto avisa que o relatório mudou
+    depois. Só números de versão entram nessas frases, nunca texto digitado pelo usuário.
+    """
     if not assinaturas:
         return []
     blocos = []
@@ -194,6 +203,20 @@ def _secao_assinaturas(assinaturas, ler_arquivo: LerArquivo, estilos) -> list:
             Paragraph(f"{quem}: {_texto(assinatura['nome_assinante'])}", estilos["rotulo"]),
             Paragraph(f"Assinado em {_texto(assinatura['data_hora'])}", estilos["texto"]),
         ]
+        # Registro sem a versão (dados montados à mão): não há o que afirmar, então nada é escrito.
+        versao_assinada = assinatura.get("versao_relatorio_assinada")
+        if versao_assinada is not None:
+            linhas.append(
+                Paragraph(f"Assinada na versão {versao_assinada} do relatório", estilos["texto"])
+            )
+            if versao_do_relatorio is not None and versao_assinada < versao_do_relatorio:
+                linhas.append(
+                    Paragraph(
+                        "O relatório foi alterado depois desta assinatura e está na versão "
+                        f"{versao_do_relatorio}",
+                        estilos["texto"],
+                    )
+                )
         if assinatura["forma_assinatura"] == "desenho" and assinatura["storage_key"]:
             desenho = _imagem(ler_arquivo(assinatura["storage_key"]), 7 * cm, 3 * cm, foto=False)
             if desenho is not None:
@@ -272,7 +295,9 @@ def montar_pdf(dados: dict, ler_arquivo: LerArquivo) -> bytes:
             partes.append(Spacer(1, 6))
 
     partes += _secao_evidencias(dados.get("evidencias", []), ler_arquivo, estilos)
-    partes += _secao_assinaturas(dados.get("assinaturas", []), ler_arquivo, estilos)
+    partes += _secao_assinaturas(
+        dados.get("assinaturas", []), ler_arquivo, estilos, dados.get("versao")
+    )
 
     saida = io.BytesIO()
     documento = SimpleDocTemplate(

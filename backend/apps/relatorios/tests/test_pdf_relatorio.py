@@ -398,6 +398,119 @@ def test_link_so_serve_chave_no_formato_exato_do_pdf(
     assert resposta.status_code == 404
 
 
+# --------------------------------------------------------------------------- versão das assinaturas
+# Quando o Netafim Admin edita um relatório finalizado a versão sobe, mas as assinaturas continuam
+# ativas e entram no PDF novo. Cada uma diz em que versão foi feita, para o PDF novo não parecer
+# assinado sobre o texto novo. Nada é escondido nem invalidado.
+def _textos_da_secao(partes):
+    """Texto simples de todos os parágrafos da seção, inclusive os dos blocos agrupados."""
+    textos = []
+    for parte in partes:
+        if hasattr(parte, "_content"):
+            textos += _textos_da_secao(parte._content)
+        elif hasattr(parte, "getPlainText"):
+            textos.append(parte.getPlainText())
+    return textos
+
+
+def _assinatura_da_versao(versao_assinada):
+    assinatura = {
+        "tipo_assinante": "cliente",
+        "nome_assinante": "Ana Souza",
+        "forma_assinatura": "nome_digitado",
+        "data_hora": None,
+        "storage_key": None,
+    }
+    if versao_assinada is not None:
+        assinatura["versao_relatorio_assinada"] = versao_assinada
+    return assinatura
+
+
+def _secao(assinatura, versao_do_relatorio):
+    partes = pdf._secao_assinaturas(
+        [assinatura], lambda chave: None, pdf._estilos(), versao_do_relatorio
+    )
+    return "\n".join(_textos_da_secao(partes))
+
+
+def test_secao_de_assinaturas_mostra_a_versao_assinada():
+    texto = _secao(_assinatura_da_versao(2), versao_do_relatorio=2)
+
+    assert "Assinada na versão 2 do relatório" in texto
+    assert "foi alterado depois" not in texto
+
+
+def test_secao_de_assinaturas_avisa_quando_a_assinatura_e_de_versao_anterior():
+    texto = _secao(_assinatura_da_versao(1), versao_do_relatorio=2)
+
+    assert "Assinada na versão 1 do relatório" in texto
+    assert "O relatório foi alterado depois desta assinatura e está na versão 2" in texto
+
+
+def test_secao_de_assinaturas_sem_a_versao_assinada_nao_escreve_nada_sobre_versao():
+    # Quem monta os dados à mão (ou um registro antigo) pode não trazer a chave: o desenho tolera.
+    texto = _secao(_assinatura_da_versao(None), versao_do_relatorio=2)
+
+    assert "Ana Souza" in texto
+    assert "versão" not in texto
+
+
+def test_pdf_da_nova_versao_leva_as_assinaturas_com_a_versao_em_que_foram_feitas(
+    como, tecnico, netafim_admin, atendimento, banco_sql, monkeypatch
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizado = finalizar(api, atendimento).data
+    pdf_da_primeira_versao = pdfs(banco_sql, atendimento)
+    assert len(pdf_da_primeira_versao) == 1
+
+    recebidos = []
+    montar_original = pdf.montar_pdf
+
+    def capturar(dados, ler_arquivo):
+        recebidos.append(dados)
+        return montar_original(dados, ler_arquivo)
+
+    textos_das_assinaturas = []
+    secao_original = pdf._secao_assinaturas
+
+    def capturar_secao(*args, **kwargs):
+        partes = secao_original(*args, **kwargs)
+        textos_das_assinaturas.append("\n".join(_textos_da_secao(partes)))
+        return partes
+
+    monkeypatch.setattr(pdf, "montar_pdf", capturar)
+    monkeypatch.setattr(pdf, "_secao_assinaturas", capturar_secao)
+    alterado = como(netafim_admin).put(
+        url_relatorio(atendimento),
+        {
+            "id_relatorio": finalizado["id_relatorio"],
+            "versao": finalizado["versao"],
+            "conclusao_visita": "Filtro trocado na segunda visita",
+        },
+        format="json",
+    )
+    assert alterado.status_code == 200, alterado.data
+
+    # A geração da nova versão recebeu as duas assinaturas, ainda marcadas com a versão antiga.
+    [dados] = recebidos
+    assert dados["versao"] == alterado.data["versao"] > finalizado["versao"]
+    assert len(dados["assinaturas"]) == 2
+    assert {a["versao_relatorio_assinada"] for a in dados["assinaturas"]} == {finalizado["versao"]}
+    no_banco = banco_sql.todos(
+        "select versao_relatorio_assinada from assinatura where id_atendimento = %s", atendimento
+    )
+    assert {linha[0] for linha in no_banco} == {finalizado["versao"]}
+
+    # E o texto que entrou no PDF novo diz isso: assinada na versão antiga, relatório já na nova.
+    [texto] = textos_das_assinaturas
+    assert texto.count(f"Assinada na versão {finalizado['versao']} do relatório") == 2
+    assert f"está na versão {alterado.data['versao']}" in texto
+
+    # O PDF da primeira versão continua registrado, com o mesmo arquivo e o mesmo hash.
+    assert pdfs(banco_sql, atendimento)[0] == pdf_da_primeira_versao[0]
+
+
 # --------------------------------------------------------------------------- arquivo indisponível
 # O registro de relatorio_pdf existe, mas o arquivo sumiu ou não bate com o hash gravado. O PDF de
 # uma versão não é refeito (o app só insere em relatorio_pdf e o rodapé leva a hora da geração),
