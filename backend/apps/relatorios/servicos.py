@@ -214,7 +214,7 @@ def _tipos_treinamento(id_atendimento) -> list[int]:
     ]
 
 
-def _trocar_tipos_treinamento(id_atendimento, ids: list[int]) -> None:
+def _trocar_tipos_treinamento(id_atendimento, ids: list[int], status_relatorio: str) -> None:
     """Grava o conjunto de tipos de treinamento do atendimento, como o especialista confirmou.
 
     O conjunto é único por atendimento (decisão do grupo, migração 027): a abertura grava os
@@ -222,6 +222,9 @@ def _trocar_tipos_treinamento(id_atendimento, ids: list[int]) -> None:
     treinamento ministrado. Tipo desmarcado recebe exclusão lógica; marcar de novo reativa a
     mesma linha, sem duplicar a chave (id_atendimento, id_tipo_treinamento). Quem pode gravar
     é o RLS (app_atendimento_operavel); depois da finalização, a 027 recusa a mudança.
+
+    ``status_relatorio`` é o status do relatório que está sendo salvo: só em rascunho a troca do
+    conjunto invalida as assinaturas (veja o comentário no ponto em que isso acontece).
     """
     if ids:
         motivo = _uma("select motivo from atendimento where id_atendimento = %s", id_atendimento)
@@ -247,6 +250,22 @@ def _trocar_tipos_treinamento(id_atendimento, ids: list[int]) -> None:
     if not desmarcados and not novos:
         return
     with connection.cursor() as cursor:
+        # Os tipos fazem parte do que foi assinado: quem assina atesta o treinamento que está no
+        # relatório, e o tipo ministrado é um dos pontos desse treinamento. Só que a
+        # fn_conteudo_hash do banco calcula o hash apenas com os campos de texto do relatório,
+        # e a versão não sobe enquanto ele é rascunho. Sem este passo, daria para assinar, trocar
+        # só os tipos e finalizar com assinaturas que não cobrem mais o conteúdo. Por isso a
+        # troca real do conjunto exclui (logicamente) as assinaturas ativas do atendimento, as
+        # do especialista e as do cliente, e elas precisam ser refeitas. Chegar aqui já quer
+        # dizer que o conjunto mudou: reenviar o mesmo (o aparelho repete o último PUT da fila
+        # offline) sai pelo retorno de cima e não invalida nada. Depois de finalizado não agimos:
+        # o documento é protegido pela 026 e pela 027, e a edição passa só pelo Netafim Admin.
+        if status_relatorio != "finalizado":
+            cursor.execute(
+                "update assinatura set deletado_em = now()"
+                " where id_atendimento = %s and deletado_em is null",
+                [id_atendimento],
+            )
         if desmarcados:
             cursor.execute(
                 "update atendimento_tipo_treinamento set deletado_em = now()"
@@ -385,7 +404,7 @@ def salvar_relatorio(
         if "especialistas" in dados:
             _trocar_especialistas(criado, dados["especialistas"], usuario)
         if "tipos_treinamento" in dados:
-            _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"])
+            _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"], criado["status"])
         return _completo(criado), True
 
     if str(atual["id_relatorio"]) != str(dados["id_relatorio"]):
@@ -406,7 +425,7 @@ def salvar_relatorio(
     if "especialistas" in dados:
         _trocar_especialistas(atual, dados["especialistas"], usuario)
     if "tipos_treinamento" in dados:
-        _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"])
+        _trocar_tipos_treinamento(id_atendimento, dados["tipos_treinamento"], atual["status"])
     if atual["status"] == "finalizado":
         gerar_pdf_se_pronto(id_atendimento, transacao)
     return _completo(_relatorio_do_atendimento(id_atendimento)), False
