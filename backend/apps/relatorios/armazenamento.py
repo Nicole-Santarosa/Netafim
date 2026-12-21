@@ -59,8 +59,10 @@ def apagar(chave: str) -> None:
 
 # ------------------------------------------------------------------ link temporário
 # Enquanto o arquivo fica numa pasta local, o link temporário é uma rota da própria API com um
-# token assinado pela SECRET_KEY (chave, nome do arquivo e hora de emissão). Com o Object
-# Storage definitivo, estas duas funções passam a devolver a URL pré-assinada do provedor.
+# token assinado pela SECRET_KEY (chave, nome do arquivo, hash esperado e hora de emissão). O
+# hash vai no token porque a rota do download não consulta o banco: é com ele que ela confere
+# que o arquivo entregue é o que foi gerado. Com o Object Storage definitivo, estas duas
+# funções passam a devolver a URL pré-assinada do provedor.
 _SAL_DO_LINK = "relatorios.link-temporario"
 
 
@@ -68,17 +70,26 @@ def validade_do_link() -> timedelta:
     return timedelta(minutes=settings.RELATORIO_PDF_LINK_MINUTOS)
 
 
-def token_do_link(chave: str, nome_arquivo: str) -> str:
-    return signing.dumps({"chave": chave, "nome": nome_arquivo}, salt=_SAL_DO_LINK)
+def token_do_link(chave: str, nome_arquivo: str, hash_arquivo: str) -> str:
+    """Token do link: chave, nome do arquivo e o SHA-256 que o conteúdo precisa ter."""
+    dados = {"chave": chave, "nome": nome_arquivo, "hash": hash_arquivo}
+    return signing.dumps(dados, salt=_SAL_DO_LINK)
 
 
-def ler_token_do_link(token: str) -> tuple[str, str] | None:
-    """Chave e nome do arquivo de um token ainda válido; ``None`` se expirou ou foi alterado."""
+def ler_token_do_link(token: str) -> tuple[str, str, str] | None:
+    """Chave, nome e hash de um token ainda válido.
+
+    Devolve ``None`` se o token expirou, foi alterado ou não traz o hash. Token sem hash é o de um
+    link emitido antes de o hash entrar no payload: aceitá-lo entregaria o arquivo sem conferir a
+    integridade, então ele é tratado como inválido e o aparelho pede um link novo.
+    """
     try:
         dados = signing.loads(token, salt=_SAL_DO_LINK, max_age=validade_do_link())
     except signing.BadSignature:  # inclui SignatureExpired
         return None
-    return dados["chave"], dados["nome"]
+    if "hash" not in dados:
+        return None
+    return dados["chave"], dados["nome"], dados["hash"]
 
 
 def expiracao_do_link(agora: datetime) -> datetime:

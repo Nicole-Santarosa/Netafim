@@ -5,8 +5,10 @@ ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autentica�
 transação da requisição (ATOMIC_REQUESTS).
 """
 
+import hashlib
 import io
 import json
+import logging
 from urllib.parse import urlencode
 
 from django.db.transaction import non_atomic_requests
@@ -22,6 +24,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.relatorios import armazenamento, servicos
+from apps.relatorios.excecoes import PdfIndisponivel
 from apps.relatorios.serializers import (
     AssinaturaEntradaSerializer,
     AssinaturaSerializer,
@@ -32,6 +35,8 @@ from apps.relatorios.serializers import (
     RelatorioSerializer,
     TipoTreinamentoSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _criado_ou_ok(criado: bool) -> int:
@@ -187,11 +192,14 @@ class PdfDoRelatorioView(_ViewQueGravaArquivo):
         responses={
             200: RelatorioPdfSerializer,
             409: OpenApiResponse(description="pdf_em_geracao"),
+            503: OpenApiResponse(description="pdf_indisponivel"),
         },
     )
     def get(self, request, id_atendimento):
         registro, nome = servicos.obter_pdf(id_atendimento, self.transacao)
-        token = armazenamento.token_do_link(registro["storage_key"], nome)
+        token = armazenamento.token_do_link(
+            registro["storage_key"], nome, registro["hash_arquivo"].strip()
+        )
         url = request.build_absolute_uri(
             f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}"
         )
@@ -205,8 +213,9 @@ class PdfDoRelatorioView(_ViewQueGravaArquivo):
 
 class ArquivoDoPdfView(APIView):
     """Download pelo link temporário. Sem JWT: quem tem o link baixa até ele expirar, como numa
-    URL pré-assinada. O token não leva nada além da chave e do nome do arquivo, e expira no
-    tempo de RELATORIO_PDF_LINK_MINUTOS. Não consulta o banco."""
+    URL pré-assinada. O token não leva nada além da chave, do nome e do hash do arquivo, e expira
+    no tempo de RELATORIO_PDF_LINK_MINUTOS. Não consulta o banco: a integridade é conferida
+    contra o hash do próprio token."""
 
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -217,6 +226,7 @@ class ArquivoDoPdfView(APIView):
         responses={
             (200, "application/pdf"): OpenApiResponse(description="O PDF."),
             404: OpenApiResponse(description="Link inválido ou expirado."),
+            503: OpenApiResponse(description="pdf_indisponivel"),
         },
     )
     def get(self, request):
@@ -225,11 +235,17 @@ class ArquivoDoPdfView(APIView):
         # só entrega PDF de relatório, então a chave precisa ter o formato exato.
         if lido is None or not servicos.chave_e_de_pdf_do_relatorio(lido[0]):
             raise Http404("Link inválido ou expirado.")
-        chave, nome = lido
+        chave, nome, hash_esperado = lido
+        # Link válido e arquivo que não pode ser entregue (sumiu ou não é o que foi gerado): não
+        # é link inválido, então não é 404, e nenhum byte sai.
         try:
             conteudo = armazenamento.ler(chave)
         except OSError:
-            raise Http404("Link inválido ou expirado.") from None
+            logger.error("PDF do link ausente no armazenamento: storage_key=%s", chave)
+            raise PdfIndisponivel() from None
+        if hashlib.sha256(conteudo).hexdigest() != hash_esperado:
+            logger.error("PDF do link não bate com o hash gravado: storage_key=%s", chave)
+            raise PdfIndisponivel()
         resposta = FileResponse(
             io.BytesIO(conteudo), content_type="application/pdf", as_attachment=True, filename=nome
         )

@@ -34,6 +34,7 @@ from apps.relatorios.excecoes import (
     ConflitoDeVersao,
     Duplicado,
     PdfEmGeracao,
+    PdfIndisponivel,
     SemPermissao,
     TipoDeArquivoDiferente,
 )
@@ -885,7 +886,8 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
     404 se o atendimento não é visível ou o relatório não existe ou não foi finalizado; 409
     ``pdf_em_geracao`` se ainda falta arquivo de evidência ou a geração falhou (inclusive por
     arquivo que sumiu do armazenamento). Se o PDF não tiver sido gerado antes (por exemplo, uma
-    falha na finalização), esta chamada tenta de novo.
+    falha na finalização), esta chamada tenta de novo. 503 ``pdf_indisponivel`` se o PDF está
+    registrado mas o arquivo dele não está no armazenamento: o PDF de uma versão não é refeito.
     """
     _exigir_atendimento_visivel(id_atendimento)
     relatorio = _relatorio_do_atendimento(id_atendimento)
@@ -896,6 +898,15 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
         gerado = gerar_pdf_se_pronto(id_atendimento, transacao)
     if gerado is None:
         raise PdfEmGeracao()
+    # O registro de relatorio_pdf fica no banco, mas o arquivo mora fora dele. Sem esta conferência
+    # a rota responderia 200 com um link que depois daria erro.
+    if not armazenamento.existe(gerado["storage_key"]):
+        logger.error(
+            "PDF registrado sem arquivo no armazenamento: id_relatorio_pdf=%s storage_key=%s",
+            gerado["id_relatorio_pdf"],
+            gerado["storage_key"],
+        )
+        raise PdfIndisponivel()
     protocolo = _uma(
         "select numero_protocolo from atendimento where id_atendimento = %s", id_atendimento
     )["numero_protocolo"]
@@ -922,7 +933,7 @@ def ler_pdf(id_relatorio_pdf: int) -> bytes:
     """Bytes do PDF, para anexar no e-mail ou mandar como documento no WhatsApp.
 
     Confere o SHA-256 gravado; ``NotFound`` se o registro não existe ou o RLS não deixa ver, e
-    ``ValueError`` se o arquivo guardado não bate com o hash.
+    ``ValueError`` se o arquivo guardado não bate com o hash ou não está no armazenamento.
     """
     registro = _uma(
         "select storage_key, hash_arquivo from relatorio_pdf where id_relatorio_pdf = %s",
@@ -930,7 +941,12 @@ def ler_pdf(id_relatorio_pdf: int) -> bytes:
     )
     if registro is None:
         raise NotFound("PDF do relatório não encontrado.")
-    conteudo = armazenamento.ler(registro["storage_key"])
+    try:
+        conteudo = armazenamento.ler(registro["storage_key"])
+    except FileNotFoundError:
+        raise ValueError(
+            f"o arquivo do PDF {id_relatorio_pdf} não foi encontrado no armazenamento"
+        ) from None
     if hashlib.sha256(conteudo).hexdigest() != registro["hash_arquivo"].strip():
         raise ValueError(f"o arquivo do PDF {id_relatorio_pdf} não bate com o hash gravado")
     return conteudo

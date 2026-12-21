@@ -266,6 +266,11 @@ paths:
         - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto
           (falta arquivo de evidência, um arquivo já enviado não foi encontrado no armazenamento
           ou a geração falhou). O aparelho tenta de novo depois.
+        - 503 `pdf_indisponivel` se o PDF já foi gerado e está registrado, mas o arquivo dele não
+          está no armazenamento. Não é o caso do 409: o PDF de uma versão não é refeito, então
+          repetir a chamada não resolve até o arquivo ser restaurado no servidor. O aparelho não
+          deve repetir a chamada em laço; basta avisar que o PDF está indisponível e deixar o
+          usuário tentar de novo mais tarde.
       responses:
         '200':
           description: PDF disponível.
@@ -283,6 +288,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErroRegra'
+        '503':
+          description: '`pdf_indisponivel`: o PDF está registrado, mas o arquivo não está disponível no momento.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
   /api/v1/relatorios/pdf/arquivo:
     get:
       operationId: v1_relatorio_pdf_arquivo_retrieve
@@ -296,6 +307,11 @@ paths:
 
         - 404 se o token é inválido, foi alterado ou expirou: peça um link novo. A rota só entrega
           PDF de relatório; um token com a chave de qualquer outro arquivo também recebe 404.
+        - 503 `pdf_indisponivel` se o token é válido, mas o arquivo não está no armazenamento ou o
+          SHA-256 do conteúdo não bate com o `hash_arquivo` gravado: o link só vale se o hash do
+          arquivo bate com o gravado, e nenhum byte é entregue. O PDF não é refeito, então o
+          aparelho não deve repetir a chamada em laço. O token emitido antes de o hash entrar no
+          link recebe 404.
       security: []
       parameters:
       - name: token
@@ -313,6 +329,12 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: '`pdf_indisponivel`: o arquivo do PDF não está disponível ou não bate com o hash gravado.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
   /api/v1/atendimentos/{id_atendimento}/evidencias:
     parameters:
     - $ref: '#/components/parameters/IdAtendimento'

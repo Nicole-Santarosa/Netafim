@@ -68,6 +68,24 @@ class ArquivoDoRelatorioAusente(ErroRegra):
         )
 
 
+class PdfIndisponivel(ErroRegra):
+    """O PDF está registrado, mas o arquivo não pode ser entregue: sumiu ou não bate com o hash.
+
+    Não é o caso de ``PdfEmGeracao``. Lá o PDF ainda vai ser gerado e vale tentar de novo; aqui ele
+    já foi gerado e não será refeito (o PDF de uma versão é gravado uma vez, e o rodapé leva a hora
+    da geração, então o arquivo novo teria outro hash). Repetir a chamada não resolve: é preciso
+    restaurar o arquivo no armazenamento.
+    """
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def __init__(self):
+        super().__init__(
+            "pdf_indisponivel",
+            "O PDF do relatório está registrado, mas o arquivo não está disponível no momento.",
+        )
+
+
 class PdfEmGeracao(ErroRegra):
     def __init__(self):
         super().__init__(

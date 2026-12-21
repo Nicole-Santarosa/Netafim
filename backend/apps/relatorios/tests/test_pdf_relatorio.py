@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 import pytest
+from django.core import signing
 from django.db import transaction
 from PIL import Image
 from rest_framework.exceptions import NotFound
@@ -36,6 +37,11 @@ def _imagem(formato: str, cor: str, tamanho=(2400, 1800)) -> bytes:
 
 FOTO = _imagem("JPEG", "green")
 DESENHO = _imagem("PNG", "white", (600, 200))
+
+
+# Hash de 64 caracteres que não pertence a arquivo nenhum: os testes de link que usam este valor
+# são barrados antes de o hash ser comparado, pela chave ou pelo token.
+HASH_QUALQUER = "0" * 64
 
 
 def url_pdf(id_atendimento):
@@ -362,9 +368,9 @@ def test_link_alterado_ou_expirado_responde_404(como, tecnico, atendimento, api,
 def test_link_nao_serve_arquivo_fora_dos_pdfs(api, _armazenamento_temporario):
     (_armazenamento_temporario / "evidencias").mkdir(parents=True)
     (_armazenamento_temporario / "evidencias" / "x").write_bytes(b"foto")
-    token = armazenamento.token_do_link("evidencias/x", "x.pdf")
+    token = armazenamento.token_do_link("evidencias/x", "x.pdf", HASH_QUALQUER)
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
-    token = armazenamento.token_do_link("relatorios/nao-existe.pdf", "x.pdf")
+    token = armazenamento.token_do_link("relatorios/nao-existe.pdf", "x.pdf", HASH_QUALQUER)
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
 
 
@@ -387,8 +393,93 @@ def test_link_so_serve_chave_no_formato_exato_do_pdf(
     arquivo = _armazenamento_temporario / gravado_em
     arquivo.parent.mkdir(parents=True)
     arquivo.write_bytes(b"conteudo reservado")
-    token = armazenamento.token_do_link(chave, "x.pdf")
+    token = armazenamento.token_do_link(chave, "x.pdf", HASH_QUALQUER)
     resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}")
+    assert resposta.status_code == 404
+
+
+# --------------------------------------------------------------------------- arquivo indisponível
+# O registro de relatorio_pdf existe, mas o arquivo sumiu ou não bate com o hash gravado. O PDF de
+# uma versão não é refeito (o app só insere em relatorio_pdf e o rodapé leva a hora da geração),
+# então a resposta é 503 pdf_indisponivel, e nunca pdf_em_geracao, que pede para tentar de novo.
+def _apagar_o_pdf(banco_sql, atendimento, armazenamento_temporario):
+    [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
+    arquivo = armazenamento_temporario / chave
+    arquivo.unlink()
+    return arquivo
+
+
+def test_registro_existente_com_arquivo_ausente_nao_entrega_link(
+    como, tecnico, atendimento, banco_sql, _armazenamento_temporario, caplog
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+    registro_antes = pdfs(banco_sql, atendimento)
+    _apagar_o_pdf(banco_sql, atendimento, _armazenamento_temporario)
+
+    with caplog.at_level(logging.ERROR, logger="apps.relatorios.servicos"):
+        resposta = api.get(url_pdf(atendimento))
+
+    assert resposta.status_code == 503
+    assert resposta.data["codigo"] == "pdf_indisponivel"
+    assert "url" not in resposta.data
+    # Nada foi regerado: o registro é o mesmo e o arquivo continua faltando.
+    assert pdfs(banco_sql, atendimento) == registro_antes
+    assert list((_armazenamento_temporario / "relatorios").rglob("*.pdf")) == []
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_download_nao_entrega_pdf_com_hash_diferente_do_gravado(
+    como, tecnico, atendimento, banco_sql, api, _armazenamento_temporario, caplog
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    finalizar(tecnico_api, atendimento)
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.status_code == 200, lido.data
+    [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
+    (_armazenamento_temporario / chave).write_bytes(b"%PDF-adulterado")
+
+    with caplog.at_level(logging.ERROR, logger="apps.relatorios.views"):
+        baixado = baixar(api, lido.data["url"])
+
+    assert baixado.status_code == 503
+    assert baixado.data["codigo"] == "pdf_indisponivel"
+    assert b"%PDF-adulterado" not in baixado.content
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_download_com_arquivo_ausente_depois_do_link_responde_indisponivel(
+    como, tecnico, atendimento, banco_sql, api, _armazenamento_temporario
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    finalizar(tecnico_api, atendimento)
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.status_code == 200, lido.data
+    _apagar_o_pdf(banco_sql, atendimento, _armazenamento_temporario)
+
+    baixado = baixar(api, lido.data["url"])
+
+    assert baixado.status_code == 503
+    assert baixado.data["codigo"] == "pdf_indisponivel"
+
+
+def test_link_emitido_antes_do_hash_e_recusado(
+    como, tecnico, atendimento, banco_sql, api, _armazenamento_temporario
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    finalizar(tecnico_api, atendimento)
+    [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
+    # O PDF existe e a chave é a certa: só falta o hash no token, que é o formato antigo.
+    token_antigo = signing.dumps(
+        {"chave": chave, "nome": "relatorio.pdf"}, salt="relatorios.link-temporario"
+    )
+
+    resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token_antigo})}")
+
     assert resposta.status_code == 404
 
 
@@ -436,6 +527,22 @@ def test_pdf_mais_recente_e_ler_pdf(como, tecnico, atendimento, _armazenamento_t
             servicos.ler_pdf(registro["id_relatorio_pdf"])
         with pytest.raises(NotFound):
             servicos.ler_pdf(registro["id_relatorio_pdf"] + 1000)
+
+
+def test_ler_pdf_com_arquivo_ausente_levanta_value_error(
+    como, tecnico, atendimento, _armazenamento_temporario
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+
+    with transaction.atomic():
+        contexto.definir_ator(tecnico.pk)
+        registro = servicos.pdf_mais_recente(atendimento)
+        (_armazenamento_temporario / registro["storage_key"]).unlink()
+        # Mesma família de falha do hash que não bate: quem chama trata um só tipo de erro.
+        with pytest.raises(ValueError, match="não foi encontrado"):
+            servicos.ler_pdf(registro["id_relatorio_pdf"])
 
 
 # --------------------------------------------------------------------------- desenho
