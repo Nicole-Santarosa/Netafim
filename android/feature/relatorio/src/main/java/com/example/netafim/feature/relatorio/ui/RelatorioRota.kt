@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.netafim.feature.relatorio.data.EvidenciaArmazenamentoLocal
 import com.example.netafim.feature.relatorio.data.FonteTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
@@ -49,6 +51,8 @@ fun RelatorioRota(
     // Catálogo oficial de tipos de treinamento, entregue por quem usa o módulo; o módulo não
     // define nenhum tipo nem id. Sem fonte, o catálogo fica indisponível.
     fonteTiposTreinamento: FonteTiposTreinamento? = null,
+    // Ids dos tipos solicitados na abertura do atendimento (ponto de partida do relatório).
+    tiposTreinamentoDaAbertura: suspend (idAtendimento: String) -> List<Int> = { emptyList() },
     usuarioLogado: UsuarioDoRelatorio? = null,
     // Técnico atribuído ao atendimento; nulo quando não há nenhum.
     idTecnicoResponsavel: Int? = null
@@ -86,8 +90,22 @@ fun RelatorioRota(
                 dataConclusao = dataConclusao,
                 motivoCodigo = motivoCodigo
             )
+            if (idAtendimento.isNotBlank()) {
+                // Traz o rascunho gravado no aparelho, se houver (app fechado no meio do
+                // preenchimento). Depois, os tipos da abertura entram só se não houver rascunho
+                // gravado: com um rascunho recuperado, mesmo de seleção vazia, vale o que a
+                // pessoa deixou.
+                // Se a leitura falhar, o ViewModel bloqueia o salvamento automático (para não
+                // apagar um rascunho que existe e não pôde ser lido) e não aplica os tipos da
+                // abertura; a tela segue com o aviso visível.
+                viewModel.carregarRascunhoExistente(idAtendimento).join()
+                viewModel.definirTiposDaAbertura(tiposTreinamentoDaAbertura(idAtendimento))
+            }
         }
     }
+
+    // App em segundo plano (ou fechado): grava o rascunho como está.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.salvarRascunho() }
 
     val context = LocalContext.current
     val armazenamento = remember(context) { EvidenciaArmazenamentoLocal(context) }
@@ -228,6 +246,7 @@ fun RelatorioRota(
                         onDescricaoConstatacoesChange = viewModel::atualizarDescricaoConstatacoes,
                         catalogoTiposTreinamento = state.catalogoTiposTreinamento,
                         onTipoTreinamentoChange = viewModel::alternarTipoTreinamento,
+                        onConfirmarTiposTreinamento = viewModel::confirmarTiposTreinamento,
                         onLocalTreinamentoChange = viewModel::atualizarLocalTreinamento,
                         onQtdPessoasTreinadasChange = viewModel::atualizarQtdPessoasTreinadas,
                         onCapturarFotoConstatacao = onCapturarFotoConstatacao,

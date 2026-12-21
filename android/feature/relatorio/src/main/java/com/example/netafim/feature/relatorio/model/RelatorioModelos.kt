@@ -307,6 +307,10 @@ data class RelatorioRascunho(
     // Ids dos tipos de treinamento marcados. Um atendimento aceita vários tipos (tabela
     // atendimento_tipo_treinamento), por isso é um conjunto e não um texto livre.
     val tiposTreinamentoIds: Set<Int> = emptySet(),
+    // Verdadeiro quando o especialista confirmou os tipos marcados: marcando ou desmarcando um
+    // tipo, ou no botão de confirmar. Os tipos que vêm da abertura chegam sem confirmação, porque
+    // o que for gravado na finalização vale como o treinamento ministrado.
+    val tiposTreinamentoConfirmados: Boolean = false,
     val localTreinamento: String = "",
     val qtdPessoasTreinadas: String = "",
     val descricaoConstatacoes: String = "",
@@ -346,7 +350,16 @@ data class RelatorioUiState(
     val idResponsavel: Int? = null,
     // Verdadeiro quando não há técnico e o usuário logado não pode assumir o lugar dele: o
     // atendimento fica sem responsável, e a tela explica por quê.
-    val semResponsavel: Boolean = false
+    val semResponsavel: Boolean = false,
+    // Verdadeiro quando existe um rascunho gravado para o atendimento, mesmo que a seleção de tipos
+    // de treinamento esteja vazia. Serve para os tipos da abertura entrarem só quando não existe
+    // rascunho: um rascunho com a seleção vazia é uma escolha do especialista e não pode ser
+    // refeito a cada vez que a tela abre.
+    val rascunhoRecuperado: Boolean = false,
+    // Fica ligado enquanto a leitura do rascunho gravado está em andamento ou quando ela falhou,
+    // para o salvamento automático não gravar o estado inicial por cima de um rascunho que existe
+    // e não pôde ser lido.
+    val salvamentoAutomaticoBloqueado: Boolean = false
 ) {
     // Etapas que este relatório percorre, conforme o motivo (ver etapasDoRelatorio).
     val etapas: List<EtapaRelatorio>

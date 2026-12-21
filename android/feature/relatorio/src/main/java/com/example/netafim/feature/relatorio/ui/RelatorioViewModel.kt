@@ -17,25 +17,35 @@ import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import com.example.netafim.feature.relatorio.model.UsuarioDoRelatorio
 import com.example.netafim.feature.relatorio.model.etapasDoRelatorio
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.util.UUID
 
 class RelatorioViewModel(
     private val repositorio: RelatorioRepositorio,
     private val escopoAssincrono: CoroutineScope? = null,
     private val verificadorArquivo: (String?) -> Boolean = ValidadorRelatorio::arquivoValidoPadrao,
     // Relógio injetável para que os testes controlem a hora da captura da assinatura.
-    private val relogio: () -> Instant = { Instant.now() }
+    private val relogio: () -> Instant = { Instant.now() },
+    // Gera o idRelatorio (UUID do aparelho, que vai no PUT da API). Injetável para os testes.
+    private val gerarIdRelatorio: () -> String = { UUID.randomUUID().toString() }
 ) : ViewModel() {
 
     private fun scope(): CoroutineScope = escopoAssincrono ?: viewModelScope
 
     private val _uiState = MutableStateFlow(RelatorioUiState())
     val uiState: StateFlow<RelatorioUiState> = _uiState.asStateFlow()
+
+    // Leitura do rascunho gravado que está em andamento. Guardada para poder ser cancelada quando
+    // outra leitura começa ou quando um relatório novo é iniciado: o resultado de uma leitura
+    // antiga não pode ser aplicado por cima do que vale agora.
+    private var jobDaRecuperacao: Job? = null
 
     fun iniciarRelatorio(
         idRelatorio: String,
@@ -44,6 +54,9 @@ class RelatorioViewModel(
         dataConclusao: String,
         motivoCodigo: String
     ) {
+        // A leitura do relatório anterior, se ainda estiver rodando, não pode aplicar nada neste.
+        jobDaRecuperacao?.cancel()
+        jobDaRecuperacao = null
         // Converte o código recebido. Se ele faltar ou for desconhecido, o motivo do rascunho
         // fica nulo e o erro vai para erroMotivo, que bloqueia o avanço e o salvamento.
         val resultadoMotivo = MotivoAtendimento.fromCodigo(motivoCodigo)
@@ -56,7 +69,9 @@ class RelatorioViewModel(
                 // Começa na primeira etapa que existe para o motivo.
                 etapaAtual = etapasDoRelatorio(motivo).first(),
                 rascunho = atual.rascunho.copy(
-                    idRelatorio = idRelatorio.ifBlank { atual.rascunho.idRelatorio },
+                    // Sem id vindo de fora nem de um rascunho já carregado, gera um novo. Um rascunho
+                    // recuperado depois traz o próprio id e substitui este.
+                    idRelatorio = idRelatorio.ifBlank { atual.rascunho.idRelatorio.ifBlank { gerarIdRelatorio() } },
                     idAtendimento = idAtendimento.ifBlank { atual.rascunho.idAtendimento },
                     numeroOs = numeroOs.ifBlank { atual.rascunho.numeroOs },
                     dataConclusao = dataConclusao.ifBlank { atual.rascunho.dataConclusao },
@@ -65,7 +80,11 @@ class RelatorioViewModel(
                 erroMotivo = erroDoMotivo,
                 salvoComSucesso = false,
                 mensagemErro = null,
-                mensagemAviso = null
+                mensagemAviso = null,
+                // Começa um relatório do zero: só carregarRascunhoExistente volta a marcar que
+                // existe um rascunho gravado e a bloquear o salvamento durante a leitura.
+                rascunhoRecuperado = false,
+                salvamentoAutomaticoBloqueado = false
             )
         }
     }
@@ -83,9 +102,22 @@ class RelatorioViewModel(
         }
     }
 
-    fun carregarRascunhoExistente(idAtendimento: String) {
-        scope().launch {
-            repositorio.recuperarRelatorio(idAtendimento)
+    // Devolve o Job para quem precisa esperar a recuperação terminar (a tela, antes de aplicar
+    // os tipos da abertura).
+    fun carregarRascunhoExistente(idAtendimento: String): Job {
+        // Uma leitura nova vale mais que a anterior: cancela a que ainda estiver rodando.
+        jobDaRecuperacao?.cancel()
+        // Enquanto o rascunho gravado não for lido, o salvamento automático fica bloqueado. Liga
+        // aqui, de forma síncrona, e não dentro do launch: assim não existe um instante em que a
+        // leitura já foi pedida e o estado inicial ainda poderia ser gravado por cima do rascunho.
+        _uiState.update { it.copy(salvamentoAutomaticoBloqueado = true) }
+        val job = scope().launch {
+            val resultado = repositorio.recuperarRelatorio(idAtendimento)
+            // Um repositório que captura exceções pode devolver a leitura cancelada como um
+            // resultado comum (até como falha). Se este job foi cancelado, o resultado é de uma
+            // leitura que não vale mais e não pode mexer no estado.
+            if (!isActive) return@launch
+            resultado
                 .onSuccess { recuperado ->
                     if (recuperado != null) {
                         val espValida = verificadorArquivo(recuperado.assinaturaEspecialista.caminhoImagemLocal)
@@ -110,24 +142,55 @@ class RelatorioViewModel(
                                 filtrarPeloCatalogo(rascunhoSaneado.tiposTreinamentoIds, atual.catalogoTiposTreinamento)
                             atual.copy(
                                 etapaAtual = etapaValida(atual.etapaAtual, rascunhoSaneado.motivo),
-                                rascunho = rascunhoSaneado.copy(tiposTreinamentoIds = tiposValidos),
+                                rascunho = rascunhoSaneado.copy(
+                                    // O id do rascunho gravado vale; só um registro sem id fica com o atual.
+                                    idRelatorio = rascunhoSaneado.idRelatorio.ifBlank { atual.rascunho.idRelatorio },
+                                    tiposTreinamentoIds = tiposValidos
+                                ),
                                 mensagemErro = null,
-                                mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso,
-                                salvoComSucesso = false
+                                mensagemAviso = if (descartou) {
+                                    MENSAGEM_TIPO_TREINAMENTO_DESCARTADO
+                                } else {
+                                    avisoSemFalhaDeRecuperacao(atual.mensagemAviso)
+                                },
+                                salvoComSucesso = false,
+                                // Há um rascunho gravado, ainda que com a seleção de tipos vazia.
+                                rascunhoRecuperado = true,
+                                // A leitura deu certo: o rascunho gravado já está em tela.
+                                salvamentoAutomaticoBloqueado = false
+                            )
+                        }
+                    } else {
+                        // Nada gravado para este atendimento: o estado inicial é o ponto de partida
+                        // correto e pode ser gravado a partir de agora.
+                        _uiState.update {
+                            it.copy(
+                                salvamentoAutomaticoBloqueado = false,
+                                mensagemAviso = avisoSemFalhaDeRecuperacao(it.mensagemAviso)
                             )
                         }
                     }
                 }
                 .onFailure { erro ->
+                    // O rascunho pode existir e só não ter sido lido. O bloqueio continua ligado e
+                    // a pessoa é avisada de que o preenchimento desta tela não será gravado sozinho.
                     _uiState.update {
                         it.copy(
                             mensagemErro = erro.message ?: "Não foi possível recuperar o relatório.",
+                            mensagemAviso = MENSAGEM_RASCUNHO_NAO_RECUPERADO,
                             salvoComSucesso = false
                         )
                     }
                 }
         }
+        jobDaRecuperacao = job
+        return job
     }
+
+    // Tira da tela o aviso de falha de recuperação, que deixou de valer quando uma leitura dá
+    // certo. Qualquer outro aviso continua como estava.
+    private fun avisoSemFalhaDeRecuperacao(aviso: String?): String? =
+        aviso.takeUnless { it == MENSAGEM_RASCUNHO_NAO_RECUPERADO }
 
     // Definir um motivo válido é o único jeito, junto com iniciarRelatorio, de limpar erroMotivo.
     fun atualizarMotivo(motivo: MotivoAtendimento) {
@@ -192,9 +255,43 @@ class RelatorioViewModel(
             val marcados = atual.rascunho.tiposTreinamentoIds
             val novosMarcados = if (id in marcados) marcados - id else marcados + id
             atual.copy(
-                rascunho = atual.rascunho.copy(tiposTreinamentoIds = novosMarcados),
+                // Mexer na seleção já é a confirmação do especialista.
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = novosMarcados, tiposTreinamentoConfirmados = true),
                 mensagemErro = null,
                 salvoComSucesso = false
+            )
+        }
+    }
+
+    // Tipos solicitados na abertura do atendimento: ponto de partida do relatório. Só entram quando
+    // não existe rascunho gravado e a lista atual está vazia, e chegam sem confirmação. Um rascunho
+    // recuperado com a seleção vazia é uma escolha do especialista (ele desmarcou tudo e saiu), e
+    // reaplicar os tipos da abertura desfaria essa escolha toda vez que a tela fosse reaberta.
+    // Também não entram enquanto a leitura do rascunho está em andamento ou falhou: pode existir um
+    // rascunho que ainda não foi lido, e os tipos da abertura passariam por cima dele.
+    fun definirTiposDaAbertura(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+        _uiState.update { atual ->
+            if (atual.salvamentoAutomaticoBloqueado ||
+                atual.rascunhoRecuperado ||
+                atual.rascunho.tiposTreinamentoIds.isNotEmpty()
+            ) {
+                return@update atual
+            }
+            val (validos, _) = filtrarPeloCatalogo(ids.toSet(), atual.catalogoTiposTreinamento)
+            atual.copy(
+                rascunho = atual.rascunho.copy(tiposTreinamentoIds = validos, tiposTreinamentoConfirmados = false)
+            )
+        }
+    }
+
+    // O especialista confirma, sem mudar nada, que os tipos marcados foram os ministrados.
+    fun confirmarTiposTreinamento() {
+        _uiState.update { atual ->
+            if (atual.rascunho.tiposTreinamentoIds.isEmpty()) return@update atual
+            atual.copy(
+                rascunho = atual.rascunho.copy(tiposTreinamentoConfirmados = true),
+                mensagemErro = null
             )
         }
     }
@@ -401,6 +498,22 @@ class RelatorioViewModel(
             val anterior = etapas.getOrNull(etapas.indexOf(atual.etapaAtual) - 1) ?: return@update atual
             atual.copy(etapaAtual = anterior, mensagemErro = null)
         }
+        salvarRascunho()
+    }
+
+    // Grava o rascunho como está, sem validar, para o preenchimento sobreviver ao fechar o app.
+    // Roda a cada troca de etapa e quando a tela sai de cena (app em segundo plano). Sem
+    // atendimento não há chave para gravar. Uma falha aqui não interrompe o preenchimento; o
+    // "Salvar relatório" final mostra o erro se a gravação continuar falhando.
+    fun salvarRascunho() {
+        val atual = _uiState.value
+        // Também não grava enquanto a leitura do rascunho gravado está em andamento ou falhou: o
+        // estado em tela seria o inicial, e gravá-lo apagaria um rascunho que existe.
+        if (atual.salvando || atual.rascunho.idAtendimento.isBlank() || atual.salvamentoAutomaticoBloqueado) return
+        val rascunho = atual.rascunho
+        scope().launch {
+            runCatching { repositorio.salvarRascunho(rascunho) }
+        }
     }
 
     // Mantém a etapa se ela existe para o motivo; senão, vai para a primeira que existe.
@@ -428,7 +541,16 @@ class RelatorioViewModel(
     // Sem o catálogo a pessoa não tem o que marcar, então o relatório não anda e nada é enviado.
     // Com o catálogo pronto, nenhum id fora dele passa (o banco recusaria). A regra de "ao menos
     // um tipo" fica no ValidadorRelatorio. Devolve true quando o chamador deve parar.
-    private fun recusarTreinamentoSemLista(): Boolean {
+    //
+    // A confirmação dos tipos só é cobrada quando exigirConfirmacao é verdadeiro. O botão de
+    // confirmar existe apenas na etapa Constatações, então só faz sentido cobrar ao sair dela e no
+    // salvamento final; nas outras etapas a pessoa não teria como atender ao aviso. A mensagem
+    // muda conforme o ponto: no salvamento final, a tela é a de Assinatura, sem o botão, e por
+    // isso o texto manda voltar a Constatações. As checagens do catálogo valem sempre.
+    private fun recusarTreinamentoSemLista(
+        exigirConfirmacao: Boolean,
+        mensagemDeConfirmacao: String = MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO
+    ): Boolean {
         val atual = _uiState.value
         if (atual.rascunho.motivo != MotivoAtendimento.TREINAMENTO) return false
         val mensagem = when (val catalogo = atual.catalogoTiposTreinamento) {
@@ -436,8 +558,14 @@ class RelatorioViewModel(
             EstadoCatalogoTiposTreinamento.Indisponivel -> MENSAGEM_LISTA_TIPOS_TREINAMENTO_INDISPONIVEL
             is EstadoCatalogoTiposTreinamento.Disponivel -> {
                 val existentes = catalogo.opcoes.map { it.id }.toSet()
-                if (atual.rascunho.tiposTreinamentoIds.all { it in existentes }) return false
-                MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
+                when {
+                    !atual.rascunho.tiposTreinamentoIds.all { it in existentes } -> MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
+                    // Lista vazia fica com a mensagem do validador ("selecione ao menos um").
+                    exigirConfirmacao &&
+                        atual.rascunho.tiposTreinamentoIds.isNotEmpty() &&
+                        !atual.rascunho.tiposTreinamentoConfirmados -> mensagemDeConfirmacao
+                    else -> return false
+                }
             }
         }
         _uiState.update {
@@ -451,7 +579,9 @@ class RelatorioViewModel(
 
     fun avancarEtapa(): Boolean {
         if (recusarSemMotivo()) return false
-        if (recusarTreinamentoSemLista()) return false
+        // O botão de confirmar os tipos está só em Constatações: é ao sair dela que se cobra.
+        val saindoDeConstatacoes = _uiState.value.etapaAtual == EtapaRelatorio.CONSTATACOES
+        if (recusarTreinamentoSemLista(exigirConfirmacao = saindoDeConstatacoes)) return false
         val atual = _uiState.value
         val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho, verificadorArquivo)
         if (erro != null) {
@@ -463,6 +593,7 @@ class RelatorioViewModel(
         if (proxima != null) {
             _uiState.update { it.copy(etapaAtual = proxima, mensagemErro = null) }
         }
+        salvarRascunho()
         return true
     }
 
@@ -470,8 +601,13 @@ class RelatorioViewModel(
         if (_uiState.value.salvando) return
         // Sem motivo válido o repositório nem é chamado e nada é marcado como salvo.
         if (recusarSemMotivo()) return
-        // Treinamento sem a lista de tipos também não chega ao repositório.
-        if (recusarTreinamentoSemLista()) return
+        // Treinamento sem a lista de tipos, ou com tipos ainda não confirmados, também não chega
+        // ao repositório. Aqui a pessoa está na Assinatura e precisa voltar para confirmar.
+        if (recusarTreinamentoSemLista(
+                exigirConfirmacao = true,
+                mensagemDeConfirmacao = MENSAGEM_VOLTAR_E_CONFIRMAR_TIPOS_TREINAMENTO
+            )
+        ) return
         val snapshot = _uiState.value
 
         val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho, verificadorArquivo)
@@ -561,6 +697,13 @@ class RelatorioViewModel(
             "A lista de tipos de treinamento ainda está carregando. Aguarde para avançar."
         const val MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE =
             "Há um tipo de treinamento marcado que não existe no cadastro. Revise os tipos marcados."
+        const val MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO =
+            "Confirme os tipos de treinamento ministrados. Eles vieram da abertura do atendimento."
+        const val MENSAGEM_RASCUNHO_NAO_RECUPERADO =
+            "Não foi possível recuperar o rascunho salvo. O preenchimento desta tela não será gravado automaticamente."
+        // Usada no salvamento final, quando a pessoa já está na Assinatura, que não tem o botão.
+        const val MENSAGEM_VOLTAR_E_CONFIRMAR_TIPOS_TREINAMENTO =
+            "Volte a Constatações e confirme os tipos de treinamento ministrados."
         const val MENSAGEM_TIPO_TREINAMENTO_DESCARTADO =
             "Um tipo de treinamento marcado não existe mais no cadastro e foi desmarcado."
     }

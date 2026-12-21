@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Netafim Pós-venda - Relatórios (PROPOSTA)
-  version: 0.3.0
+  version: 0.4.0
   description: |-
     **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
     contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
@@ -15,6 +15,9 @@ info:
     A versão 0.3.0 acrescenta o catálogo oficial de tipos de treinamento
     (`GET /api/v1/tipos-treinamento`), que o aplicativo usa na seleção múltipla do relatório de
     Treinamento. Nenhuma rota anterior mudou.
+
+    A versão 0.4.0 acrescenta `tipos_treinamento` ao `PUT` e ao `GET` do relatório: o conjunto de
+    tipos de treinamento do atendimento, que o especialista confirma ou ajusta antes de finalizar.
 
     Canal
     - Relatório, evidência e assinatura usam rotas próprias, chamadas depois do push do
@@ -78,6 +81,9 @@ info:
     6. só depois de HTTP 200 em finalizar, alterar o atendimento para resolvido
        (contrato de atendimentos; o banco recusa resolvido sem relatório finalizado).
     Alterar o relatório após a assinatura invalida essa assinatura para a finalização.
+    Trocar o conjunto de `tipos_treinamento` de um relatório em rascunho também invalida: o PUT
+    exclui logicamente as assinaturas ativas do atendimento (especialista e cliente), que precisam
+    ser refeitas com novos ids. Reenviar o mesmo conjunto não invalida nada.
 
     Confirmação do registro dos metadados de evidência
     - HTTP 201 confirma a criação somente quando o corpo é válido, retorna o mesmo
@@ -702,6 +708,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Especialista'
+        tipos_treinamento:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+          description: >-
+            Conjunto completo dos tipos de treinamento do atendimento, com os ids do catálogo
+            (`GET /api/v1/tipos-treinamento`). Substitui o que estava gravado em
+            `atendimento_tipo_treinamento`: tipo que sai recebe exclusão lógica, e marcar de novo
+            reativa a mesma linha. Ausente não altera nada. Lista vazia é aceita no rascunho (a
+            finalização de Treinamento exige ao menos um tipo). Id inexistente, repetido ou
+            lista não vazia fora do motivo `treinamento` responde 400. Precisa ser enviado antes
+            de finalizar: depois, só o Netafim Admin altera (migração 027).
     Relatorio:
       type: object
       properties:
@@ -747,6 +767,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Especialista'
+        tipos_treinamento:
+          type: array
+          items:
+            type: integer
+          description: >-
+            Ids dos tipos de treinamento ativos do atendimento, em ordem crescente. Na
+            finalização, valem como o treinamento ministrado.
         evidencias:
           type: array
           items:
@@ -905,10 +932,10 @@ x-decisoes:
   - 'Assinatura: `POST /assinaturas` é `multipart/form-data`, com a parte `dados` (`AssinaturaEntrada` em JSON) e a parte `imagem` (PNG até 2 MB, obrigatória em `desenho`). A `storage_key` é `assinaturas/{id_atendimento}/{id_assinatura}.png`. Se o registro for recusado, a imagem é descartada.'
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
+  - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica. Trocar o conjunto num relatório em rascunho exclui as assinaturas ativas do atendimento, que precisam ser refeitas; reenviar o mesmo conjunto não invalida nada.'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
   - 'PDF gerado em segundo plano: link de 15 min proposto, a confirmar.'
-  - 'Gravação dos tipos de treinamento (`atendimento_tipo_treinamento`): o grupo decidiu por um conjunto único por atendimento. A abertura grava os tipos solicitados (contrato de atendimentos) e o relatório ajusta o conjunto pelo `PUT` do relatório, antes de finalizar (migração 027). O campo entra na próxima versão deste contrato.'
   - 'Atendimento online/presencial (`tipo_atendimento`): proposta de aceitar a alteração pelo contrato de atendimentos enquanto o relatório não for finalizado.'
   - 'CPF do assinante: não é coletado na v1.'
   - 'Pendência 7 do MER, com a Netafim: alcance de "Responder atendimento" para os perfis de cliente.'
