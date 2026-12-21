@@ -92,7 +92,9 @@ fun RelatorioRota(
             )
             if (idAtendimento.isNotBlank()) {
                 // Traz o rascunho gravado no aparelho, se houver (app fechado no meio do
-                // preenchimento). Depois, os tipos da abertura entram só se o rascunho não tiver.
+                // preenchimento). Depois, os tipos da abertura entram só se não houver rascunho
+                // gravado: com um rascunho recuperado, mesmo de seleção vazia, vale o que a
+                // pessoa deixou.
                 viewModel.carregarRascunhoExistente(idAtendimento).join()
                 viewModel.definirTiposDaAbertura(tiposTreinamentoDaAbertura(idAtendimento))
             }

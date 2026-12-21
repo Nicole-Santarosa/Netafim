@@ -71,7 +71,10 @@ class RelatorioViewModel(
                 erroMotivo = erroDoMotivo,
                 salvoComSucesso = false,
                 mensagemErro = null,
-                mensagemAviso = null
+                mensagemAviso = null,
+                // Começa um relatório do zero: só carregarRascunhoExistente volta a marcar que
+                // existe um rascunho gravado.
+                rascunhoRecuperado = false
             )
         }
     }
@@ -125,7 +128,9 @@ class RelatorioViewModel(
                                 ),
                                 mensagemErro = null,
                                 mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso,
-                                salvoComSucesso = false
+                                salvoComSucesso = false,
+                                // Há um rascunho gravado, ainda que com a seleção de tipos vazia.
+                                rascunhoRecuperado = true
                             )
                         }
                     }
@@ -211,12 +216,14 @@ class RelatorioViewModel(
         }
     }
 
-    // Tipos solicitados na abertura do atendimento: ponto de partida do relatório. Só entram se o
-    // rascunho ainda não tem tipos, e chegam sem confirmação.
+    // Tipos solicitados na abertura do atendimento: ponto de partida do relatório. Só entram quando
+    // não existe rascunho gravado e a lista atual está vazia, e chegam sem confirmação. Um rascunho
+    // recuperado com a seleção vazia é uma escolha do especialista (ele desmarcou tudo e saiu), e
+    // reaplicar os tipos da abertura desfaria essa escolha toda vez que a tela fosse reaberta.
     fun definirTiposDaAbertura(ids: Collection<Int>) {
         if (ids.isEmpty()) return
         _uiState.update { atual ->
-            if (atual.rascunho.tiposTreinamentoIds.isNotEmpty()) return@update atual
+            if (atual.rascunhoRecuperado || atual.rascunho.tiposTreinamentoIds.isNotEmpty()) return@update atual
             val (validos, _) = filtrarPeloCatalogo(ids.toSet(), atual.catalogoTiposTreinamento)
             atual.copy(
                 rascunho = atual.rascunho.copy(tiposTreinamentoIds = validos, tiposTreinamentoConfirmados = false)
@@ -478,7 +485,16 @@ class RelatorioViewModel(
     // Sem o catálogo a pessoa não tem o que marcar, então o relatório não anda e nada é enviado.
     // Com o catálogo pronto, nenhum id fora dele passa (o banco recusaria). A regra de "ao menos
     // um tipo" fica no ValidadorRelatorio. Devolve true quando o chamador deve parar.
-    private fun recusarTreinamentoSemLista(): Boolean {
+    //
+    // A confirmação dos tipos só é cobrada quando exigirConfirmacao é verdadeiro. O botão de
+    // confirmar existe apenas na etapa Constatações, então só faz sentido cobrar ao sair dela e no
+    // salvamento final; nas outras etapas a pessoa não teria como atender ao aviso. A mensagem
+    // muda conforme o ponto: no salvamento final, a tela é a de Assinatura, sem o botão, e por
+    // isso o texto manda voltar a Constatações. As checagens do catálogo valem sempre.
+    private fun recusarTreinamentoSemLista(
+        exigirConfirmacao: Boolean,
+        mensagemDeConfirmacao: String = MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO
+    ): Boolean {
         val atual = _uiState.value
         if (atual.rascunho.motivo != MotivoAtendimento.TREINAMENTO) return false
         val mensagem = when (val catalogo = atual.catalogoTiposTreinamento) {
@@ -489,8 +505,9 @@ class RelatorioViewModel(
                 when {
                     !atual.rascunho.tiposTreinamentoIds.all { it in existentes } -> MENSAGEM_TIPO_TREINAMENTO_INEXISTENTE
                     // Lista vazia fica com a mensagem do validador ("selecione ao menos um").
-                    atual.rascunho.tiposTreinamentoIds.isNotEmpty() &&
-                        !atual.rascunho.tiposTreinamentoConfirmados -> MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO
+                    exigirConfirmacao &&
+                        atual.rascunho.tiposTreinamentoIds.isNotEmpty() &&
+                        !atual.rascunho.tiposTreinamentoConfirmados -> mensagemDeConfirmacao
                     else -> return false
                 }
             }
@@ -506,7 +523,9 @@ class RelatorioViewModel(
 
     fun avancarEtapa(): Boolean {
         if (recusarSemMotivo()) return false
-        if (recusarTreinamentoSemLista()) return false
+        // O botão de confirmar os tipos está só em Constatações: é ao sair dela que se cobra.
+        val saindoDeConstatacoes = _uiState.value.etapaAtual == EtapaRelatorio.CONSTATACOES
+        if (recusarTreinamentoSemLista(exigirConfirmacao = saindoDeConstatacoes)) return false
         val atual = _uiState.value
         val erro = ValidadorRelatorio.validarEtapa(atual.etapaAtual, atual.rascunho, verificadorArquivo)
         if (erro != null) {
@@ -526,8 +545,13 @@ class RelatorioViewModel(
         if (_uiState.value.salvando) return
         // Sem motivo válido o repositório nem é chamado e nada é marcado como salvo.
         if (recusarSemMotivo()) return
-        // Treinamento sem a lista de tipos também não chega ao repositório.
-        if (recusarTreinamentoSemLista()) return
+        // Treinamento sem a lista de tipos, ou com tipos ainda não confirmados, também não chega
+        // ao repositório. Aqui a pessoa está na Assinatura e precisa voltar para confirmar.
+        if (recusarTreinamentoSemLista(
+                exigirConfirmacao = true,
+                mensagemDeConfirmacao = MENSAGEM_VOLTAR_E_CONFIRMAR_TIPOS_TREINAMENTO
+            )
+        ) return
         val snapshot = _uiState.value
 
         val erroValidacao = ValidadorRelatorio.validarFinalizacao(snapshot.rascunho, verificadorArquivo)
@@ -619,6 +643,9 @@ class RelatorioViewModel(
             "Há um tipo de treinamento marcado que não existe no cadastro. Revise os tipos marcados."
         const val MENSAGEM_CONFIRMAR_TIPOS_TREINAMENTO =
             "Confirme os tipos de treinamento ministrados. Eles vieram da abertura do atendimento."
+        // Usada no salvamento final, quando a pessoa já está na Assinatura, que não tem o botão.
+        const val MENSAGEM_VOLTAR_E_CONFIRMAR_TIPOS_TREINAMENTO =
+            "Volte a Constatações e confirme os tipos de treinamento ministrados."
         const val MENSAGEM_TIPO_TREINAMENTO_DESCARTADO =
             "Um tipo de treinamento marcado não existe mais no cadastro e foi desmarcado."
     }
