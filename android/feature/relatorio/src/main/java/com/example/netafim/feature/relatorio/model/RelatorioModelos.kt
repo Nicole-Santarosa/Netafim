@@ -355,7 +355,11 @@ data class RelatorioUiState(
     // de treinamento esteja vazia. Serve para os tipos da abertura entrarem só quando não existe
     // rascunho: um rascunho com a seleção vazia é uma escolha do especialista e não pode ser
     // refeito a cada vez que a tela abre.
-    val rascunhoRecuperado: Boolean = false
+    val rascunhoRecuperado: Boolean = false,
+    // Fica ligado enquanto a leitura do rascunho gravado está em andamento ou quando ela falhou,
+    // para o salvamento automático não gravar o estado inicial por cima de um rascunho que existe
+    // e não pôde ser lido.
+    val salvamentoAutomaticoBloqueado: Boolean = false
 ) {
     // Etapas que este relatório percorre, conforme o motivo (ver etapasDoRelatorio).
     val etapas: List<EtapaRelatorio>

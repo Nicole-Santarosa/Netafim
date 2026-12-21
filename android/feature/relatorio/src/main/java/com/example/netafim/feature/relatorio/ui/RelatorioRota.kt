@@ -95,6 +95,9 @@ fun RelatorioRota(
                 // preenchimento). Depois, os tipos da abertura entram só se não houver rascunho
                 // gravado: com um rascunho recuperado, mesmo de seleção vazia, vale o que a
                 // pessoa deixou.
+                // Se a leitura falhar, o ViewModel bloqueia o salvamento automático (para não
+                // apagar um rascunho que existe e não pôde ser lido) e não aplica os tipos da
+                // abertura; a tela segue com o aviso visível.
                 viewModel.carregarRascunhoExistente(idAtendimento).join()
                 viewModel.definirTiposDaAbertura(tiposTreinamentoDaAbertura(idAtendimento))
             }
