@@ -1,6 +1,7 @@
 package com.example.netafim.atendimento.ui.abrir
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.example.netafim.atendimento.dominio.AlteracoesDaSelecao
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErroCampo
 import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
@@ -691,6 +692,123 @@ class AbrirAtendimentoViewModelTest {
 
         assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
         assertTrue(repositorio.aberturas.isEmpty())
+    }
+
+    // ---- catálogo que muda durante o preenchimento
+
+    // O cavalete como ficou depois de uma sincronização: o subitem Vazamento (31) saiu e entrou o Entupimento (32).
+    private val cavaleteSemOVazamento = cavalete.copy(subcategorias = listOf(SubcategoriaDeProblema(32, "Entupimento")))
+
+    @Test
+    fun catalogoQueMudaDepoisDeMarcarMostraAAlteracaoEBarraOEnvio() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+
+        // A sincronização troca o catálogo com o formulário já preenchido.
+        repositorio.definirCategoriasDeProblema(listOf(cavaleteSemOVazamento))
+
+        // O aviso depende só do catálogo e da seleção, então já existe sem nenhuma tentativa de envio.
+        assertEquals(AlteracoesDaSelecao(subitensRemovidos = 1), viewModel.alteracoesNaSelecao.value)
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+
+        viewModel.enviar()
+
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertTrue(viewModel.erros.value.catalogoAlterado)
+        assertFalse(viewModel.enviando.value)
+        // A seleção do formulário não foi mexida por trás: quem ajusta é a pessoa, pelo botão.
+        assertEquals(formularioValido, viewModel.formulario.value)
+    }
+
+    @Test
+    fun categoriaQueSaiuDoCatalogoTambemBarraOEnvio() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+        val bombas = CategoriaDeProblema(4, "Bombas", MotivoAtendimento.POS_VENDA, emptyList())
+        repositorio.definirCategoriasDeProblema(listOf(cavalete, bombas))
+        viewModel.alterar(formularioValido.copy(problemas = setOf(ProblemaDaSolicitacao(3, 31), ProblemaDaSolicitacao(4, null))))
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+
+        repositorio.definirCategoriasDeProblema(listOf(cavalete))
+
+        assertEquals(AlteracoesDaSelecao(categoriasRemovidas = 1), viewModel.alteracoesNaSelecao.value)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertTrue(viewModel.erros.value.catalogoAlterado)
+    }
+
+    @Test
+    fun revisarASelecaoDeixaACategoriaEsperandoOSubitemNovoEOEnvioSaiDepoisDeEscolher() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        repositorio.definirCategoriasDeProblema(listOf(cavaleteSemOVazamento))
+        viewModel.enviar()
+        assertTrue(viewModel.erros.value.catalogoAlterado)
+
+        viewModel.revisarSelecao()
+
+        // As alterações somem e a categoria continua marcada, agora esperando o subitem do catálogo novo.
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        assertEquals(setOf(ProblemaDaSolicitacao(3, null)), viewModel.formulario.value.problemas)
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.subitens)
+        assertEquals("Vazamento no cavalete", viewModel.formulario.value.descricao)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+
+        viewModel.alterar(viewModel.formulario.value.comSubitemAlternado(3, 32))
+        viewModel.enviar()
+
+        assertEquals(listOf(ProblemaDaSolicitacao(3, 32)), repositorio.aberturas.single().problemas)
+    }
+
+    @Test
+    fun revisarASelecaoDeUmaCategoriaQueFicouSemSubitensJaDeixaEnviar() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        repositorio.definirCategoriasDeProblema(listOf(cavalete.copy(subcategorias = emptyList())))
+        assertEquals(AlteracoesDaSelecao(categoriasSemSubitens = 1), viewModel.alteracoesNaSelecao.value)
+
+        viewModel.revisarSelecao()
+
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        assertEquals(setOf(ProblemaDaSolicitacao(3, null)), viewModel.formulario.value.problemas)
+        viewModel.enviar()
+        // Exatamente o que a pessoa vê marcado depois de revisar: a categoria, sem subitem.
+        assertEquals(listOf(ProblemaDaSolicitacao(3, null)), repositorio.aberturas.single().problemas)
+    }
+
+    @Test
+    fun semTrocaDeCatalogoNaoHaAvisoEOEnvioSegueNormal() = runTest {
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+
+        viewModel.enviar()
+
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+        assertEquals(listOf(ProblemaDaSolicitacao(3, 31)), repositorio.aberturas.single().problemas)
+        // Revisar sem nada para revisar não mexe no formulário.
+        viewModel.revisarSelecao()
+        assertEquals(formularioValido, viewModel.formulario.value)
+    }
+
+    @Test
+    fun semCatalogoDisponivelNaoHaAlteracaoNemAviso() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        val viewModel = criarColetando()
+        manterColetando(viewModel.alteracoesNaSelecao)
+
+        viewModel.alterar(formularioValido)
+
+        // Sem catálogo no aparelho não há com o que comparar: vale a mensagem de carregando ou indisponível.
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
     }
 
     // ---- estados do catálogo de problemas

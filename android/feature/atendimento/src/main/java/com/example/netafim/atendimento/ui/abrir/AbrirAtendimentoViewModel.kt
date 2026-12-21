@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.netafim.atendimento.dominio.AlteracoesDaSelecao
 import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErrosFormulario
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.OrigemDaAbertura
+import com.example.netafim.atendimento.dominio.alteracoesDaSelecao
+import com.example.netafim.atendimento.dominio.comSelecaoAjustadaAoCatalogo
 import com.example.netafim.atendimento.dominio.comoOrigemDaAbertura
 import com.example.netafim.atendimento.dominio.comoSolicitacao
 import com.example.netafim.atendimento.dominio.erroDoResultado
@@ -90,6 +93,15 @@ class AbrirAtendimentoViewModel(
             catalogo.categorias(motivo)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
 
+    // O que mudou na seleção de problemas porque o catálogo mudou depois de a pessoa marcar. Sai do formulário e do
+    // catálogo do motivo que está na tela, então reage aos dois: uma sincronização no meio do preenchimento ou um
+    // toque que desmarca o item atualizam o aviso na hora, sem precisar de tentativa de envio. Sem catálogo
+    // disponível para o motivo não há com o que comparar, e o valor é sem alterações.
+    val alteracoesNaSelecao: StateFlow<AlteracoesDaSelecao> =
+        combine(_formulario, catalogo) { formulario, catalogo ->
+            alteracoesDaSelecao(formulario, catalogo.categorias(formulario.motivo))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), AlteracoesDaSelecao())
+
     // Erros por campo. Começam vazios (ninguém é avisado de erro antes de tentar enviar).
     private val _erros = MutableStateFlow(ErrosFormulario())
     val erros: StateFlow<ErrosFormulario> = _erros.asStateFlow()
@@ -140,6 +152,15 @@ class AbrirAtendimentoViewModel(
         // Sem origem (ninguém logado ou usuário que não pode abrir) não há contra o que validar.
         val origem = sessao.usuario.value?.comoOrigemDaAbertura() ?: return
         if (tentouEnviar) _erros.value = validarNaOrigem(novo, origem)
+    }
+
+    // A pessoa aceitou o aviso de catálogo alterado: a seleção de problemas passa a seguir o catálogo atual. Passa por
+    // alterar para os erros serem recalculados quando já houve uma tentativa de envio. Os itens que ainda precisam de
+    // escolha (um subitem novo, por exemplo) ficam pendentes, e o envio continua barrado até a pessoa escolher.
+    // Depende de o catálogo estar sendo coletado, como o resto do formulário.
+    fun revisarSelecao() {
+        val formulario = _formulario.value
+        alterar(formulario.comSelecaoAjustadaAoCatalogo(catalogo.value.categorias(formulario.motivo)))
     }
 
     // A validação montada num lugar só, para alterar e enviar nunca cobrarem coisas diferentes: a origem diz quais

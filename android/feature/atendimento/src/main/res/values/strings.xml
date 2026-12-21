@@ -100,6 +100,10 @@
     <string name="atendimento_catalogo_carregando">Carregando os problemas do catálogo…</string>
     <string name="atendimento_catalogo_vazio">Não há problemas cadastrados para este motivo.</string>
     <string name="atendimento_catalogo_aguarde">Aguarde o carregamento dos problemas.</string>
+    <!-- Catálogo que mudou enquanto a pessoa preenchia a abertura -->
+    <string name="atendimento_catalogo_alterado">O catálogo de problemas mudou enquanto você preenchia. Alguns itens da sua seleção não existem mais ou mudaram.</string>
+    <string name="atendimento_catalogo_alterado_atualizar">Atualizar seleção</string>
+    <string name="atendimento_catalogo_alterado_erro">Atualize a seleção de problemas antes de enviar.</string>
 
     <!-- Escolha dos problemas do catálogo (categoria e subitem) -->
     <string name="atendimento_problemas_subitem">Subitem de %1$s</string>

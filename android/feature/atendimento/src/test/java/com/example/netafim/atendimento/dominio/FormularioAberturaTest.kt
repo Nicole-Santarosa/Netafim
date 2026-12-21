@@ -465,8 +465,10 @@ class FormularioAberturaTest {
         val formulario = comProblemas(102 to null)
         assertTrue(validarComCatalogo(formulario).valido)
         assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(formulario))
-        // Um subitem que sobrou de quando a categoria tinha subitens não vai junto.
-        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(comProblemas(102 to 999)))
+        // Um subitem que sobrou de quando a categoria tinha subitens não passa mais em silêncio: é catálogo
+        // alterado, e o envio só sai depois que a seleção é ajustada (ver os testes do catálogo que mudou).
+        assertTrue(validarComCatalogo(comProblemas(102 to 999)).catalogoAlterado)
+        assertNull(problemasEnviados(comProblemas(102 to 999)))
     }
 
     @Test
@@ -479,21 +481,29 @@ class FormularioAberturaTest {
     @Test
     fun subitemQueSaiuDoCatalogoContaComoPendente() {
         assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(comProblemas(101 to 999)).subitens)
-        // Com outro subitem válido na mesma categoria, só o válido é enviado.
+        // Com outro subitem válido na mesma categoria, o subitem que saiu deixou de ser descartado em silêncio:
+        // o envio fica barrado como catálogo alterado, e a pendência de subitem não existe porque há um válido.
         val formulario = comProblemas(101 to 999, 101 to 1012)
-        assertTrue(validarComCatalogo(formulario).valido)
-        assertEquals(listOf(ProblemaDaSolicitacao(101, 1012)), problemasEnviados(formulario))
+        val erros = validarComCatalogo(formulario)
+        assertTrue(erros.catalogoAlterado)
+        assertNull(erros.subitens)
+        assertFalse(erros.valido)
+        assertNull(problemasEnviados(formulario))
     }
 
     @Test
-    fun categoriaForaDoCatalogoEIgnorada() {
+    fun categoriaForaDoCatalogoBarraOEnvioEContaComoAlteracao() {
+        // Junto de uma categoria válida, a que saiu não é mais descartada em silêncio.
         val comValida = comProblemas(888 to null, 101 to 1011)
-        assertTrue(validarComCatalogo(comValida).valido)
-        assertEquals(listOf(ProblemaDaSolicitacao(101, 1011)), problemasEnviados(comValida))
+        assertTrue(validarComCatalogo(comValida).catalogoAlterado)
+        assertFalse(validarComCatalogo(comValida).valido)
+        assertNull(problemasEnviados(comValida))
 
+        // Sozinha, continua faltando problema, e o aviso do catálogo alterado vem junto.
         val soEla = validarComCatalogo(comProblemas(888 to null))
         assertEquals(ErroCampo.OBRIGATORIO, soEla.problemas)
         assertNull(soEla.subitens)
+        assertTrue(soEla.catalogoAlterado)
     }
 
     @Test
@@ -518,10 +528,13 @@ class FormularioAberturaTest {
         val todos = grande.subcategorias.map { 103 to it.id }.toTypedArray<Pair<Int, Int?>>()
         assertEquals(ErroCampo.MUITO_LONGO, validarComCatalogo(comProblemas(*todos), listOf(grande)).problemas)
 
-        // 30 válidos, mais um par de categoria que não existe e um subitem que saiu: nenhum dos dois conta.
+        // 30 válidos, mais um par de categoria que não existe e um subitem que saiu: nenhum dos dois conta para o
+        // limite. Eles barram o envio como catálogo alterado, e depois do ajuste só os 30 válidos seguem.
         val noLimite = comProblemas(*todos.take(LIMITE_DE_PROBLEMAS).toTypedArray(), 888 to null, 103 to 9999)
         assertNull(validarComCatalogo(noLimite, listOf(grande)).problemas)
-        assertEquals(LIMITE_DE_PROBLEMAS, problemasEnviados(noLimite, listOf(grande))?.size)
+        assertTrue(validarComCatalogo(noLimite, listOf(grande)).catalogoAlterado)
+        val ajustado = noLimite.comSelecaoAjustadaAoCatalogo(listOf(grande))
+        assertEquals(LIMITE_DE_PROBLEMAS, problemasEnviados(ajustado, listOf(grande))?.size)
     }
 
     @Test
@@ -563,15 +576,166 @@ class FormularioAberturaTest {
     }
 
     @Test
-    fun categoriaDeOutroMotivoEIgnoradaNaValidacaoENaSolicitacao() {
+    fun categoriaDeOutroMotivoContaComoForaDoCatalogoDoMotivo() {
         val misturado = catalogo + controlador
         // Sozinha não conta: para Pós-venda é como se nada estivesse marcado.
         val soEla = comProblemas(201 to null)
         assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(soEla, misturado).problemas)
         assertNull(problemasEnviados(soEla, misturado))
-        // Junto de uma do motivo certo, só a certa é enviada.
+        // Junto de uma do motivo certo, a de outro motivo barra o envio como catálogo alterado. Na tela isso não
+        // acontece, porque trocar o motivo já desmarca os problemas; depois do ajuste só a certa é enviada.
         val comValida = comProblemas(201 to null, 102 to null)
-        assertTrue(validarComCatalogo(comValida, misturado).valido)
-        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(comValida, misturado))
+        assertTrue(validarComCatalogo(comValida, misturado).catalogoAlterado)
+        assertNull(problemasEnviados(comValida, misturado))
+        val ajustado = comValida.comSelecaoAjustadaAoCatalogo(misturado)
+        assertTrue(validarComCatalogo(ajustado, misturado).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(ajustado, misturado))
+    }
+
+    // ---- catálogo que mudou durante o preenchimento
+
+    @Test
+    fun categoriaMarcadaQueSaiuDoCatalogoContaUmaCategoriaRemovida() {
+        val formulario = comProblemas(888 to null, 101 to 1011)
+
+        assertEquals(AlteracoesDaSelecao(categoriasRemovidas = 1), alteracoesDaSelecao(formulario, catalogo))
+        val erros = validarComCatalogo(formulario)
+        assertTrue(erros.catalogoAlterado)
+        assertFalse(erros.valido)
+        assertNull(problemasEnviados(formulario))
+    }
+
+    @Test
+    fun subitemMarcadoQueSaiuContaUmSubitemRemovidoMesmoComOutroValidoNaCategoria() {
+        val formulario = comProblemas(101 to 999, 101 to 1012)
+
+        assertEquals(AlteracoesDaSelecao(subitensRemovidos = 1), alteracoesDaSelecao(formulario, catalogo))
+        val erros = validarComCatalogo(formulario)
+        assertTrue(erros.catalogoAlterado)
+        assertFalse(erros.valido)
+        assertNull(problemasEnviados(formulario))
+    }
+
+    @Test
+    fun categoriaQuePerdeuTodosOsSubitensContaEBarraOEnvio() {
+        // A seleção tinha o subitem 999 da categoria 102, que no catálogo atual não tem subitem nenhum.
+        val formulario = comProblemas(102 to 999)
+
+        assertEquals(AlteracoesDaSelecao(categoriasSemSubitens = 1), alteracoesDaSelecao(formulario, catalogo))
+        val erros = validarComCatalogo(formulario)
+        assertTrue(erros.catalogoAlterado)
+        assertFalse(erros.valido)
+        // O par (102, null) não é mais enviado sem a pessoa saber que a seleção mudou.
+        assertNull(problemasEnviados(formulario))
+        assertNull(problemasEnviados(comProblemas(102 to 999, 101 to 1011)))
+    }
+
+    @Test
+    fun asTresAlteracoesSaoContadasSeparadamenteNoMesmoFormulario() {
+        val formulario = comProblemas(888 to null, 999 to null, 101 to 1011, 101 to 777, 102 to 5)
+
+        assertEquals(
+            AlteracoesDaSelecao(categoriasRemovidas = 2, subitensRemovidos = 1, categoriasSemSubitens = 1),
+            alteracoesDaSelecao(formulario, catalogo),
+        )
+        assertTrue(alteracoesDaSelecao(formulario, catalogo).houveAlteracao)
+    }
+
+    @Test
+    fun semMudancaNoCatalogoNaoHaAlteracaoENadaMudaDeComportamento() {
+        // Seleção toda de acordo com o catálogo: um subitem, uma categoria sem subitens.
+        val deAcordo = comProblemas(101 to 1011, 102 to null)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(deAcordo, catalogo))
+        assertFalse(alteracoesDaSelecao(deAcordo, catalogo).houveAlteracao)
+        assertTrue(validarComCatalogo(deAcordo).valido)
+        assertEquals(
+            listOf(ProblemaDaSolicitacao(101, 1011), ProblemaDaSolicitacao(102, null)),
+            problemasEnviados(deAcordo),
+        )
+
+        // Categoria marcada que ainda espera o subitem é a pendência de sempre, e não catálogo alterado.
+        val pendente = comProblemas(101 to null)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(pendente, catalogo))
+        assertFalse(validarComCatalogo(pendente).catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, validarComCatalogo(pendente).subitens)
+    }
+
+    @Test
+    fun semCatalogoOuComMotivoSemCatalogoNaoHaAlteracao() {
+        val comSobras = comProblemas(888 to null, 101 to 999)
+
+        // Catálogo nulo é catálogo que ninguém informou, e vazio é catálogo que o aparelho ainda não tem: nos dois
+        // não há com o que comparar, e a seleção segue como estava.
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras, null))
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras, emptyList()))
+        assertFalse(validarComCatalogo(comSobras, categorias = null).catalogoAlterado)
+        assertFalse(validarComCatalogo(comSobras, categorias = emptyList()).catalogoAlterado)
+
+        // Motivo sem catálogo ignora os problemas, como sempre.
+        val duvidas = comSobras.copy(motivo = MotivoAtendimento.DUVIDAS)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(duvidas, catalogo))
+        assertFalse(validarComCatalogo(duvidas).catalogoAlterado)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras.copy(motivo = null), catalogo))
+    }
+
+    @Test
+    fun ajusteTiraACategoriaQueSaiuDoCatalogo() {
+        val formulario = comProblemas(888 to null, 101 to 1011).copy(descricao = "Vazamento no cavalete")
+
+        val ajustado = formulario.comSelecaoAjustadaAoCatalogo(catalogo)
+
+        assertEquals(setOf(ProblemaDaSolicitacao(101, 1011)), ajustado.problemas)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(ajustado, catalogo))
+        assertTrue(validarComCatalogo(ajustado).valido)
+        assertEquals(formulario.copy(problemas = ajustado.problemas), ajustado)
+    }
+
+    @Test
+    fun ajusteTrocaOSubitemInexistenteDeUmaCategoriaQueAindaTemSubitensPorNulo() {
+        val ajustado = comProblemas(101 to 999).comSelecaoAjustadaAoCatalogo(catalogo)
+
+        // A categoria continua marcada, e quem pede a escolha do subitem é o erro de sempre, não o do catálogo.
+        assertEquals(setOf(ProblemaDaSolicitacao(101, null)), ajustado.problemas)
+        val erros = validarComCatalogo(ajustado)
+        assertEquals(ErroCampo.OBRIGATORIO, erros.subitens)
+        assertFalse(erros.catalogoAlterado)
+        assertFalse(erros.valido)
+    }
+
+    @Test
+    fun ajusteSoTiraOSubitemQueSaiuQuandoHaOutroValidoNaCategoria() {
+        val ajustado = comProblemas(101 to 999, 101 to 1012).comSelecaoAjustadaAoCatalogo(catalogo)
+
+        // Não sobra par sem subitem ao lado do subitem válido: a categoria já está marcada pelo próprio subitem.
+        assertEquals(setOf(ProblemaDaSolicitacao(101, 1012)), ajustado.problemas)
+        assertTrue(validarComCatalogo(ajustado).valido)
+    }
+
+    @Test
+    fun ajusteTrocaPorNuloQuandoACategoriaFicouSemSubitens() {
+        val ajustado = comProblemas(102 to 999).comSelecaoAjustadaAoCatalogo(catalogo)
+
+        assertEquals(setOf(ProblemaDaSolicitacao(102, null)), ajustado.problemas)
+        assertTrue(validarComCatalogo(ajustado).valido)
+        assertEquals(listOf(ProblemaDaSolicitacao(102, null)), problemasEnviados(ajustado))
+    }
+
+    @Test
+    fun ajusteMantemOsParesJaValidosEOResto() {
+        val formulario = comProblemas(101 to 1011, 101 to 1012, 102 to null)
+            .copy(descricao = "Texto digitado", cidade = "Arealva")
+
+        // Nada a ajustar: devolve o mesmo formulário, e sem catálogo também.
+        assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(catalogo))
+        assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(null))
+        assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(emptyList()))
+
+        // Com o que mudar, os válidos, a descrição e o motivo ficam como estavam.
+        val comSobra = formulario.copy(problemas = formulario.problemas + ProblemaDaSolicitacao(888, null))
+        val ajustado = comSobra.comSelecaoAjustadaAoCatalogo(catalogo)
+        assertEquals(formulario.problemas, ajustado.problemas)
+        assertEquals("Texto digitado", ajustado.descricao)
+        assertEquals(MotivoAtendimento.POS_VENDA, ajustado.motivo)
+        assertEquals("Arealva", ajustado.cidade)
     }
 }

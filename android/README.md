@@ -95,6 +95,8 @@ Em Pós-venda e Digital Farming a solicitação só é enviada com o catálogo d
 
 Quem faz o quê: `CatalogoDeProblemasDoApp` (no `:app`) informa como foi a busca, `telasAtendimento` recebe isso em `estadoDaBuscaDoCatalogo`, e `CatalogoDeProblemasNaTela` (no `:feature:atendimento`) junta com o que está guardado e decide a situação. Sem esse parâmetro, a falta do catálogo aparece como indisponível.
 
+Se o catálogo mudar enquanto a abertura é preenchida e a seleção de problemas deixar de bater com ele, a tela de abertura mostra um aviso com o botão Atualizar seleção e não deixa enviar até a seleção ser atualizada. A comparação é de `alteracoesDaSelecao` e o ajuste é de `comSelecaoAjustadaAoCatalogo`, ambos em `FormularioAbertura.kt`. A tela de correção não tem esse aviso.
+
 ## Sessão e segurança
 
 - Tokens guardados em DataStore, cifrados com AES-256-GCM por uma chave do Android Keystore.

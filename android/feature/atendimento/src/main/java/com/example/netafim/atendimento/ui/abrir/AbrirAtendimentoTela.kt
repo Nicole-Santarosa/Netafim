@@ -74,6 +74,7 @@ import com.example.netafim.atendimento.dominio.pedeNecessidade
 import com.example.netafim.atendimento.dominio.temCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.tipoVendaEfetivo
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
+import com.example.netafim.atendimento.ui.comum.AvisoDeCatalogoAlterado
 import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
 import com.example.netafim.atendimento.ui.comum.ChipDeSelecao
@@ -105,6 +106,9 @@ import com.example.netafim.core.modelo.TipoVenda
 // decide é o chamador, que conhece a sessão; a tela só mostra ou esconde o campo.
 // "catalogo" é o catálogo de problemas do aparelho, com os dois motivos que têm um e a situação da busca. A tela pergunta
 // a ele pelo motivo escolhido.
+// "catalogoAlterado" diz que o catálogo mudou depois que a pessoa marcou os problemas e que a seleção já não bate com
+// ele; a tela avisa e oferece "Atualizar seleção" ("aoAtualizarSelecao"). O erro de envio por esse motivo vem em
+// erros.catalogoAlterado.
 @Composable
 fun AbrirAtendimentoTela(
     formulario: FormularioAbertura,
@@ -114,11 +118,13 @@ fun AbrirAtendimentoTela(
     culturas: List<Cultura>,
     distribuidores: List<Distribuidor>,
     catalogo: CatalogoDeProblemasNaTela,
+    catalogoAlterado: Boolean,
     enviando: Boolean,
     erro: ErroAoSalvar?,
     aoAlterar: (FormularioAbertura) -> Unit,
     aoEnviar: () -> Unit,
     aoDispensarErro: () -> Unit,
+    aoAtualizarSelecao: () -> Unit,
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -249,7 +255,10 @@ fun AbrirAtendimentoTela(
                     selecionados = formulario.problemas,
                     erro = erros.problemas,
                     erroDoSubitem = erros.subitens,
+                    catalogoAlterado = catalogoAlterado,
+                    erroDoCatalogoAlterado = erros.catalogoAlterado,
                     habilitado = habilitado,
+                    aoAtualizarSelecao = aoAtualizarSelecao,
                     aoAlternarCategoria = { aoAlterar(formulario.comCategoriaAlternada(it.id)) },
                     aoAlternarSubitem = { categoria, subitem ->
                         aoAlterar(formulario.comSubitemAlternado(categoria.id, subitem.id))
@@ -433,12 +442,21 @@ private fun SecaoProblemas(
     selecionados: Set<ProblemaDaSolicitacao>,
     erro: ErroCampo?,
     erroDoSubitem: ErroCampo?,
+    catalogoAlterado: Boolean,
+    erroDoCatalogoAlterado: Boolean,
     habilitado: Boolean,
+    aoAtualizarSelecao: () -> Unit,
     aoAlternarCategoria: (CategoriaDeProblema) -> Unit,
     aoAlternarSubitem: (CategoriaDeProblema, SubcategoriaDeProblema) -> Unit,
 ) {
     val titulo = stringResource(R.string.atendimento_abrir_problemas)
     if (estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {
+        // O aviso fica acima do seletor. A mensagem de erro de envio só aparece junto dele: se a pessoa desfez a
+        // diferença sozinha (marcando de novo), o aviso some e o erro antigo some com ele.
+        if (catalogoAlterado) {
+            AvisoDeCatalogoAlterado(comErro = erroDoCatalogoAlterado, aoAtualizar = aoAtualizarSelecao)
+            Spacer(Modifier.size(12.dp))
+        }
         SeletorDeProblemas(
             rotulo = titulo,
             categorias = categorias,
@@ -751,6 +769,7 @@ private fun TelaDePreview(
     enviando: Boolean = false,
     erro: ErroAoSalvar? = null,
     catalogo: CatalogoDeProblemasNaTela = CatalogoDeProblemasNaTela(categoriasDoPreview),
+    catalogoAlterado: Boolean = false,
 ) {
     TemaDePreview {
         AbrirAtendimentoTela(
@@ -761,14 +780,34 @@ private fun TelaDePreview(
             culturas = culturasDoPreview,
             distribuidores = distribuidoresDoPreview,
             catalogo = catalogo,
+            catalogoAlterado = catalogoAlterado,
             enviando = enviando,
             erro = erro,
             aoAlterar = {},
             aoEnviar = {},
             aoDispensarErro = {},
+            aoAtualizarSelecao = {},
             aoVoltar = {},
         )
     }
+}
+
+// Catálogo que mudou depois de a pessoa marcar: o aviso aparece acima do seletor, e na segunda versão já houve uma
+// tentativa de envio barrada por isso.
+@Preview(showBackground = true, heightDp = 1500)
+@Composable
+private fun AbrirAtendimentoCatalogoAlteradoPreview() {
+    TelaDePreview(formulario = formularioPreenchido, catalogoAlterado = true)
+}
+
+@Preview(showBackground = true, heightDp = 1500)
+@Composable
+private fun AbrirAtendimentoCatalogoAlteradoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido,
+        catalogoAlterado = true,
+        erros = ErrosFormulario(catalogoAlterado = true),
+    )
 }
 
 @Preview(showBackground = true, heightDp = 1500)

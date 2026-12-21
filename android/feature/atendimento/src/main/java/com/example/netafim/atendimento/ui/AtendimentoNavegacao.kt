@@ -292,6 +292,7 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
     // Além de alimentar os chips, esta coleta mantém o catálogo vivo no ViewModel, que confere os problemas com ele na
     // hora de validar. Sem ninguém coletando, Pós-venda e Digital Farming nunca passariam.
     val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
+    val alteracoesNaSelecao by viewModel.alteracoesNaSelecao.collectAsStateWithLifecycle()
     val enviando by viewModel.enviando.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val aberto by viewModel.aberto.collectAsStateWithLifecycle()
@@ -320,11 +321,13 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
             culturas = culturas,
             distribuidores = distribuidores,
             catalogo = catalogo,
+            catalogoAlterado = alteracoesNaSelecao.houveAlteracao,
             enviando = enviando,
             erro = erro,
             aoAlterar = viewModel::alterar,
             aoEnviar = viewModel::enviar,
             aoDispensarErro = viewModel::dispensarErro,
+            aoAtualizarSelecao = viewModel::revisarSelecao,
             aoVoltar = aoVoltar,
         )
     }

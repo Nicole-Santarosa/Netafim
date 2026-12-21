@@ -152,6 +152,8 @@ Pós-venda e Digital Farming exigem ao menos um problema. Nos outros motivos a s
 - Só aparecem as categorias do motivo escolhido. Trocar de motivo desmarca os problemas.
 - O catálogo vem do banco local, e a seção distingue quatro situações: carregando, disponível, vazio (não há problemas cadastrados para o motivo) e indisponível (o aparelho não tem o catálogo e a busca falhou, então pede para sincronizar). Só com ele disponível a solicitação é enviada. Nas outras, tocar em Enviar mostra a mensagem da situação.
 - O catálogo guardado no aparelho continua valendo quando a busca falha ou volta vazia. Trocar de motivo não mostra a mensagem de vazio de passagem. A tela de correção da abertura segue as mesmas situações.
+- Quando o catálogo muda durante o preenchimento (uma sincronização que tira uma categoria, tira um subitem marcado ou deixa uma categoria sem subitens), a seleção deixa de bater com ele. O app não descarta nada em silêncio: mostra, acima do seletor, o aviso "O catálogo de problemas mudou enquanto você preenchia" com o botão Atualizar seleção, e barra o envio enquanto a diferença existir. O aviso aparece assim que o catálogo muda, sem esperar uma tentativa de envio; a mensagem de erro "Atualize a seleção de problemas antes de enviar." vem depois da primeira tentativa. Ao tocar em Atualizar seleção, saem os itens que não existem mais, o subitem que saiu é trocado pela escolha pendente e a categoria sem subitens fica só marcada. O que ainda pede escolha (um subitem novo, por exemplo) continua barrando o envio pelo erro de subitem de sempre. O aviso não cita nomes, porque as categorias removidas já não têm nome conhecido.
+- A tela de correção da abertura não tem esse aviso: ela continua recusando pelo repositório, com a mensagem de que os problemas não estão disponíveis para o motivo.
 
 Pergunta em aberto, para confirmar com a Netafim: um atendimento pode ter mais de um subitem da mesma categoria? O MER, o banco e a API aceitam.
 
@@ -170,7 +172,8 @@ Estas diferenças ainda não foram combinadas com o grupo.
 ### 5.7 Estado e verificação
 
 - Implementado na branch `rafael-formulario-abertura`, não mesclado, com estado de 18/12/2026.
-- Os testes unitários de domínio e do ViewModel passam. Em 20/12/2026, com a main já mesclada na branch, eram 346 testes em `:feature:atendimento` e 955 no total (módulos Android e JVM), sem falhas.
+- Os testes unitários de domínio e do ViewModel passam. Em 21/12/2026, com o aviso de catálogo alterado, são 366 testes em `:feature:atendimento` e 975 no total (módulos Android e JVM), sem falhas. Em 20/12/2026 eram 346 e 955.
 - Visual conferido nas prévias do Android Studio em 18/12/2026, sem emulador.
-- Pendente: conferir nas prévias as situações do catálogo, que entraram depois dessa data.
+- Pendente: conferir nas prévias as situações do catálogo e o aviso de catálogo alterado, que entraram depois dessa data.
+- Pendente: validar o aviso de catálogo alterado no emulador, com teclado e com o TalkBack (região viva anunciada, botão Atualizar seleção com 48dp de toque). Não foi feito.
 - Pendente: o fluxo real no emulador (Android 16 ou inferior), com o Rodrigo.

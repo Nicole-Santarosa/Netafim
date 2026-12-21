@@ -67,6 +67,10 @@ enum class ErroCampo {
 // porque são escolhas de lista. Nos problemas, MUITO_LONGO quer dizer que passaram do limite de itens.
 // subitens diz que há categoria marcada ainda sem o subitem. Basta um erro para todas, porque a tela sabe quais
 // campos estão sem escolha.
+// catalogoAlterado diz que o catálogo de problemas mudou depois que a pessoa marcou: há item na seleção que não
+// existe mais ou que mudou (ver alteracoesDaSelecao). Não é um erro de campo como os outros, porque não é a pessoa
+// que errou, e por isso é um indicador simples. Enquanto ele estiver ligado o formulário não é válido, para a
+// seleção nunca ser enviada com parte dela descartada em silêncio.
 // O distribuidor não tem erro: é opcional em todas as origens.
 data class ErrosFormulario(
     val motivo: ErroCampo? = null,
@@ -81,11 +85,13 @@ data class ErrosFormulario(
     val descricao: ErroCampo? = null,
     val problemas: ErroCampo? = null,
     val subitens: ErroCampo? = null,
+    val catalogoAlterado: Boolean = false,
 ) {
     val valido: Boolean
         get() = motivo == null && cidade == null && nomeFazenda == null && culturas == null &&
             contato == null && nomeProdutor == null && areaSetor == null && tipoVenda == null &&
-            numeroProjetoBr == null && descricao == null && problemas == null && subitens == null
+            numeroProjetoBr == null && descricao == null && problemas == null && subitens == null &&
+            !catalogoAlterado
 }
 
 // Só Pós-venda e Digital Farming têm catálogo de problemas. Nesses dois a lista é obrigatória e nos outros a
@@ -190,6 +196,9 @@ fun validar(
             else -> null
         },
         subitens = if (temCatalogo && porCategoria?.any { it.isEmpty() } == true) ErroCampo.OBRIGATORIO else null,
+        // Item da seleção que o catálogo atual não conhece mais. Sem isto o filtro de paresPorCategoriaMarcada
+        // enviaria o que sobrou e esconderia o que saiu.
+        catalogoAlterado = alteracoesDaSelecao(formulario, categorias).houveAlteracao,
     )
 }
 
@@ -201,10 +210,11 @@ fun List<CategoriaDeProblema>.doMotivo(motivo: MotivoAtendimento?): List<Categor
 
 // O que a seleção de problemas vale diante do catálogo: uma lista para cada categoria marcada, com os pares que vão
 // para a API. Lista vazia dentro do resultado é categoria marcada que ainda espera o subitem.
-// Só entra categoria que está no catálogo. Um par de categoria que saiu dele é ignorado, porque o chip não é mais
-// desenhado: a pessoa não teria como desmarcar, e um erro sobre ele travaria o envio sem saída.
-// Da mesma forma, subitem que saiu do catálogo não conta. A categoria sem subitens vai com o subitem nulo, mesmo
-// que tenha sobrado no formulário um subitem de quando ela ainda tinha.
+// Só entra categoria que está no catálogo. Um par de categoria que saiu dele não é contado, porque o chip não é mais
+// desenhado: a pessoa não teria como desmarcar.
+// Da mesma forma, subitem que saiu do catálogo não conta. A categoria sem subitens vai com o subitem nulo.
+// Este filtro só descreve o que vale para o envio. Quem avisa a pessoa de que algo da seleção foi descartado é
+// alteracoesDaSelecao, que validar consulta antes: com alteração, o envio nem chega a usar o resultado daqui.
 private fun paresPorCategoriaMarcada(
     problemas: Set<ProblemaDaSolicitacao>,
     categorias: List<CategoriaDeProblema>,
@@ -219,6 +229,89 @@ private fun paresPorCategoriaMarcada(
                 .filter { it in problemas }
         }
     }
+
+// O que mudou na seleção de problemas por causa do catálogo, contado em três partes que a tela não precisa
+// distinguir mas que ajudam a testar e a explicar cada caso:
+// - categoriasRemovidas: categorias marcadas que já não existem no catálogo do motivo;
+// - subitensRemovidos: subitens marcados que saíram de uma categoria que continua com subitens;
+// - categoriasSemSubitens: categorias marcadas com subitem que passaram a não ter subitem nenhum.
+// Categoria marcada que só espera a escolha do subitem não é alteração: é a pendência de sempre (subitens).
+data class AlteracoesDaSelecao(
+    val categoriasRemovidas: Int = 0,
+    val subitensRemovidos: Int = 0,
+    val categoriasSemSubitens: Int = 0,
+) {
+    val houveAlteracao: Boolean
+        get() = categoriasRemovidas > 0 || subitensRemovidos > 0 || categoriasSemSubitens > 0
+}
+
+// As categorias do catálogo contra as quais a seleção pode ser comparada, ou nulo quando não há com o que comparar:
+// motivo sem catálogo, catálogo não informado, ou nenhuma categoria para o motivo (catálogo ainda não baixado ou
+// vazio, situações que a tela já explica com a própria mensagem). Sem isso toda marcação viraria categoria removida.
+private fun categoriasParaComparar(
+    motivo: MotivoAtendimento?,
+    categorias: List<CategoriaDeProblema>?,
+): List<CategoriaDeProblema>? {
+    if (!motivo.temCatalogoDeProblemas()) return null
+    return categorias?.doMotivo(motivo)?.takeIf { it.isNotEmpty() }
+}
+
+// Compara a seleção do formulário com o catálogo atual do motivo e conta o que não bate mais. Roda a cada mudança,
+// e não só ao enviar, porque a tela avisa assim que o catálogo muda, sem esperar uma tentativa de envio.
+// categorias nulo quer dizer que o catálogo não está disponível: sem alterações.
+fun alteracoesDaSelecao(
+    formulario: FormularioAbertura,
+    categorias: List<CategoriaDeProblema>?,
+): AlteracoesDaSelecao {
+    val doCatalogo = categoriasParaComparar(formulario.motivo, categorias) ?: return AlteracoesDaSelecao()
+    var categoriasRemovidas = 0
+    var subitensRemovidos = 0
+    var categoriasSemSubitens = 0
+    formulario.problemas.groupBy { it.idCategoria }.forEach { (idCategoria, pares) ->
+        val categoria = doCatalogo.firstOrNull { it.id == idCategoria }
+        when {
+            categoria == null -> categoriasRemovidas++
+            // Sem subitens no catálogo, qualquer subitem que sobrou na seleção é de quando ela ainda tinha.
+            categoria.subcategorias.isEmpty() -> if (pares.any { it.idSubcategoria != null }) categoriasSemSubitens++
+            else -> {
+                val idsDosSubitens = categoria.subcategorias.map { it.id }.toSet()
+                subitensRemovidos += pares.count { par ->
+                    val idSubitem = par.idSubcategoria
+                    idSubitem != null && idSubitem !in idsDosSubitens
+                }
+            }
+        }
+    }
+    return AlteracoesDaSelecao(categoriasRemovidas, subitensRemovidos, categoriasSemSubitens)
+}
+
+// Devolve o formulário com a seleção de problemas de acordo com o catálogo atual. É o que a pessoa aprova ao tocar em
+// Atualizar seleção, e só mexe nos problemas:
+// - o par de categoria que saiu do catálogo é removido;
+// - o subitem que saiu de uma categoria que ainda tem subitens é tirado. Se não sobrar nenhum subitem válido, a
+//   categoria continua marcada, sem subitem, e o erro de subitem obrigatório pede a escolha. Se sobrar outro válido, a
+//   própria escolha dele mantém a categoria marcada, sem par extra sem subitem;
+// - o subitem de uma categoria que ficou sem subitens vira o par sem subitem, que é como ela vai para a API.
+// Os pares que já estão de acordo, a descrição, o motivo e o resto do formulário ficam como estavam. Sem catálogo
+// para comparar, devolve o próprio formulário.
+fun FormularioAbertura.comSelecaoAjustadaAoCatalogo(categorias: List<CategoriaDeProblema>?): FormularioAbertura {
+    val doCatalogo = categoriasParaComparar(motivo, categorias) ?: return this
+    val ajustados = problemas.groupBy { it.idCategoria }.flatMap { (idCategoria, pares) ->
+        val categoria = doCatalogo.firstOrNull { it.id == idCategoria } ?: return@flatMap emptyList()
+        val semSubitem = ProblemaDaSolicitacao(idCategoria, null)
+        if (categoria.subcategorias.isEmpty()) {
+            listOf(semSubitem)
+        } else {
+            val idsDosSubitens = categoria.subcategorias.map { it.id }.toSet()
+            val validos = pares.filter { par ->
+                val idSubitem = par.idSubcategoria
+                idSubitem != null && idSubitem in idsDosSubitens
+            }
+            validos.ifEmpty { listOf(semSubitem) }
+        }
+    }.toSet()
+    return if (ajustados == problemas) this else copy(problemas = ajustados)
+}
 
 // Tipo de venda escolhido pelo usuário, e só ele: não há valor padrão nem regra por motivo (decisão da Netafim
 // de 18/11/2026, o tipo de venda é obrigatório em todo atendimento). Devolve nulo enquanto não houver escolha.
