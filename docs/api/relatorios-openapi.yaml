@@ -158,7 +158,10 @@ paths:
 
         `versao` é obrigatória para atualizar um relatório que já existe (concorrência otimista).
         Em rascunho a versão não muda. Depois de finalizado, só o Netafim Admin altera o
-        conteúdo: a versão anterior é guardada e `versao` sobe em 1.
+        conteúdo: a versão anterior do texto é guardada e `versao` sobe em 1 quando muda algum
+        campo de texto. Alterar só os especialistas não sobe a versão nem gera PDF novo. Os
+        fluxos de edição estão descritos em `docs/banco-de-dados/politica-integridade-e-acesso.md`,
+        seção 7.
 
         Os textos são substituídos pelo valor enviado (campo ausente não é alterado). A lista
         `especialistas` substitui a lista atual; exatamente um deve ter papel `responsavel`
