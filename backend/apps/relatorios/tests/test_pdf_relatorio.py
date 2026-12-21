@@ -27,6 +27,7 @@ from apps.relatorios.tests.test_relatorio_api import (
     metadados_foto,
     url_relatorio,
 )
+from apps.relatorios.tests.test_responsavel import atualizar, especialistas
 
 
 def _imagem(formato: str, cor: str, tamanho=(2400, 1800)) -> bytes:
@@ -396,6 +397,93 @@ def test_link_so_serve_chave_no_formato_exato_do_pdf(
     token = armazenamento.token_do_link(chave, "x.pdf", HASH_QUALQUER)
     resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}")
     assert resposta.status_code == 404
+
+
+# ------------------------------------------------------------------------ só os especialistas mudam
+# Descreve o que o sistema faz hoje, sem decidir se é o ideal. A versão do relatório só sobe quando
+# um campo de texto muda (fn_relatorio_antes, em infra/db/base/001_schema_inicial.sql); trocar
+# especialistas mexe em relatorio_especialista, que esse gatilho não enxerga. Sem versão nova, o
+# PDF da versão atual já existe e é devolvido como está: ele não é refeito.
+def _baixar_bytes(api, url):
+    baixado = baixar(api, url)
+    assert baixado.status_code == 200
+    return b"".join(baixado.streaming_content)
+
+
+def test_alteracao_so_dos_especialistas_nao_sobe_a_versao_e_mantem_o_pdf(
+    como, tecnico, outro_tecnico, netafim_admin, atendimento, banco_sql, api, sinais_recebidos
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)
+    finalizado = finalizar(tecnico_api, atendimento)
+    pdf_antes = pdfs(banco_sql, atendimento)
+    assert len(pdf_antes) == 1
+    link_antes = tecnico_api.get(url_pdf(atendimento)).data["url"]
+    bytes_antes = _baixar_bytes(api, link_antes)
+
+    # O responsável continua o mesmo; só entra um apoio na lista.
+    alterado = atualizar(
+        como(netafim_admin),
+        atendimento,
+        finalizado,
+        especialistas=especialistas((tecnico, "responsavel"), (outro_tecnico, "apoio")),
+    )
+
+    assert alterado.status_code == 200, alterado.data
+    assert {"id_usuario": outro_tecnico.pk, "papel": "apoio"} in alterado.data["especialistas"]
+    assert alterado.data["versao"] == finalizado.data["versao"]
+    # Continua existindo um PDF só, o mesmo registro (versão, chave e hash), e ninguém foi avisado
+    # de PDF novo. Por isso o PDF não lista o apoio que acabou de entrar.
+    assert pdfs(banco_sql, atendimento) == pdf_antes
+    assert len(sinais_recebidos) == 1
+    link_depois = tecnico_api.get(url_pdf(atendimento))
+    assert link_depois.status_code == 200
+    assert link_depois.data["versao"] == finalizado.data["versao"]
+    assert link_depois.data["hash_arquivo"].strip() == pdf_antes[0][2].strip()
+    assert _baixar_bytes(api, link_depois.data["url"]) == bytes_antes
+
+
+def test_troca_do_responsavel_depois_de_finalizado_exclui_a_assinatura_do_antigo_especialista(
+    como, tecnico, outro_tecnico, netafim_admin, atendimento, banco_sql, api, sinais_recebidos
+):
+    tecnico_api = como(tecnico)
+    preencher(tecnico_api, atendimento, tecnico)  # o especialista e o cliente assinam
+    finalizado = finalizar(tecnico_api, atendimento)
+    pdf_antes = pdfs(banco_sql, atendimento)
+    assert len(pdf_antes) == 1
+    link_antes = tecnico_api.get(url_pdf(atendimento)).data["url"]
+    bytes_antes = _baixar_bytes(api, link_antes)
+
+    alterado = atualizar(
+        como(netafim_admin),
+        atendimento,
+        finalizado,
+        especialistas=especialistas((tecnico, "apoio"), (outro_tecnico, "responsavel")),
+    )
+
+    assert alterado.status_code == 200, alterado.data
+    # A assinatura do responsável antigo sofre exclusão lógica (a linha continua no banco), e a do
+    # cliente fica ativa. O banco só deixa o Netafim Admin fazer isso depois de finalizado (026).
+    assinaturas = {
+        tipo: excluida
+        for tipo, excluida in banco_sql.todos(
+            "select tipo_assinante, deletado_em is not null from assinatura"
+            " where id_atendimento = %s",
+            atendimento,
+        )
+    }
+    assert assinaturas == {"especialista": True, "cliente": False}
+    assert [a["tipo_assinante"] for a in alterado.data["assinaturas"]] == ["cliente"]
+
+    # Achado: a troca não sobe a versão e não gera PDF novo, então o PDF que já existe continua
+    # sendo entregue, byte a byte, com a assinatura que acabou de ser excluída. O relatório
+    # finalizado fica sem assinatura de especialista ativa até alguém assinar de novo.
+    assert alterado.data["versao"] == finalizado.data["versao"]
+    assert pdfs(banco_sql, atendimento) == pdf_antes
+    assert len(sinais_recebidos) == 1
+    link_depois = tecnico_api.get(url_pdf(atendimento))
+    assert link_depois.status_code == 200
+    assert _baixar_bytes(api, link_depois.data["url"]) == bytes_antes
 
 
 # --------------------------------------------------------------------------- versão das assinaturas
