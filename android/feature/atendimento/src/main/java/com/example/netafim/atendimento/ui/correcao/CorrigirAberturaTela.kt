@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.netafim.atendimento.R
 import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
+import com.example.netafim.atendimento.ui.comum.AvisoDeCatalogoAlterado
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
 import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
@@ -44,6 +45,7 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
     val descricao by viewModel.descricao.collectAsStateWithLifecycle()
     val problemas by viewModel.problemas.collectAsStateWithLifecycle()
     val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
+    val alteracoesNaSelecao by viewModel.alteracoesNaSelecao.collectAsStateWithLifecycle()
     val campoInvalido by viewModel.campoInvalido.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val salvando by viewModel.salvando.collectAsStateWithLifecycle()
@@ -62,11 +64,13 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
             descricao = descricao,
             problemas = problemas,
             catalogo = catalogo,
+            catalogoAlterado = alteracoesNaSelecao.houveAlteracao,
             campoInvalido = campoInvalido,
             erro = erro,
             salvando = salvando,
             aoAlterarDescricao = viewModel::alterarDescricao,
             aoAlternarProblema = viewModel::alternarProblema,
+            aoAtualizarSelecao = viewModel::revisarSelecao,
             aoSalvar = viewModel::salvar,
             aoDispensarErro = viewModel::dispensarErro,
             aoVoltar = aoVoltar,
@@ -80,11 +84,13 @@ private fun ConteudoDaCorrecao(
     descricao: String,
     problemas: Set<ProblemaDaSolicitacao>,
     catalogo: CatalogoDeProblemasNaTela,
+    catalogoAlterado: Boolean,
     campoInvalido: CampoInvalidoDaCorrecao?,
     erro: com.example.netafim.atendimento.dominio.ErroAoSalvar?,
     salvando: Boolean,
     aoAlterarDescricao: (String) -> Unit,
     aoAlternarProblema: (ProblemaDaSolicitacao) -> Unit,
+    aoAtualizarSelecao: () -> Unit,
     aoSalvar: () -> Unit,
     aoDispensarErro: () -> Unit,
     aoVoltar: () -> Unit,
@@ -136,6 +142,16 @@ private fun ConteudoDaCorrecao(
                 )
                 val estadoDoCatalogo = catalogo.estado(dados.motivo)
                 val faltaProblema = campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS
+                // O aviso de seleção desatualizada vem antes de tudo: com o motivo sem categorias (Vazio) a seleção antiga
+                // está escondida, e o botão é a única saída. O erro de salvar só aparece junto dele.
+                val podeAvisar = estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel ||
+                    estadoDoCatalogo == EstadoDoCatalogoNaTela.Vazio
+                if (catalogoAlterado && podeAvisar) {
+                    AvisoDeCatalogoAlterado(
+                        comErro = campoInvalido == CampoInvalidoDaCorrecao.CATALOGO_ALTERADO,
+                        aoAtualizar = aoAtualizarSelecao,
+                    )
+                }
                 AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = faltaProblema)
                 catalogo.categorias(dados.motivo).forEach { categoria ->
                     Text(text = categoria.nome, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)

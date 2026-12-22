@@ -472,6 +472,13 @@ private fun SecaoProblemas(
         Column {
             Rotulo(titulo)
             Spacer(Modifier.size(8.dp))
+            // Com o motivo sem nenhuma categoria (Vazio) a seleção antiga ainda existe, só que escondida: o aviso e o
+            // botão aparecem acima da mensagem de catálogo vazio, e o botão limpa essa seleção. Carregando e
+            // Indisponivel não chegam aqui com alteração, porque nesses estados o catálogo é desconhecido.
+            if (catalogoAlterado && estadoDoCatalogo == EstadoDoCatalogoNaTela.Vazio) {
+                AvisoDeCatalogoAlterado(comErro = erroDoCatalogoAlterado, aoAtualizar = aoAtualizarSelecao)
+                Spacer(Modifier.size(12.dp))
+            }
             AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = erro != null)
         }
     }

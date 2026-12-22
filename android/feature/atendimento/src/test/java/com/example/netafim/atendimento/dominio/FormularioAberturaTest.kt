@@ -661,21 +661,83 @@ class FormularioAberturaTest {
     }
 
     @Test
-    fun semCatalogoOuComMotivoSemCatalogoNaoHaAlteracao() {
+    fun catalogoDesconhecidoOuMotivoSemCatalogoNaoHaAlteracao() {
         val comSobras = comProblemas(888 to null, 101 to 999)
 
-        // Catálogo nulo é catálogo que ninguém informou, e vazio é catálogo que o aparelho ainda não tem: nos dois
-        // não há com o que comparar, e a seleção segue como estava.
+        // Nulo é catálogo desconhecido (ainda carregando ou indisponível): não há com o que comparar, e a seleção
+        // segue como estava. Lista vazia é outra coisa, catálogo conhecido sem categorias, e tem teste próprio.
         assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras, null))
-        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras, emptyList()))
         assertFalse(validarComCatalogo(comSobras, categorias = null).catalogoAlterado)
-        assertFalse(validarComCatalogo(comSobras, categorias = emptyList()).catalogoAlterado)
 
         // Motivo sem catálogo ignora os problemas, como sempre.
         val duvidas = comSobras.copy(motivo = MotivoAtendimento.DUVIDAS)
         assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(duvidas, catalogo))
         assertFalse(validarComCatalogo(duvidas).catalogoAlterado)
         assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(comSobras.copy(motivo = null), catalogo))
+    }
+
+    // ---- catálogo conhecido e vazio para o motivo
+
+    @Test
+    fun catalogoConhecidoEVazioParaOMotivoContaTodaCategoriaMarcadaComoRemovida() {
+        val formulario = comProblemas(101 to 1011, 102 to null)
+
+        // Lista vazia, ou só com categorias de outro motivo, é catálogo conhecido sem nada para Pós-venda: o que estava
+        // marcado saiu todo dele. É o caso de uma sincronização que tira a última categoria do motivo.
+        val todasRemovidas = AlteracoesDaSelecao(categoriasRemovidas = 2)
+        assertEquals(todasRemovidas, alteracoesDaSelecao(formulario, emptyList()))
+        assertEquals(todasRemovidas, alteracoesDaSelecao(formulario, listOf(controlador)))
+        val erros = validarComCatalogo(formulario, categorias = emptyList())
+        assertTrue(erros.catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, erros.problemas)
+        assertNull(problemasEnviados(formulario, categorias = emptyList()))
+
+        // Nulo continua sendo catálogo desconhecido, sem comparação. Sem nada marcado, não há o que ter saído.
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(formulario, null))
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(completo.copy(problemas = emptySet()), emptyList()))
+        // Motivo sem catálogo segue sem comparação, mesmo com a lista vazia.
+        assertEquals(
+            AlteracoesDaSelecao(),
+            alteracoesDaSelecao(formulario.copy(motivo = MotivoAtendimento.DUVIDAS), emptyList()),
+        )
+    }
+
+    @Test
+    fun asFuncoesPurasRecebemMotivoConjuntoECategorias() {
+        val marcados = setOf(ProblemaDaSolicitacao(101, 999), ProblemaDaSolicitacao(888, null))
+
+        assertEquals(
+            AlteracoesDaSelecao(categoriasRemovidas = 1, subitensRemovidos = 1),
+            alteracoesDosProblemas(MotivoAtendimento.POS_VENDA, marcados, catalogo),
+        )
+        assertEquals(
+            setOf(ProblemaDaSolicitacao(101, null)),
+            problemasAjustadosAoCatalogo(MotivoAtendimento.POS_VENDA, marcados, catalogo),
+        )
+        assertEquals(
+            emptySet<ProblemaDaSolicitacao>(),
+            problemasAjustadosAoCatalogo(MotivoAtendimento.POS_VENDA, marcados, emptyList()),
+        )
+        assertEquals(marcados, problemasAjustadosAoCatalogo(MotivoAtendimento.POS_VENDA, marcados, null))
+        assertEquals(marcados, problemasAjustadosAoCatalogo(MotivoAtendimento.DUVIDAS, marcados, emptyList()))
+    }
+
+    @Test
+    fun ajusteComCatalogoConhecidoEVazioDeixaASelecaoVazia() {
+        val formulario = comProblemas(101 to 1011, 102 to null).copy(descricao = "Texto digitado")
+
+        val ajustado = formulario.comSelecaoAjustadaAoCatalogo(emptyList())
+
+        assertEquals(emptySet<ProblemaDaSolicitacao>(), ajustado.problemas)
+        assertEquals("Texto digitado", ajustado.descricao)
+        assertEquals(MotivoAtendimento.POS_VENDA, ajustado.motivo)
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(ajustado, emptyList()))
+        // Depois de ajustar a seleção vazia sobra só o erro de falta de problema, que a tela explica com o catálogo vazio.
+        val erros = validarComCatalogo(ajustado, categorias = emptyList())
+        assertFalse(erros.catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, erros.problemas)
+        // Com o catálogo desconhecido o ajuste não mexe em nada.
+        assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(null))
     }
 
     @Test
@@ -725,10 +787,9 @@ class FormularioAberturaTest {
         val formulario = comProblemas(101 to 1011, 101 to 1012, 102 to null)
             .copy(descricao = "Texto digitado", cidade = "Arealva")
 
-        // Nada a ajustar: devolve o mesmo formulário, e sem catálogo também.
+        // Nada a ajustar: devolve o mesmo formulário, e com catálogo desconhecido também.
         assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(catalogo))
         assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(null))
-        assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(emptyList()))
 
         // Com o que mudar, os válidos, a descrição e o motivo ficam como estavam.
         val comSobra = formulario.copy(problemas = formulario.problemas + ProblemaDaSolicitacao(888, null))

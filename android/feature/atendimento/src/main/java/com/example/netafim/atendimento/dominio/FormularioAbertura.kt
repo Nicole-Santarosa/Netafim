@@ -245,29 +245,34 @@ data class AlteracoesDaSelecao(
         get() = categoriasRemovidas > 0 || subitensRemovidos > 0 || categoriasSemSubitens > 0
 }
 
-// As categorias do catálogo contra as quais a seleção pode ser comparada, ou nulo quando não há com o que comparar:
-// motivo sem catálogo, catálogo não informado, ou nenhuma categoria para o motivo (catálogo ainda não baixado ou
-// vazio, situações que a tela já explica com a própria mensagem). Sem isso toda marcação viraria categoria removida.
+// As categorias do catálogo contra as quais a seleção pode ser comparada, ou nulo quando não há com o que comparar.
+// Nulo quer dizer catálogo desconhecido: o motivo não tem catálogo, ou quem chamou não informou o catálogo (ainda
+// carregando ou indisponível no aparelho). Uma lista, mesmo vazia depois de filtrar pelo motivo, é catálogo conhecido:
+// vazia quer dizer que o motivo ficou sem categorias (uma sincronização tirou a última, por exemplo), e aí toda
+// categoria marcada saiu dele. Tratar a lista vazia como desconhecida esconderia a seleção antiga e tiraria da pessoa
+// o aviso e o botão para limpá-la.
 private fun categoriasParaComparar(
     motivo: MotivoAtendimento?,
     categorias: List<CategoriaDeProblema>?,
 ): List<CategoriaDeProblema>? {
     if (!motivo.temCatalogoDeProblemas()) return null
-    return categorias?.doMotivo(motivo)?.takeIf { it.isNotEmpty() }
+    return categorias?.doMotivo(motivo)
 }
 
-// Compara a seleção do formulário com o catálogo atual do motivo e conta o que não bate mais. Roda a cada mudança,
-// e não só ao enviar, porque a tela avisa assim que o catálogo muda, sem esperar uma tentativa de envio.
-// categorias nulo quer dizer que o catálogo não está disponível: sem alterações.
-fun alteracoesDaSelecao(
-    formulario: FormularioAbertura,
+// Compara os problemas marcados com o catálogo atual do motivo e conta o que não bate mais. É a regra pura, sem o
+// formulário: a tela de abertura e a de correção guardam a seleção em lugares diferentes e usam esta mesma conta.
+// Roda a cada mudança, e não só ao enviar, porque a tela avisa assim que o catálogo muda.
+// categorias nulo quer dizer catálogo desconhecido: sem alterações.
+fun alteracoesDosProblemas(
+    motivo: MotivoAtendimento?,
+    problemas: Set<ProblemaDaSolicitacao>,
     categorias: List<CategoriaDeProblema>?,
 ): AlteracoesDaSelecao {
-    val doCatalogo = categoriasParaComparar(formulario.motivo, categorias) ?: return AlteracoesDaSelecao()
+    val doCatalogo = categoriasParaComparar(motivo, categorias) ?: return AlteracoesDaSelecao()
     var categoriasRemovidas = 0
     var subitensRemovidos = 0
     var categoriasSemSubitens = 0
-    formulario.problemas.groupBy { it.idCategoria }.forEach { (idCategoria, pares) ->
+    problemas.groupBy { it.idCategoria }.forEach { (idCategoria, pares) ->
         val categoria = doCatalogo.firstOrNull { it.id == idCategoria }
         when {
             categoria == null -> categoriasRemovidas++
@@ -285,17 +290,19 @@ fun alteracoesDaSelecao(
     return AlteracoesDaSelecao(categoriasRemovidas, subitensRemovidos, categoriasSemSubitens)
 }
 
-// Devolve o formulário com a seleção de problemas de acordo com o catálogo atual. É o que a pessoa aprova ao tocar em
-// Atualizar seleção, e só mexe nos problemas:
-// - o par de categoria que saiu do catálogo é removido;
+// Os problemas de acordo com o catálogo atual. É o que a pessoa aprova ao tocar em Atualizar seleção:
+// - o par de categoria que saiu do catálogo é removido (com o catálogo conhecido e vazio, a seleção fica vazia);
 // - o subitem que saiu de uma categoria que ainda tem subitens é tirado. Se não sobrar nenhum subitem válido, a
 //   categoria continua marcada, sem subitem, e o erro de subitem obrigatório pede a escolha. Se sobrar outro válido, a
 //   própria escolha dele mantém a categoria marcada, sem par extra sem subitem;
 // - o subitem de uma categoria que ficou sem subitens vira o par sem subitem, que é como ela vai para a API.
-// Os pares que já estão de acordo, a descrição, o motivo e o resto do formulário ficam como estavam. Sem catálogo
-// para comparar, devolve o próprio formulário.
-fun FormularioAbertura.comSelecaoAjustadaAoCatalogo(categorias: List<CategoriaDeProblema>?): FormularioAbertura {
-    val doCatalogo = categoriasParaComparar(motivo, categorias) ?: return this
+// Os pares que já estão de acordo ficam como estavam. Com o catálogo desconhecido devolve os próprios problemas.
+fun problemasAjustadosAoCatalogo(
+    motivo: MotivoAtendimento?,
+    problemas: Set<ProblemaDaSolicitacao>,
+    categorias: List<CategoriaDeProblema>?,
+): Set<ProblemaDaSolicitacao> {
+    val doCatalogo = categoriasParaComparar(motivo, categorias) ?: return problemas
     val ajustados = problemas.groupBy { it.idCategoria }.flatMap { (idCategoria, pares) ->
         val categoria = doCatalogo.firstOrNull { it.id == idCategoria } ?: return@flatMap emptyList()
         val semSubitem = ProblemaDaSolicitacao(idCategoria, null)
@@ -310,6 +317,19 @@ fun FormularioAbertura.comSelecaoAjustadaAoCatalogo(categorias: List<CategoriaDe
             validos.ifEmpty { listOf(semSubitem) }
         }
     }.toSet()
+    return if (ajustados == problemas) problemas else ajustados
+}
+
+// Os problemas do formulário contra o catálogo atual do motivo. Fachada de alteracoesDosProblemas.
+fun alteracoesDaSelecao(
+    formulario: FormularioAbertura,
+    categorias: List<CategoriaDeProblema>?,
+): AlteracoesDaSelecao = alteracoesDosProblemas(formulario.motivo, formulario.problemas, categorias)
+
+// O formulário com a seleção de problemas ajustada ao catálogo atual (ver problemasAjustadosAoCatalogo). Só mexe nos
+// problemas: a descrição, o motivo e o resto do formulário ficam como estavam. Fachada de problemasAjustadosAoCatalogo.
+fun FormularioAbertura.comSelecaoAjustadaAoCatalogo(categorias: List<CategoriaDeProblema>?): FormularioAbertura {
+    val ajustados = problemasAjustadosAoCatalogo(motivo, problemas, categorias)
     return if (ajustados == problemas) this else copy(problemas = ajustados)
 }
 
@@ -378,6 +398,14 @@ fun FormularioAbertura.comCategoriaAlternada(idCategoria: Int): FormularioAbertu
     return copy(problemas = novos)
 }
 
+// A regra de escolher um subitem: o par sem subitem da mesma categoria sai e o par escolhido entra. Fica separada
+// para a tela de correção, que guarda os problemas num conjunto solto e precisa da mesma troca: sem ela, o par antigo
+// da categoria (de quando ela não tinha subitens) ficaria escondido no conjunto e o repositório recusaria tudo.
+fun problemasComSubitemEscolhido(
+    problemas: Set<ProblemaDaSolicitacao>,
+    escolhido: ProblemaDaSolicitacao,
+): Set<ProblemaDaSolicitacao> = problemas - ProblemaDaSolicitacao(escolhido.idCategoria, null) + escolhido
+
 // Marca ou desmarca um subitem, podendo haver vários da mesma categoria. O primeiro substitui o par sem subitem.
 // Ao desmarcar o último, o par sem subitem volta: tirar um subitem não é desistir da categoria, então o chip segue
 // marcado, à espera de outra escolha. Escolher um subitem de categoria desmarcada também a marca. As outras
@@ -385,7 +413,7 @@ fun FormularioAbertura.comCategoriaAlternada(idCategoria: Int): FormularioAbertu
 fun FormularioAbertura.comSubitemAlternado(idCategoria: Int, idSubcategoria: Int): FormularioAbertura {
     val par = ProblemaDaSolicitacao(idCategoria, idSubcategoria)
     val semSubitem = ProblemaDaSolicitacao(idCategoria, null)
-    if (par !in problemas) return copy(problemas = problemas - semSubitem + par)
+    if (par !in problemas) return copy(problemas = problemasComSubitemEscolhido(problemas, par))
     val restantes = problemas - par
     val sobrouNaCategoria = restantes.any { it.idCategoria == idCategoria }
     return copy(problemas = if (sobrouNaCategoria) restantes else restantes + semSubitem)

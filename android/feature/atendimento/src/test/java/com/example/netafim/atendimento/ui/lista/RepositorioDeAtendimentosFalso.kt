@@ -150,11 +150,17 @@ class RepositorioDeAtendimentosFalso(private val sessao: SessaoDoUsuario) : Aten
 
     override fun observarAberturaParaCorrecao(id: String): Flow<DadosParaCorrigirAbertura?> = aberturaParaCorrecao
 
+    // Os problemas enviados em cada correção salva, na ordem. Nulo é a correção que não mexeu nos problemas.
+    val correcoesSalvas = mutableListOf<List<com.example.netafim.core.modelo.ProblemaDaSolicitacao>?>()
+
     override suspend fun completarDescricaoEProblemasDaAbertura(
         id: String,
         descricao: String,
         problemas: List<com.example.netafim.core.modelo.ProblemaDaSolicitacao>?,
-    ): ResultadoDaAcao = ResultadoDaAcao.Sucesso
+    ): ResultadoDaAcao {
+        correcoesSalvas += problemas
+        return ResultadoDaAcao.Sucesso
+    }
 
     override fun observarCulturas(): Flow<List<Cultura>> = culturas
 

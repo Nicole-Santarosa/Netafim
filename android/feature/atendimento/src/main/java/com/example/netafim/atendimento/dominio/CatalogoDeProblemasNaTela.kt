@@ -57,6 +57,15 @@ data class CatalogoDeProblemasNaTela(
 
     fun estado(motivo: MotivoAtendimento?): EstadoDoCatalogoNaTela =
         estadoDoCatalogo(todas?.doMotivo(motivo), todas?.isNotEmpty(), busca)
+
+    // O catálogo do motivo para comparar com a seleção de problemas, ou nulo quando ele ainda não é conhecido. Só
+    // Disponivel e Vazio são catálogo conhecido: no Vazio a lista é vazia de verdade (o motivo ficou sem categorias) e
+    // a seleção antiga precisa ser percebida. Carregando e Indisponivel são desconhecidos, e comparar aí trataria
+    // toda marcação como categoria removida, quando só faltou o catálogo chegar.
+    fun categoriasConhecidas(motivo: MotivoAtendimento?): List<CategoriaDeProblema>? = when (estado(motivo)) {
+        EstadoDoCatalogoNaTela.Disponivel, EstadoDoCatalogoNaTela.Vazio -> categorias(motivo)
+        EstadoDoCatalogoNaTela.Carregando, EstadoDoCatalogoNaTela.Indisponivel -> null
+    }
 }
 
 // Acompanha o catálogo guardado dos dois motivos que têm problemas e a situação da busca, tudo junto.

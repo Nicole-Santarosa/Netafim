@@ -800,6 +800,75 @@ class AbrirAtendimentoViewModelTest {
     }
 
     @Test
+    fun motivoQueFicaSemCategoriasMostraOAvisoEOBotaoLimpaASelecao() = runTest {
+        val controlador = CategoriaDeProblema(20, "Controlador", MotivoAtendimento.DIGITAL_FARMING, emptyList())
+        repositorio.definirCategoriasDeProblema(listOf(cavalete, controlador))
+        val viewModel = criarColetando()
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+
+        // A sincronização traz só as categorias de Digital Farming: Pós-venda fica sem nenhuma, e o outro motivo continua.
+        repositorio.definirCategoriasDeProblema(listOf(controlador))
+
+        assertEquals(EstadoDoCatalogoNaTela.Vazio, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+        assertEquals(AlteracoesDaSelecao(categoriasRemovidas = 1), viewModel.alteracoesNaSelecao.value)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertTrue(viewModel.erros.value.catalogoAlterado)
+
+        viewModel.revisarSelecao()
+
+        // A seleção some e o aviso com ela. Quem barra o envio daí em diante é o catálogo vazio de sempre.
+        assertEquals(emptySet<ProblemaDaSolicitacao>(), viewModel.formulario.value.problemas)
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+        assertEquals(EstadoDoCatalogoNaTela.Vazio, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+        assertEquals("Vazamento no cavalete", viewModel.formulario.value.descricao)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+    }
+
+    @Test
+    fun enquantoOCatalogoCarregaNadaMudaNemAvisa() = runTest {
+        // O banco local ainda não respondeu: a seleção não tem com o que ser comparada.
+        repositorio.segurarCatalogoDeProblemas(MotivoAtendimento.POS_VENDA)
+        val viewModel = criarColetando()
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        assertEquals(EstadoDoCatalogoNaTela.Carregando, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, viewModel.erros.value.problemas)
+        viewModel.revisarSelecao()
+        assertEquals(formularioValido, viewModel.formulario.value)
+    }
+
+    @Test
+    fun comOCatalogoIndisponivelNadaMudaNemAvisa() = runTest {
+        repositorio.definirCategoriasDeProblema(emptyList())
+        estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.Falhou
+        val viewModel = criarColetando()
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+        viewModel.alterar(formularioValido)
+        assertEquals(EstadoDoCatalogoNaTela.Indisponivel, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        viewModel.enviar()
+        assertTrue(repositorio.aberturas.isEmpty())
+        assertFalse(viewModel.erros.value.catalogoAlterado)
+        viewModel.revisarSelecao()
+        assertEquals(formularioValido, viewModel.formulario.value)
+    }
+
+    @Test
     fun semCatalogoDisponivelNaoHaAlteracaoNemAviso() = runTest {
         repositorio.definirCategoriasDeProblema(emptyList())
         val viewModel = criarColetando()

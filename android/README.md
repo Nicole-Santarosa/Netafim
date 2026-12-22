@@ -95,7 +95,7 @@ Em Pós-venda e Digital Farming a solicitação só é enviada com o catálogo d
 
 Quem faz o quê: `CatalogoDeProblemasDoApp` (no `:app`) informa como foi a busca, `telasAtendimento` recebe isso em `estadoDaBuscaDoCatalogo`, e `CatalogoDeProblemasNaTela` (no `:feature:atendimento`) junta com o que está guardado e decide a situação. Sem esse parâmetro, a falta do catálogo aparece como indisponível.
 
-Se o catálogo mudar enquanto a abertura é preenchida e a seleção de problemas deixar de bater com ele, a tela de abertura mostra um aviso com o botão Atualizar seleção e não deixa enviar até a seleção ser atualizada. A comparação é de `alteracoesDaSelecao` e o ajuste é de `comSelecaoAjustadaAoCatalogo`, ambos em `FormularioAbertura.kt`. A tela de correção não tem esse aviso.
+Se o catálogo mudar enquanto a abertura é preenchida e a seleção de problemas deixar de bater com ele, a tela de abertura mostra um aviso com o botão Atualizar seleção e não deixa enviar até a seleção ser atualizada. A comparação é de `alteracoesDaSelecao` e o ajuste é de `comSelecaoAjustadaAoCatalogo`, ambos em `FormularioAbertura.kt` (por baixo, as funções puras `alteracoesDosProblemas` e `problemasAjustadosAoCatalogo`, que recebem o motivo, o conjunto de problemas e as categorias). Só compara com o catálogo conhecido, isto é, disponível ou vazio para o motivo: se o motivo ficou sem categorias, o aviso também aparece e o botão limpa a seleção. A tela de correção da abertura usa o mesmo aviso, o mesmo ajuste e a mesma barreira no botão de salvar.
 
 ## Sessão e segurança
 

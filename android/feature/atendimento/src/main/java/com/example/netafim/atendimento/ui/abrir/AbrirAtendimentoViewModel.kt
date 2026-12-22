@@ -95,11 +95,12 @@ class AbrirAtendimentoViewModel(
 
     // O que mudou na seleção de problemas porque o catálogo mudou depois de a pessoa marcar. Sai do formulário e do
     // catálogo do motivo que está na tela, então reage aos dois: uma sincronização no meio do preenchimento ou um
-    // toque que desmarca o item atualizam o aviso na hora, sem precisar de tentativa de envio. Sem catálogo
-    // disponível para o motivo não há com o que comparar, e o valor é sem alterações.
+    // toque que desmarca o item atualizam o aviso na hora, sem precisar de tentativa de envio. Com o catálogo
+    // desconhecido (carregando ou indisponível) não há com o que comparar, e o valor é sem alterações. Com o motivo
+    // sem nenhuma categoria (situação Vazio) a comparação vale, e a seleção antiga conta como removida.
     val alteracoesNaSelecao: StateFlow<AlteracoesDaSelecao> =
         combine(_formulario, catalogo) { formulario, catalogo ->
-            alteracoesDaSelecao(formulario, catalogo.categorias(formulario.motivo))
+            alteracoesDaSelecao(formulario, catalogo.categoriasConhecidas(formulario.motivo))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), AlteracoesDaSelecao())
 
     // Erros por campo. Começam vazios (ninguém é avisado de erro antes de tentar enviar).
@@ -160,7 +161,7 @@ class AbrirAtendimentoViewModel(
     // Depende de o catálogo estar sendo coletado, como o resto do formulário.
     fun revisarSelecao() {
         val formulario = _formulario.value
-        alterar(formulario.comSelecaoAjustadaAoCatalogo(catalogo.value.categorias(formulario.motivo)))
+        alterar(formulario.comSelecaoAjustadaAoCatalogo(catalogo.value.categoriasConhecidas(formulario.motivo)))
     }
 
     // A validação montada num lugar só, para alterar e enviar nunca cobrarem coisas diferentes: a origem diz quais
@@ -170,8 +171,16 @@ class AbrirAtendimentoViewModel(
     // motivo anterior. Enquanto ele não está disponível a lista é vazia, e lista vazia bloqueia Pós-venda e Digital
     // Farming, porque não há problema que sirva.
     // catalogo.value só é confiável com alguém coletando o fluxo (a tela coleta, e os testes usam manterColetando).
-    private fun validarNaOrigem(formulario: FormularioAbertura, origem: OrigemDaAbertura): ErrosFormulario =
-        validar(formulario, origem.origem, origem.contatoDaSessao, catalogo.value.categorias(formulario.motivo))
+    // O catálogo que vai para validar continua sendo a lista do motivo, vazia enquanto o catálogo não chega: é ela que
+    // mantém o envio barrado por falta de problema nessas situações, como sempre foi. Já o indicador de catálogo
+    // alterado sai da comparação própria do ViewModel (categoriasConhecidas), que não confunde catálogo que ainda
+    // não chegou com catálogo sem categorias.
+    private fun validarNaOrigem(formulario: FormularioAbertura, origem: OrigemDaAbertura): ErrosFormulario {
+        val catalogoAtual = catalogo.value
+        val erros = validar(formulario, origem.origem, origem.contatoDaSessao, catalogoAtual.categorias(formulario.motivo))
+        val alterado = alteracoesDaSelecao(formulario, catalogoAtual.categoriasConhecidas(formulario.motivo)).houveAlteracao
+        return erros.copy(catalogoAlterado = alterado)
+    }
 
     fun enviar() {
         // Sem usuário logado não há origem nem solicitante: não faz nada e não chama o repositório.

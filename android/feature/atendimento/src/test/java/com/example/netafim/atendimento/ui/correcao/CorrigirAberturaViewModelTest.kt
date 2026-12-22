@@ -1,5 +1,6 @@
 package com.example.netafim.atendimento.ui.correcao
 
+import com.example.netafim.atendimento.dominio.AlteracoesDaSelecao
 import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
 import com.example.netafim.atendimento.ui.lista.RepositorioDeAtendimentosFalso
 import com.example.netafim.atendimento.ui.lista.SessaoFalsa
@@ -19,6 +20,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -153,6 +156,106 @@ class CorrigirAberturaViewModelTest {
         manterColetando(viewModel.catalogo)
 
         assertEquals(EstadoDoCatalogoNaTela.Indisponivel, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+    }
+
+    // ---- catálogo que mudou durante a correção
+
+    @Test
+    fun escolherUmSubitemTiraOParAntigoSemSubitemEACorrecaoSalvaComOParNovo() = runTest {
+        // A categoria 10 não tinha subitens quando a abertura foi feita, e o par antigo ficou sem subitem. Hoje tem dois.
+        val categoria = bombeamento.copy(
+            subcategorias = listOf(SubcategoriaDeProblema(101, "Sucção"), SubcategoriaDeProblema(102, "Pressão")),
+        )
+        repositorio.definirCategoriasDeProblema(listOf(categoria))
+        repositorio.definirAberturaParaCorrecao(
+            aberturaDe(MotivoAtendimento.POS_VENDA).copy(problemas = listOf(ProblemaDaSolicitacao(10, null))),
+        )
+        val viewModel = CorrigirAberturaViewModel("atend-1", repositorio)
+        manterColetando(viewModel.catalogo)
+        assertEquals(setOf(ProblemaDaSolicitacao(10, null)), viewModel.problemas.value)
+
+        viewModel.alternarProblema(ProblemaDaSolicitacao(10, 101))
+
+        // O par antigo sai: sobraria escondido, porque a tela só desenha os subitens, e o repositório recusaria tudo.
+        assertEquals(setOf(ProblemaDaSolicitacao(10, 101)), viewModel.problemas.value)
+        // Marcar outro subitem acumula, e desmarcar tira só o que foi tocado.
+        viewModel.alternarProblema(ProblemaDaSolicitacao(10, 102))
+        assertEquals(setOf(ProblemaDaSolicitacao(10, 101), ProblemaDaSolicitacao(10, 102)), viewModel.problemas.value)
+        viewModel.alternarProblema(ProblemaDaSolicitacao(10, 102))
+        assertEquals(setOf(ProblemaDaSolicitacao(10, 101)), viewModel.problemas.value)
+
+        viewModel.salvar()
+
+        assertTrue(viewModel.salvou.value)
+        assertEquals(listOf<List<ProblemaDaSolicitacao>?>(listOf(ProblemaDaSolicitacao(10, 101))), repositorio.correcoesSalvas)
+    }
+
+    @Test
+    fun categoriaRemovidaDoCatalogoBarraOSalvarAteRevisarASelecao() = runTest {
+        val outra = CategoriaDeProblema(11, "Filtragem", MotivoAtendimento.POS_VENDA, emptyList())
+        repositorio.definirCategoriasDeProblema(listOf(bombeamento, outra))
+        repositorio.definirAberturaParaCorrecao(
+            aberturaDe(MotivoAtendimento.POS_VENDA).copy(
+                problemas = listOf(ProblemaDaSolicitacao(10, null), ProblemaDaSolicitacao(11, null)),
+            ),
+        )
+        val viewModel = CorrigirAberturaViewModel("atend-1", repositorio)
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+
+        // A sincronização tira o Bombeamento com a correção aberta.
+        repositorio.definirCategoriasDeProblema(listOf(outra))
+
+        assertEquals(AlteracoesDaSelecao(categoriasRemovidas = 1), viewModel.alteracoesNaSelecao.value)
+        viewModel.salvar()
+        assertEquals(CampoInvalidoDaCorrecao.CATALOGO_ALTERADO, viewModel.campoInvalido.value)
+        assertFalse(viewModel.salvou.value)
+        assertTrue(repositorio.correcoesSalvas.isEmpty())
+
+        viewModel.revisarSelecao()
+
+        assertEquals(setOf(ProblemaDaSolicitacao(11, null)), viewModel.problemas.value)
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        assertNull(viewModel.campoInvalido.value)
+        viewModel.salvar()
+        assertTrue(viewModel.salvou.value)
+        assertEquals(listOf<List<ProblemaDaSolicitacao>?>(listOf(ProblemaDaSolicitacao(11, null))), repositorio.correcoesSalvas)
+    }
+
+    @Test
+    fun semMudancaNoCatalogoACorrecaoNaoAvisaENaoMexeNosProblemas() = runTest {
+        repositorio.definirCategoriasDeProblema(listOf(bombeamento))
+        repositorio.definirAberturaParaCorrecao(
+            aberturaDe(MotivoAtendimento.POS_VENDA).copy(problemas = listOf(ProblemaDaSolicitacao(10, null))),
+        )
+        val viewModel = CorrigirAberturaViewModel("atend-1", repositorio)
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        viewModel.revisarSelecao()
+        assertEquals(setOf(ProblemaDaSolicitacao(10, null)), viewModel.problemas.value)
+        viewModel.salvar()
+        assertTrue(viewModel.salvou.value)
+        // Sem mexer nos problemas o repositório recebe nulo, como sempre.
+        assertEquals(listOf<List<ProblemaDaSolicitacao>?>(null), repositorio.correcoesSalvas)
+    }
+
+    @Test
+    fun enquantoOCatalogoCarregaACorrecaoNaoAvisa() = runTest {
+        repositorio.segurarCatalogoDeProblemas(MotivoAtendimento.POS_VENDA)
+        repositorio.definirAberturaParaCorrecao(
+            aberturaDe(MotivoAtendimento.POS_VENDA).copy(problemas = listOf(ProblemaDaSolicitacao(10, null))),
+        )
+        val viewModel = CorrigirAberturaViewModel("atend-1", repositorio)
+        manterColetando(viewModel.catalogo)
+        manterColetando(viewModel.alteracoesNaSelecao)
+
+        assertEquals(EstadoDoCatalogoNaTela.Carregando, viewModel.catalogo.value.estado(MotivoAtendimento.POS_VENDA))
+        assertFalse(viewModel.alteracoesNaSelecao.value.houveAlteracao)
+        viewModel.salvar()
+        assertTrue(viewModel.salvou.value)
     }
 
     // A falta do catálogo não muda a regra de salvar: quem já tinha problema pode corrigir só a descrição, e quem não
