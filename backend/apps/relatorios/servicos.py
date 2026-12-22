@@ -17,7 +17,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.core.files import File
-from django.db import connection
+from django.db import connection, transaction
 from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.contas.constantes import TipoOrganizacao
@@ -332,6 +332,62 @@ def finalizar_relatorio(id_atendimento) -> dict:
             )
         relatorio = _relatorio_do_atendimento(id_atendimento)
     return _completo(relatorio)
+
+
+def agendar_envio_relatorio(id_relatorio_pdf) -> int:
+    """Registra os canais disponíveis do solicitante para um PDF já persistido.
+
+    O chamador precisa estar dentro de uma transação com ``app.current_user_id`` definido.
+    A trava consultiva serializa chamadas concorrentes para o mesmo PDF; a checagem abaixo
+    mantém a operação idempotente sem exigir alteração do esquema.
+    """
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("select nullif(current_setting('app.current_user_id', true), '')")
+        if cursor.fetchone()[0] is None:
+            raise RuntimeError("O agendamento exige uma transação com ator definido para o RLS.")
+
+        cursor.execute(
+            "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"envio-relatorio:{id_relatorio_pdf}"],
+        )
+        cursor.execute(
+            "select r.id_atendimento, u.email, a.contato_solicitante "
+            "from relatorio_pdf rp "
+            "join relatorio_atendimento r on r.id_relatorio = rp.id_relatorio "
+            "join atendimento a on a.id_atendimento = r.id_atendimento "
+            "join usuario u on u.id_usuario = a.id_solicitante "
+            "where rp.id_relatorio_pdf = %s and a.deletado_em is null",
+            [id_relatorio_pdf],
+        )
+        registro = cursor.fetchone()
+        if registro is None:
+            raise NotFound("PDF de relatório não encontrado.")
+
+        id_atendimento, email, telefone = registro
+        destinatarios = []
+        if email and email.strip():
+            destinatarios.append(("email", email.strip().lower()))
+        if telefone and telefone.strip():
+            destinatarios.append(("whatsapp", telefone.strip()))
+
+        criados = 0
+        for canal, destinatario in destinatarios:
+            cursor.execute(
+                "select 1 from envio_comunicacao "
+                "where tipo_comunicacao = 'relatorio' and id_relatorio_pdf = %s "
+                "and canal = %s and lower(destinatario) = lower(%s) limit 1",
+                [id_relatorio_pdf, canal, destinatario],
+            )
+            if cursor.fetchone() is not None:
+                continue
+            cursor.execute(
+                "insert into envio_comunicacao "
+                "(id_atendimento, tipo_comunicacao, id_relatorio_pdf, canal, destinatario) "
+                "values (%s, 'relatorio', %s, %s, %s)",
+                [id_atendimento, id_relatorio_pdf, canal, destinatario],
+            )
+            criados += 1
+        return criados
 
 
 # --------------------------------------------------------------------------- evidências

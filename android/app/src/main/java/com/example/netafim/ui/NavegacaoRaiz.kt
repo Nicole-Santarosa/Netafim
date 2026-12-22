@@ -50,6 +50,7 @@ import com.example.netafim.notificacoes.ui.telaNotificacoes
 import com.example.netafim.feature.relatorio.model.OpcaoTipoTreinamento
 import com.example.netafim.feature.relatorio.ui.rotaRelatorio
 import com.example.netafim.feature.relatorio.ui.telaRelatorio
+import com.example.netafim.dashboard.ui.DashboardRota
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -193,7 +194,12 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
             LaunchedEffect(usuario?.id, alteracoesDeFoto) {
                 foto = usuario?.id?.let { AcessoGrafo.fotos.carregar(it) }?.asImageBitmap()
             }
-            InicioTela(
+            if (usuario?.temPermissao(Permissoes.DASHBOARD_GERENCIAL) == true) {
+                DashboardRota(
+                    nomeUsuario = usuario.nome,
+                    aoAbrirPerfil = { navController.navigate(RotasAcesso.PERFIL) },
+                )
+            } else InicioTela(
                 nome = usuario?.nome.orEmpty(),
                 perfil = usuario?.perfil?.nome,
                 organizacao = usuario?.organizacao?.nome,

@@ -31,6 +31,7 @@
     <string name="inicio_relatorio_exemplo_descricao">Só em debug: abre o relatório com um atendimento fictício.</string>
     <string name="abrir_atendimento_botao">Abrir atendimento</string>
     <string name="aba_inicio">Início</string>
+    <string name="aba_dashboard">Dashboard</string>
     <string name="aba_atendimentos">Atendimentos</string>
     <string name="aba_fila">Fila</string>
     <string name="aba_sincronizar">Sincronizar</string>
