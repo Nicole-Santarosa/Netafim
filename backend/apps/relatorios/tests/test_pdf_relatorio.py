@@ -1178,3 +1178,57 @@ def test_montar_pdf_aceita_imagem_invalida_e_arquivo_ausente():
     conteudo = pdf.montar_pdf(_dados(evidencias=evidencias, assinaturas=assinaturas), arquivos.get)
     assert conteudo.startswith(b"%PDF-")
     assert b"OS-0001" in conteudo
+
+
+# --------------------------------------------------------------------------- foto HEIC
+# É o formato padrão da câmera de muitos aparelhos, aceito pelo banco e pelo contrato. O Pillow
+# sozinho não abre HEIC: sem o abridor registrado em pdf.py, a foto vira o aviso no lugar da imagem.
+def _foto_heic() -> bytes:
+    # Codifica direto pelo pillow_heif, sem registrar o abridor no Pillow: se o teste registrasse,
+    # ele passaria mesmo com o registro de pdf.py removido.
+    import pillow_heif
+
+    saida = io.BytesIO()
+    pillow_heif.from_pillow(Image.new("RGB", (640, 480), "green")).save(saida, quality=80)
+    return saida.getvalue()
+
+
+def test_foto_heic_entra_no_pdf(como, tecnico, atendimento, api, monkeypatch):
+    foto = _foto_heic()
+    textos_das_evidencias = []
+    secao_original = pdf._secao_evidencias
+
+    def capturar_secao(*args, **kwargs):
+        partes = secao_original(*args, **kwargs)
+        textos_das_evidencias.append("\n".join(_textos_da_secao(partes)))
+        return partes
+
+    monkeypatch.setattr(pdf, "_secao_evidencias", capturar_secao)
+    tecnico_api = como(tecnico)
+    criado = criar_relatorio(
+        tecnico_api,
+        atendimento,
+        tecnico,
+        descricao_constatacoes="Gotejador entupido",
+        conclusao_visita="Orientado a limpar o filtro",
+    )
+    assert criado.status_code == 201, criado.data
+    meta = {**metadados_foto(foto), "mime_type": "image/heic"}
+    registrada = tecnico_api.post(
+        f"/api/v1/atendimentos/{atendimento}/evidencias", meta, format="json"
+    )
+    assert registrada.status_code == 201, registrada.data
+    enviado = enviar_arquivo(tecnico_api, meta["id_evidencia"], foto, mime="image/heic")
+    assert enviado.status_code == 200, enviado.data
+    # Assinaturas por nome digitado: a única imagem que o PDF pode ter é a da foto.
+    assert assinar(tecnico_api, atendimento, "especialista")[0].status_code == 201
+    assert assinar(tecnico_api, atendimento, "cliente")[0].status_code == 201
+
+    finalizar(tecnico_api, atendimento)
+
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.status_code == 200, lido.data
+    [texto] = textos_das_evidencias
+    assert "imagem indisponível" not in texto
+    baixado = baixar(api, lido.data["url"])
+    assert b"/Subtype /Image" in b"".join(baixado.streaming_content)

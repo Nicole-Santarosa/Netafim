@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 from django.utils import timezone
 from PIL import Image as ImagemPil
 from PIL import ImageOps
+from pillow_heif import register_heif_opener
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -33,6 +34,10 @@ from reportlab.platypus import (
 )
 
 logger = logging.getLogger(__name__)
+
+# O Pillow não abre HEIC sozinho, e o banco e o contrato aceitam foto image/heic. Sem este
+# registro a foto viraria o aviso de imagem indisponível no PDF gravado, que não é refeito.
+register_heif_opener()
 
 LerArquivo = Callable[[str], bytes | None]
 
