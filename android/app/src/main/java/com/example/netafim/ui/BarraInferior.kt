@@ -35,10 +35,9 @@ data class AbaPrincipal(val tipo: TipoDeAba, val rota: String)
  * Abrir atendimento não é aba: é o botão "+" (ver [mostraBotaoDeAbrir]), como combinado no grupo.
  */
 fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
+    add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
     if (usuario.temPermissao(PERMISSAO_DASHBOARD_GERENCIAL)) {
-        add(AbaPrincipal(TipoDeAba.DASHBOARD, RotasApp.INICIO))
-    } else {
-        add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
+        add(AbaPrincipal(TipoDeAba.DASHBOARD, RotasApp.DASHBOARD))
     }
     add(AbaPrincipal(TipoDeAba.ATENDIMENTOS, rotaInicialDoAtendimento(usuario)))
     add(AbaPrincipal(TipoDeAba.SINCRONIZAR, RotasApp.SINCRONIZAR))
@@ -66,6 +65,7 @@ fun mostraBotaoDeAbrir(usuario: UsuarioDaSessao, rotaAtual: String?): Boolean =
 /** Rotas em que a barra de baixo aparece. Nas outras (detalhe, edição, formulários) ela some. */
 val rotasComBarraInferior: Set<String> = setOf(
     RotasApp.INICIO,
+    RotasApp.DASHBOARD,
     RotasApp.SINCRONIZAR,
     RotasNotificacoes.NOTIFICACOES,
     RotasAtendimento.FILA_DO_TECNICO,

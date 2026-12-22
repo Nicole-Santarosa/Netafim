@@ -39,11 +39,11 @@ import com.example.netafim.acesso.ui.telaDominios
 import com.example.netafim.acesso.ui.telasPermissoes
 import com.example.netafim.acesso.ui.telasPrivacidade
 import com.example.netafim.acesso.ui.telasUsuarios
+import com.example.netafim.acesso.dominio.Permissoes
 import com.example.netafim.acesso.dominio.podeAtenderPedidosLgpd
 import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
-import com.example.netafim.acesso.dominio.Permissoes
 import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 import com.example.netafim.notificacoes.ui.telaNotificacoes
@@ -58,6 +58,7 @@ import kotlinx.coroutines.SupervisorJob
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
     const val INICIO = "inicio"
+    const val DASHBOARD = "dashboard"
     const val SINCRONIZAR = "sincronizar"
 }
 
@@ -153,6 +154,12 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telasPrivacidade(navController)
         telasFilaPrivacidade(navController)
         telaNotificacoes()
+        composable(RotasApp.DASHBOARD) {
+            DashboardRota(
+                nomeUsuario = sessao?.usuario?.nome.orEmpty(),
+                aoAbrirPerfil = { navController.navigate(RotasAcesso.PERFIL) },
+            )
+        }
         telasAtendimento(
             navController = navController,
             repositorio = PersistenciaGrafo.repositorioAtendimento,
@@ -194,12 +201,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
             LaunchedEffect(usuario?.id, alteracoesDeFoto) {
                 foto = usuario?.id?.let { AcessoGrafo.fotos.carregar(it) }?.asImageBitmap()
             }
-            if (usuario?.temPermissao(Permissoes.DASHBOARD_GERENCIAL) == true) {
-                DashboardRota(
-                    nomeUsuario = usuario.nome,
-                    aoAbrirPerfil = { navController.navigate(RotasAcesso.PERFIL) },
-                )
-            } else InicioTela(
+            InicioTela(
                 nome = usuario?.nome.orEmpty(),
                 perfil = usuario?.perfil?.nome,
                 organizacao = usuario?.organizacao?.nome,

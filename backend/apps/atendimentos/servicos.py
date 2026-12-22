@@ -156,7 +156,7 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     # Os administradores ativos são obtidos pela função prevista na migration
     # 015. Notificações são efeitos secundários e não podem desfazer a abertura.
     try:
-        with connection.cursor() as cursor:
+        with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("select id_usuario from public.app_admins_netafim_ativos()")
             administradores = [linha[0] for linha in cursor.fetchall()]
         for id_admin in administradores:

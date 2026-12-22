@@ -232,3 +232,40 @@ def test_abertura_notifica_administradores(monkeypatch):
         (14, TipoNotificacao.NOVO_ATENDIMENTO, "id"),
         (15, TipoNotificacao.NOVO_ATENDIMENTO, "id"),
     ]
+
+
+@pytest.mark.django_db
+def test_falha_consulta_administradores_nao_aborta_abertura(monkeypatch, mundo, entrar_como):
+    entrar_como(mundo["id_usuario_cliente"])
+    dados = dados_basicos(mundo)
+    cursor_original = servicos.connection.cursor
+
+    class CursorComFalhaNaConsulta:
+        def __init__(self, cursor):
+            self.cursor = cursor
+
+        def __enter__(self):
+            self.cursor.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.cursor.__exit__(*args)
+
+        def execute(self, sql, params=None):
+            if "public.app_admins_netafim_ativos()" in sql:
+                return self.cursor.execute("select 1 / 0")
+            return self.cursor.execute(sql, params)
+
+        def __getattr__(self, nome):
+            return getattr(self.cursor, nome)
+
+    monkeypatch.setattr(
+        servicos.connection,
+        "cursor",
+        lambda *args, **kwargs: CursorComFalhaNaConsulta(cursor_original(*args, **kwargs)),
+    )
+
+    atendimento = abrir_atendimento(mundo["id_usuario_cliente"], dados)
+
+    assert atendimento.id_atendimento == dados["id_atendimento"]
+    assert Atendimento.objects.filter(id_atendimento=dados["id_atendimento"]).exists()

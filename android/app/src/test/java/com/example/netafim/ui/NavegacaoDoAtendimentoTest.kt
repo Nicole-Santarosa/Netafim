@@ -99,6 +99,24 @@ class NavegacaoDoAtendimentoTest {
     }
 
     @Test
+    fun `permissao de dashboard preserva inicio e adiciona aba separada`() {
+        val abas = abasPara(
+            usuario(
+                "netafim",
+                nivel = "admin",
+                permissoes = setOf("dashboard_gerencial"),
+            ).paraUsuarioDaSessao()!!,
+        )
+
+        assertEquals(TipoDeAba.INICIO, abas[0].tipo)
+        assertEquals(RotasApp.INICIO, abas[0].rota)
+        assertEquals(TipoDeAba.DASHBOARD, abas[1].tipo)
+        assertEquals(RotasApp.DASHBOARD, abas[1].rota)
+        assertTrue(RotasApp.INICIO in rotasComBarraInferior)
+        assertTrue(RotasApp.DASHBOARD in rotasComBarraInferior)
+    }
+
+    @Test
     fun `todas as rotas das abas mostram a barra e o formulario de abrir nao`() {
         val abas = abasPara(usuario("cliente", idOrganizacao = 2, permissoes = setOf("abrir_atendimento")).paraUsuarioDaSessao()!!)
         abas.forEach { assertTrue(it.rota in rotasComBarraInferior) }
