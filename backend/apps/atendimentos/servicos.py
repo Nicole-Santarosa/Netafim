@@ -16,12 +16,12 @@ def _notificar(id_usuario, tipo, id_atendimento):
         notificacoes.criar_notificacao(id_usuario, tipo, id_atendimento)
     except Exception:
         logger.exception(
-            "Falha ao criar notificação de atendimento "
-            "(tipo=%s, id_usuario=%s, id_atendimento=%s)",
+            "Falha ao criar notificação de atendimento (tipo=%s, id_usuario=%s, id_atendimento=%s)",
             tipo,
             id_usuario,
             id_atendimento,
         )
+
 
 # Colunas que quem abre o atendimento pode informar. Qualquer chave fora desta
 # lista é descartada antes do INSERT. Ficam de fora, por grupo:
@@ -244,9 +244,8 @@ def atualizar_atendimento(id_atendimento, versao_esperada: int, mudancas: dict) 
     ):
         _notificar(anterior.id_solicitante, TipoNotificacao.AVALIACAO_PENDENTE, id_atendimento)
 
-    if (
-        id_tecnico_novo is not None
-        and id_tecnico_novo != getattr(anterior, "id_tecnico_responsavel", None)
+    if id_tecnico_novo is not None and id_tecnico_novo != getattr(
+        anterior, "id_tecnico_responsavel", None
     ):
         _notificar(id_tecnico_novo, TipoNotificacao.ATRIBUIDO, id_atendimento)
 

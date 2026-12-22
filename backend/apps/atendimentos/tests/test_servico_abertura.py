@@ -112,15 +112,23 @@ def test_falha_no_vinculo_de_cultura_desfaz_o_atendimento(mundo, entrar_como):
 def test_resolucao_notifica_avaliacao_pendente(monkeypatch):
     anterior = type("AtendimentoAnterior", (), {"status": "em_atendimento", "id_solicitante": 73})()
     atualizado = object()
-    consulta = type("Consulta", (), {
-        "first": lambda self: anterior,
-        "filter": lambda self, **kwargs: self,
-        "update": lambda self, **kwargs: 1,
-    })()
-    manager = type("Manager", (), {
-        "filter": lambda self, **kwargs: consulta,
-        "get": lambda self, **kwargs: atualizado,
-    })()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
     chamadas = []
 
     def envio(*args):
@@ -138,15 +146,23 @@ def test_resolucao_notifica_avaliacao_pendente(monkeypatch):
 def test_falha_ao_notificar_nao_impede_resolucao(monkeypatch):
     anterior = type("AtendimentoAnterior", (), {"status": "em_atendimento", "id_solicitante": 73})()
     atualizado = object()
-    consulta = type("Consulta", (), {
-        "first": lambda self: anterior,
-        "filter": lambda self, **kwargs: self,
-        "update": lambda self, **kwargs: 1,
-    })()
-    manager = type("Manager", (), {
-        "filter": lambda self, **kwargs: consulta,
-        "get": lambda self, **kwargs: atualizado,
-    })()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
     monkeypatch.setattr(servicos.Atendimento, "objects", manager)
     monkeypatch.setattr(
         servicos.notificacoes,
@@ -160,15 +176,23 @@ def test_falha_ao_notificar_nao_impede_resolucao(monkeypatch):
 def test_atribuicao_notifica_novo_tecnico(monkeypatch):
     anterior = SimpleNamespace(status="destinado", id_solicitante=73, id_tecnico_responsavel=None)
     atualizado = object()
-    consulta = type("Consulta", (), {
-        "first": lambda self: anterior,
-        "filter": lambda self, **kwargs: self,
-        "update": lambda self, **kwargs: 1,
-    })()
-    manager = type("Manager", (), {
-        "filter": lambda self, **kwargs: consulta,
-        "get": lambda self, **kwargs: atualizado,
-    })()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
     chamadas = []
     monkeypatch.setattr(servicos.Atendimento, "objects", manager)
     monkeypatch.setattr(
@@ -183,12 +207,16 @@ def test_atribuicao_notifica_novo_tecnico(monkeypatch):
 def test_abertura_notifica_administradores(monkeypatch):
     atendimento = SimpleNamespace(id_atendimento="id", refresh_from_db=lambda: None)
     manager = type("Manager", (), {"create": lambda self, **kwargs: atendimento})()
-    cursor = type("Cursor", (), {
-        "__enter__": lambda self: self,
-        "__exit__": lambda self, *args: None,
-        "execute": lambda self, *args: None,
-        "fetchall": lambda self: [(14,), (15,)],
-    })()
+    cursor = type(
+        "Cursor",
+        (),
+        {
+            "__enter__": lambda self: self,
+            "__exit__": lambda self, *args: None,
+            "execute": lambda self, *args: None,
+            "fetchall": lambda self: [(14,), (15,)],
+        },
+    )()
     chamadas = []
     monkeypatch.setattr(servicos.transaction, "atomic", nullcontext)
     monkeypatch.setattr(servicos.Atendimento, "objects", manager)
