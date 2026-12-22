@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.netafim.atendimento.R
 import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
+import com.example.netafim.atendimento.dominio.LIMITE_DE_PROBLEMAS
 import com.example.netafim.atendimento.ui.comum.AvisoDeCatalogoAlterado
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
 import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
@@ -45,7 +46,8 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
     val descricao by viewModel.descricao.collectAsStateWithLifecycle()
     val problemas by viewModel.problemas.collectAsStateWithLifecycle()
     val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
-    val alteracoesNaSelecao by viewModel.alteracoesNaSelecao.collectAsStateWithLifecycle()
+    val precisaDeRevisao by viewModel.precisaDeRevisao.collectAsStateWithLifecycle()
+    val categoriasPendentes by viewModel.categoriasComSubitemPendente.collectAsStateWithLifecycle()
     val campoInvalido by viewModel.campoInvalido.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val salvando by viewModel.salvando.collectAsStateWithLifecycle()
@@ -64,7 +66,8 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
             descricao = descricao,
             problemas = problemas,
             catalogo = catalogo,
-            catalogoAlterado = alteracoesNaSelecao.houveAlteracao,
+            precisaDeRevisao = precisaDeRevisao,
+            categoriasPendentes = categoriasPendentes,
             campoInvalido = campoInvalido,
             erro = erro,
             salvando = salvando,
@@ -84,7 +87,8 @@ private fun ConteudoDaCorrecao(
     descricao: String,
     problemas: Set<ProblemaDaSolicitacao>,
     catalogo: CatalogoDeProblemasNaTela,
-    catalogoAlterado: Boolean,
+    precisaDeRevisao: Boolean,
+    categoriasPendentes: Set<Int>,
     campoInvalido: CampoInvalidoDaCorrecao?,
     erro: com.example.netafim.atendimento.dominio.ErroAoSalvar?,
     salvando: Boolean,
@@ -146,7 +150,7 @@ private fun ConteudoDaCorrecao(
                 // está escondida, e o botão é a única saída. O erro de salvar só aparece junto dele.
                 val podeAvisar = estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel ||
                     estadoDoCatalogo == EstadoDoCatalogoNaTela.Vazio
-                if (catalogoAlterado && podeAvisar) {
+                if (precisaDeRevisao && podeAvisar) {
                     AvisoDeCatalogoAlterado(
                         comErro = campoInvalido == CampoInvalidoDaCorrecao.CATALOGO_ALTERADO,
                         aoAtualizar = aoAtualizarSelecao,
@@ -155,6 +159,15 @@ private fun ConteudoDaCorrecao(
                 AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = faltaProblema)
                 catalogo.categorias(dados.motivo).forEach { categoria ->
                     Text(text = categoria.nome, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    // Categoria que ganhou subitens e continua só marcada: o par antigo não aparece nos chips, então o
+                    // texto de subitem obrigatório diz à pessoa onde agir.
+                    if (categoria.id in categoriasPendentes) {
+                        Text(
+                            text = stringResource(R.string.atendimento_abrir_erro_subitem),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (categoria.subcategorias.isEmpty()) {
                             val problema = ProblemaDaSolicitacao(categoria.id, null)
@@ -169,6 +182,14 @@ private fun ConteudoDaCorrecao(
                             }
                         }
                     }
+                }
+                // Mesmo texto da abertura para o limite de problemas por atendimento.
+                if (campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS_DEMAIS) {
+                    Text(
+                        text = stringResource(R.string.atendimento_abrir_erro_problemas_muito_longo, LIMITE_DE_PROBLEMAS),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 // Fora do Disponivel quem explica a falta é o aviso acima: não há problema na tela para selecionar.
                 if (faltaProblema && estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {

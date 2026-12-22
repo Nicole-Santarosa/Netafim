@@ -290,6 +290,24 @@ fun alteracoesDosProblemas(
     return AlteracoesDaSelecao(categoriasRemovidas, subitensRemovidos, categoriasSemSubitens)
 }
 
+// Os ids das categorias marcadas só com o par sem subitem enquanto o catálogo conhecido já lhes dá subitens. É o que
+// sobra de uma categoria que não tinha subitens quando foi marcada e passou a ter: a tela que só desenha os subitens
+// não mostra esse par, e o repositório recusa a seleção inteira. Não é uma alteração de catálogo (nada saiu dele) e não
+// entra em alteracoesDosProblemas: na abertura esse mesmo par é a pendência normal de escolher o subitem, que já tem o
+// seu erro. Quem usa esta função é a correção, que guarda a seleção solta e precisa apontar a categoria.
+// Catálogo desconhecido (nulo) ou motivo sem catálogo não compara nada.
+fun categoriasComSubitemPendente(
+    motivo: MotivoAtendimento?,
+    problemas: Set<ProblemaDaSolicitacao>,
+    categorias: List<CategoriaDeProblema>?,
+): Set<Int> {
+    val doCatalogo = categoriasParaComparar(motivo, categorias) ?: return emptySet()
+    val idsComSubitens = doCatalogo.filter { it.subcategorias.isNotEmpty() }.map { it.id }.toSet()
+    return problemas.groupBy { it.idCategoria }
+        .filter { (idCategoria, pares) -> idCategoria in idsComSubitens && pares.all { it.idSubcategoria == null } }
+        .keys
+}
+
 // Os problemas de acordo com o catálogo atual. É o que a pessoa aprova ao tocar em Atualizar seleção:
 // - o par de categoria que saiu do catálogo é removido (com o catálogo conhecido e vazio, a seleção fica vazia);
 // - o subitem que saiu de uma categoria que ainda tem subitens é tirado. Se não sobrar nenhum subitem válido, a

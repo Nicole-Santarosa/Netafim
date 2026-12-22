@@ -740,6 +740,56 @@ class FormularioAberturaTest {
         assertEquals(formulario, formulario.comSelecaoAjustadaAoCatalogo(null))
     }
 
+    // ---- categoria marcada só com o par sem subitem, que passou a ter subitens
+
+    private val irrigacao = CategoriaDeProblema(
+        id = 103,
+        nome = "Irrigação",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(SubcategoriaDeProblema(1031, "Gotejador entupido")),
+    )
+
+    @Test
+    fun categoriaMarcadaSoComOParSemSubitemQuePassouATerSubitensFicaPendente() {
+        val formulario = comProblemas(101 to null, 103 to 1031)
+
+        // A 101 tem subitens no catálogo e só o par sem subitem: pede revisão. A 103 já tem subitem escolhido e não.
+        assertEquals(
+            setOf(101),
+            categoriasComSubitemPendente(MotivoAtendimento.POS_VENDA, formulario.problemas, catalogo + irrigacao),
+        )
+    }
+
+    @Test
+    fun semCatalogoConhecidoOuSemCatalogoDoMotivoNaoHaCategoriaPendente() {
+        val marcados = comProblemas(101 to null).problemas
+
+        assertEquals(emptySet<Int>(), categoriasComSubitemPendente(MotivoAtendimento.POS_VENDA, marcados, null))
+        assertEquals(emptySet<Int>(), categoriasComSubitemPendente(MotivoAtendimento.DUVIDAS, marcados, catalogo))
+        assertEquals(emptySet<Int>(), categoriasComSubitemPendente(null, marcados, catalogo))
+        // Catálogo conhecido e vazio: a categoria saiu, o que é alteração e não pendência de subitem.
+        assertEquals(emptySet<Int>(), categoriasComSubitemPendente(MotivoAtendimento.POS_VENDA, marcados, emptyList()))
+    }
+
+    @Test
+    fun categoriaSemSubitensMarcadaComOParSemSubitemNaoFicaPendente() {
+        val marcados = comProblemas(102 to null).problemas
+
+        assertEquals(emptySet<Int>(), categoriasComSubitemPendente(MotivoAtendimento.POS_VENDA, marcados, catalogo))
+    }
+
+    @Test
+    fun naAberturaOParSemSubitemDeCategoriaComSubitensContinuaSendoSoOErroDeSubitem() {
+        val formulario = comProblemas(101 to null)
+
+        // Nenhum falso aviso de catálogo alterado: é a pendência normal de escolher o subitem.
+        assertEquals(AlteracoesDaSelecao(), alteracoesDaSelecao(formulario, catalogo))
+        val erros = validarComCatalogo(formulario)
+        assertFalse(erros.catalogoAlterado)
+        assertEquals(ErroCampo.OBRIGATORIO, erros.subitens)
+        assertNull(erros.problemas)
+    }
+
     @Test
     fun ajusteTiraACategoriaQueSaiuDoCatalogo() {
         val formulario = comProblemas(888 to null, 101 to 1011).copy(descricao = "Vazamento no cavalete")

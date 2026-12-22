@@ -8,7 +8,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.netafim.atendimento.dominio.AlteracoesDaSelecao
 import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
+import com.example.netafim.atendimento.dominio.LIMITE_DE_PROBLEMAS
 import com.example.netafim.atendimento.dominio.alteracoesDosProblemas
+import com.example.netafim.atendimento.dominio.categoriasComSubitemPendente
 import com.example.netafim.atendimento.dominio.erroDoResultado
 import com.example.netafim.atendimento.dominio.observarCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.problemasAjustadosAoCatalogo
@@ -45,6 +47,9 @@ enum class CampoInvalidoDaCorrecao {
 
     // A seleção ainda não bate com o catálogo atual: a pessoa precisa tocar em Atualizar seleção antes de salvar.
     CATALOGO_ALTERADO,
+
+    // A seleção passa do limite de problemas por atendimento, que o repositório também recusa.
+    PROBLEMAS_DEMAIS,
 }
 
 // estadoDaBusca é a situação da busca do catálogo de problemas, que vem do app. Nulo quer dizer que ninguém informou.
@@ -83,6 +88,20 @@ class CorrigirAberturaViewModel(
         combine(motivoDaAbertura(), _problemas, catalogo) { motivo, problemas, catalogo ->
             alteracoesDosProblemas(motivo, problemas, catalogo.categoriasConhecidas(motivo))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), AlteracoesDaSelecao())
+
+    // As categorias marcadas só com o par sem subitem que passaram a ter subitens no catálogo. A tela não desenha esse
+    // par, então precisa apontar a categoria para a pessoa escolher um subitem (ou tirar a categoria).
+    val categoriasComSubitemPendente: StateFlow<Set<Int>> =
+        combine(motivoDaAbertura(), _problemas, catalogo) { motivo, problemas, catalogo ->
+            categoriasComSubitemPendente(motivo, problemas, catalogo.categoriasConhecidas(motivo))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptySet())
+
+    // A seleção precisa de revisão quando o catálogo mudou sob ela (item removido) ou quando há categoria pendente de
+    // subitem. É o que acende o aviso da tela, barra o salvar e é limpo por Atualizar seleção ou pela escolha.
+    val precisaDeRevisao: StateFlow<Boolean> =
+        combine(alteracoesNaSelecao, categoriasComSubitemPendente) { alteracoes, pendentes ->
+            alteracoes.houveAlteracao || pendentes.isNotEmpty()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), false)
 
     private val _campoInvalido = MutableStateFlow<CampoInvalidoDaCorrecao?>(null)
     val campoInvalido: StateFlow<CampoInvalidoDaCorrecao?> = _campoInvalido.asStateFlow()
@@ -136,34 +155,51 @@ class CorrigirAberturaViewModel(
         if (_campoInvalido.value == CampoInvalidoDaCorrecao.PROBLEMAS && _problemas.value.isNotEmpty()) {
             _campoInvalido.value = null
         }
+        if (_campoInvalido.value == CampoInvalidoDaCorrecao.PROBLEMAS_DEMAIS &&
+            _problemas.value.size <= LIMITE_DE_PROBLEMAS
+        ) {
+            _campoInvalido.value = null
+        }
         limparErroDoCatalogoSeJaBate()
     }
 
     // Aplica à seleção em edição o ajuste ao catálogo atual (a mesma regra da abertura): tira a categoria que saiu, o
     // subitem que saiu e o subitem de categoria que ficou sem subitens. Só mexe nos problemas, e só com catálogo
-    // conhecido. Se a seleção ficar vazia, o salvar pede os problemas de novo.
+    // conhecido. Depois do ajuste, tira também o par sem subitem das categorias que têm subitens: a pessoa escolhe um
+    // subitem nas linhas que a tela mostra ou fica sem a categoria. Se a seleção ficar vazia, o salvar pede os
+    // problemas de novo.
     fun revisarSelecao() {
         val motivo = (_estado.value as? EstadoDaCorrecaoAbertura.Pronto)?.dados?.motivo
-        val ajustados = problemasAjustadosAoCatalogo(motivo, _problemas.value, catalogo.value.categoriasConhecidas(motivo))
-        if (ajustados != _problemas.value) {
-            _problemas.value = ajustados
+        val conhecidas = catalogo.value.categoriasConhecidas(motivo)
+        val ajustados = problemasAjustadosAoCatalogo(motivo, _problemas.value, conhecidas)
+        val pendentes = categoriasComSubitemPendente(motivo, ajustados, conhecidas)
+        val revisados = ajustados.filterNot { it.idSubcategoria == null && it.idCategoria in pendentes }.toSet()
+        if (revisados != _problemas.value) {
+            _problemas.value = revisados
             alterouProblemas = true
+        }
+        if (_campoInvalido.value == CampoInvalidoDaCorrecao.PROBLEMAS_DEMAIS &&
+            _problemas.value.size <= LIMITE_DE_PROBLEMAS
+        ) {
+            _campoInvalido.value = null
         }
         limparErroDoCatalogoSeJaBate()
     }
 
     // O erro de catálogo alterado só vale enquanto a diferença existe: quando a seleção passa a bater, ele some.
     private fun limparErroDoCatalogoSeJaBate() {
-        if (_campoInvalido.value == CampoInvalidoDaCorrecao.CATALOGO_ALTERADO && !alteracoesAtuais().houveAlteracao) {
+        if (_campoInvalido.value == CampoInvalidoDaCorrecao.CATALOGO_ALTERADO && !precisaDeRevisaoAgora()) {
             _campoInvalido.value = null
         }
     }
 
     // A comparação na hora, sem depender de alguém coletando alteracoesNaSelecao: o salvar precisa do valor de agora.
     // catalogo.value só é confiável com a tela coletando o fluxo (a tela coleta, e os testes usam manterColetando).
-    private fun alteracoesAtuais(): AlteracoesDaSelecao {
+    private fun precisaDeRevisaoAgora(): Boolean {
         val motivo = (_estado.value as? EstadoDaCorrecaoAbertura.Pronto)?.dados?.motivo
-        return alteracoesDosProblemas(motivo, _problemas.value, catalogo.value.categoriasConhecidas(motivo))
+        val conhecidas = catalogo.value.categoriasConhecidas(motivo)
+        return alteracoesDosProblemas(motivo, _problemas.value, conhecidas).houveAlteracao ||
+            categoriasComSubitemPendente(motivo, _problemas.value, conhecidas).isNotEmpty()
     }
 
     private fun motivoDaAbertura() =
@@ -176,9 +212,15 @@ class CorrigirAberturaViewModel(
             _campoInvalido.value = CampoInvalidoDaCorrecao.DESCRICAO
             return
         }
-        // Seleção que não bate com o catálogo atual: o repositório recusaria tudo, então a pessoa revisa antes.
-        if (alteracoesAtuais().houveAlteracao) {
+        // Seleção que não bate com o catálogo atual, ou categoria que passou a ter subitens e segue sem escolha: o
+        // repositório recusaria tudo, então a pessoa revisa antes.
+        if (precisaDeRevisaoAgora()) {
             _campoInvalido.value = CampoInvalidoDaCorrecao.CATALOGO_ALTERADO
+            return
+        }
+        // Mais problemas do que o limite por atendimento: o repositório também recusaria, então a pessoa ajusta antes.
+        if (_problemas.value.size > LIMITE_DE_PROBLEMAS) {
+            _campoInvalido.value = CampoInvalidoDaCorrecao.PROBLEMAS_DEMAIS
             return
         }
         val exigeProblemas = dados.motivo == MotivoAtendimento.POS_VENDA ||
