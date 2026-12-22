@@ -311,4 +311,33 @@
     <string name="fila_tipo_portabilidade">Portabilidade</string>
     <string name="fila_tipo_compartilhamento">Informação de compartilhamento</string>
     <string name="fila_tipo_revogacao_consentimento">Revogação de consentimento</string>
+
+    <!-- Clientes e fazendas -->
+    <string name="clientes_titulo">Clientes e fazendas</string>
+    <string name="clientes_explicacao">Escolha o cliente para ver e cadastrar as fazendas dele. O atendimento pode apontar para uma dessas fazendas.</string>
+    <string name="clientes_busca">Buscar cliente</string>
+    <string name="clientes_vazio">Nenhum cliente disponível para você.</string>
+    <string name="clientes_busca_vazia">Nenhum cliente com esse nome.</string>
+    <string name="clientes_ver_fazendas">Ver fazendas</string>
+    <string name="fazendas_explicacao">Fazendas deste cliente. O cliente da fazenda não muda depois de cadastrada.</string>
+    <string name="fazendas_explicacao_consulta">Fazendas deste cliente. Para cadastrar ou alterar, é preciso a permissão de abrir atendimento.</string>
+    <string name="fazendas_nova">Nova fazenda</string>
+    <string name="fazendas_alterar">Alterar</string>
+    <string name="fazendas_alterar_titulo">Alterar fazenda</string>
+    <string name="fazendas_excluir">Excluir</string>
+    <string name="fazendas_cancelar">Cancelar</string>
+    <string name="fazendas_excluir_titulo">Excluir fazenda?</string>
+    <string name="fazendas_excluir_texto">A fazenda %1$s sai da lista. Os atendimentos que já apontam para ela continuam como estão.</string>
+    <string name="fazendas_vazio">Nenhuma fazenda cadastrada para este cliente.</string>
+    <string name="fazendas_coordenadas">Coordenadas: %1$s, %2$s</string>
+    <string name="fazendas_coordenadas_explicacao">Latitude e longitude são opcionais, mas vão juntas.</string>
+    <string name="fazendas_campo_nome">Nome da fazenda</string>
+    <string name="fazendas_campo_localizacao">Localização</string>
+    <string name="fazendas_campo_localizacao_dica">Cidade/UF ou referência</string>
+    <string name="fazendas_campo_latitude">Latitude</string>
+    <string name="fazendas_campo_longitude">Longitude</string>
+    <string name="fazendas_salvar">Salvar</string>
+    <string name="fazendas_aviso_criada">Fazenda cadastrada.</string>
+    <string name="fazendas_aviso_alterada">Fazenda alterada.</string>
+    <string name="fazendas_aviso_excluida">Fazenda excluída.</string>
 </resources>

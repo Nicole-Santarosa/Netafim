@@ -1,5 +1,8 @@
 package com.example.netafim.acesso.ui
 
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -21,6 +24,11 @@ import com.example.netafim.acesso.ui.login.LoginRota
 import com.example.netafim.acesso.ui.login.LoginViewModel
 import com.example.netafim.acesso.ui.dominios.DominiosRota
 import com.example.netafim.acesso.ui.dominios.DominiosViewModel
+import com.example.netafim.acesso.dominio.podeEditarFazendas
+import com.example.netafim.acesso.ui.fazendas.ClientesRota
+import com.example.netafim.acesso.ui.fazendas.ClientesViewModel
+import com.example.netafim.acesso.ui.fazendas.FazendasRota
+import com.example.netafim.acesso.ui.fazendas.FazendasViewModel
 import com.example.netafim.acesso.ui.permissoes.PerfisRota
 import com.example.netafim.acesso.ui.permissoes.PerfisViewModel
 import com.example.netafim.acesso.ui.permissoes.PermissoesPerfilRota
@@ -67,6 +75,8 @@ object RotasAcesso {
     const val PERMISSOES = "acesso/permissoes"
     const val PERMISSOES_PERFIL = "acesso/permissoes/{id}"
     const val DOMINIOS = "acesso/dominios"
+    const val CLIENTES = "acesso/clientes"
+    const val FAZENDAS = "acesso/clientes/{id}/fazendas?nome={nome}"
     const val PRIVACIDADE = "acesso/privacidade"
     const val NOVO_PEDIDO = "acesso/privacidade/novo"
     const val FILA_PRIVACIDADE = "acesso/privacidade/fila"
@@ -76,12 +86,14 @@ object RotasAcesso {
 
     fun permissoesDoPerfil(id: Int) = "acesso/permissoes/$id"
 
+    fun fazendasDoCliente(id: Int, nome: String) = "acesso/clientes/$id/fazendas?nome=${Uri.encode(nome)}"
+
     fun detalheDoUsuario(id: Int) = "acesso/usuarios/$id"
     fun editarUsuario(id: Int) = "acesso/usuarios/$id/editar"
 
     /** Telas de dentro do app: sem sessão, a navegação raiz leva ao login. */
     fun exigeSessao(rota: String): Boolean =
-        !rota.startsWith("$GRAFO/") || rota in setOf(PERFIL, TROCAR_SENHA, APROVACAO, USUARIOS, NOVO_USUARIO, USUARIO_DETALHE, USUARIO_EDITAR, PERMISSOES, PERMISSOES_PERFIL, DOMINIOS, PRIVACIDADE, NOVO_PEDIDO, FILA_PRIVACIDADE, PEDIDO_PRIVACIDADE)
+        !rota.startsWith("$GRAFO/") || rota in setOf(PERFIL, TROCAR_SENHA, APROVACAO, USUARIOS, NOVO_USUARIO, USUARIO_DETALHE, USUARIO_EDITAR, PERMISSOES, PERMISSOES_PERFIL, DOMINIOS, CLIENTES, FAZENDAS, PRIVACIDADE, NOVO_PEDIDO, FILA_PRIVACIDADE, PEDIDO_PRIVACIDADE)
 }
 
 private val fabrica = viewModelFactory {
@@ -96,6 +108,7 @@ private val fabrica = viewModelFactory {
     initializer { UsuariosViewModel(AcessoGrafo.repositorioUsuarios, AcessoGrafo.repositorio) }
     initializer { PerfisViewModel(AcessoGrafo.repositorioPerfis) }
     initializer { DominiosViewModel(AcessoGrafo.repositorioDominios) }
+    initializer { ClientesViewModel(AcessoGrafo.repositorioFazendas) }
     initializer { NovoUsuarioViewModel(AcessoGrafo.repositorioUsuarios) }
     initializer { PrivacidadeViewModel(AcessoGrafo.repositorioPrivacidade) }
     initializer { NovoPedidoViewModel(AcessoGrafo.repositorioPrivacidade) }
@@ -290,3 +303,32 @@ fun NavGraphBuilder.telasFilaPrivacidade(navController: NavHostController) {
     }
 }
 
+
+/** Clientes e fazendas: quem enxerga o cliente consulta; quem tem abrir_atendimento cadastra, altera e exclui. */
+fun NavGraphBuilder.telasFazendas(navController: NavHostController) {
+    composable(RotasAcesso.CLIENTES) {
+        ClientesRota(
+            viewModel = viewModel(factory = fabrica),
+            aoAbrirCliente = { navController.navigate(RotasAcesso.fazendasDoCliente(it.id, it.nome)) },
+        )
+    }
+    composable(
+        RotasAcesso.FAZENDAS,
+        arguments = listOf(
+            navArgument("id") { type = NavType.IntType },
+            navArgument("nome") { type = NavType.StringType; defaultValue = "" },
+        ),
+    ) { entrada ->
+        val id = entrada.arguments?.getInt("id") ?: return@composable
+        val nome = entrada.arguments?.getString("nome").orEmpty()
+        val sessao by AcessoGrafo.repositorio.sessao.collectAsStateWithLifecycle()
+        val podeEditar = sessao?.usuario?.podeEditarFazendas() == true
+        val viewModel: FazendasViewModel = viewModel(
+            key = "fazendas-$id-$podeEditar",
+            factory = viewModelFactory {
+                initializer { FazendasViewModel(AcessoGrafo.repositorioFazendas, id, nome, podeEditar) }
+            },
+        )
+        FazendasRota(viewModel = viewModel)
+    }
+}

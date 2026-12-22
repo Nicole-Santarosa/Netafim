@@ -15,6 +15,8 @@
     <string name="inicio_aprovar_cadastros">Aprovar cadastros</string>
     <string name="inicio_dominios">Domínios de e-mail</string>
     <string name="inicio_dominios_descricao">Cadastre os domínios aceitos para a Netafim e os distribuidores.</string>
+    <string name="inicio_fazendas">Clientes e fazendas</string>
+    <string name="inicio_fazendas_descricao">Consulte os clientes e cadastre as fazendas de cada um.</string>
     <string name="inicio_pedidos_privacidade">Pedidos de privacidade</string>
     <string name="inicio_pedidos_privacidade_descricao">Responda os pedidos de privacidade (LGPD).</string>
     <string name="inicio_gestao_usuarios">Gestão de usuários</string>

@@ -131,6 +131,7 @@ O contrato completo, gerado pelo código, está em [`docs/api/acesso-openapi.yam
 | `POST usuarios/{id}/aprovar` · `recusar` · `situacao` · `perfil` · `reenviar-convite` | admins, conforme a permissão |
 | `GET usuarios/{id}/dispositivos` · `POST dispositivos/{id}/revogar` | Netafim Admin |
 | `distribuidores` · `clientes` | leitura no escopo; escrita só Netafim Admin |
+| `GET/POST propriedades` (filtro `?id_cliente=`) · `GET/PATCH/DELETE propriedades/{id}` | fazendas dos clientes: leitura para quem enxerga o cliente; cadastro, alteração e exclusão para quem também tem `abrir_atendimento` (as mesmas regras do RLS de `propriedade`). O cliente da fazenda não muda depois de criada (o atendimento aponta para ela com o cliente junto). `DELETE` é exclusão lógica (`deletado_em`), porque o `app_django` não tem `DELETE` na tabela |
 | `GET distribuidores/opcoes` | distribuidores **ativos** (`id_distribuidor`, `nome`, `regiao`), sem paginação, para o cliente final escolher o da sua região; Netafim e cliente (distribuidor recebe 403) |
 | `GET perfis` · `GET permissoes` · `PUT perfis/{id}/permissoes` | leitura para todos; edição só Netafim Admin |
 | `dominios` (`GET`, `POST`, `PATCH`; **sem `DELETE`**: domínio se desativa com `PATCH ativo=false`, porque o `app_django` só tem `select`, `insert` e `update` na tabela) | Netafim Admin |
