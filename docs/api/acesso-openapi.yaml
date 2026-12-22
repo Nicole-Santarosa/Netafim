@@ -471,6 +471,20 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/dashboard/gerencial/:
+    get:
+      operationId: v1_dashboard_gerencial_retrieve
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumoGerencial'
+          description: ''
   /api/v1/dispositivos/{id_dispositivo}/revogar:
     post:
       operationId: v1_dispositivos_revogar_create
@@ -2110,6 +2124,19 @@ components:
           maxLength: 150
       required:
       - email
+    FrequenciaCategoria:
+      type: object
+      properties:
+        categoria:
+          type: string
+          readOnly: true
+        quantidade:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - categoria
+      - quantidade
     LoginMfa:
       type: object
       description: 'Resposta do login quando a conta tem MFA: ainda NÃO há sessão;
@@ -2859,6 +2886,70 @@ components:
       required:
       - id_pergunta
       - nota
+    ResumoGerencial:
+      type: object
+      properties:
+        ano_referencia:
+          type: integer
+          readOnly: true
+        atendimentos_ano:
+          type: integer
+          readOnly: true
+        sla_medio:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+          description: Duração média em horas; pode refletir diferença entre relógio
+            do aparelho e servidor.
+        satisfacao_media:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        nps:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Promotores 9–10 menos detratores 0–6; faixas pendentes de confirmação
+            da Netafim.
+        motivo_mais_recorrente:
+          type: string
+          readOnly: true
+          nullable: true
+        frequencia_categorias:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrequenciaCategoria'
+          readOnly: true
+        em_aberto:
+          type: integer
+          readOnly: true
+          nullable: true
+        resolvidos:
+          type: integer
+          readOnly: true
+          nullable: true
+        encerrados:
+          type: integer
+          readOnly: true
+          nullable: true
+        cancelados:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - ano_referencia
+      - atendimentos_ano
+      - cancelados
+      - em_aberto
+      - encerrados
+      - frequencia_categorias
+      - motivo_mais_recorrente
+      - nps
+      - resolvidos
+      - satisfacao_media
+      - sla_medio
     SituacaoRequest:
       type: object
       properties:
