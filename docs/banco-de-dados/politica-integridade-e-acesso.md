@@ -4,7 +4,7 @@
 >
 > **Objetivo:** registrar as regras de integridade, os estados do atendimento, a visibilidade por perfil, a proteção de relatórios, arquivos e auditoria, e onde cada regra está no banco.
 >
-> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026.
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026; migrações 025, 027 e 029 incluídas em 21/12/2026.
 
 ## 1. Princípios
 
@@ -43,10 +43,11 @@ Salvo indicação, tudo nesta tabela está na base.
 | Especialista responsável | RELATORIO_ESPECIALISTA | Índice único parcial: no máximo um responsável. Constraint trigger adiado: pelo menos um no relatório finalizado |
 | Finalização de relatório | RELATORIO_ATENDIMENTO | `fn_valida_finalizacao`: campos exigidos pelo motivo, responsável, evidências e assinaturas do conteúdo atual |
 | Edição após finalização | RELATORIO_ATENDIMENTO, RELATORIO_VERSAO | Só o Netafim Admin edita o conteúdo; a versão anterior vai para RELATORIO_VERSAO, que é somente inserção |
-| Exclusão de relatório finalizado, evidências e assinaturas depois da finalização | RELATORIO_ATENDIMENTO, EVIDENCIA, ASSINATURA | Migração 026 (aplicada em 13/12/2026): só Netafim Admin ou sistema |
+| Exclusão de relatório finalizado, evidências e assinaturas depois da finalização | RELATORIO_ATENDIMENTO, EVIDENCIA, ASSINATURA | Migração 026 (aplicada em 13/12/2026): só Netafim Admin ou sistema. A 029 (**não aplicada**) fecha a troca do `id_atendimento` de uma evidência de relatório finalizado |
 | Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho exige que seja o responsável. A 026 (aplicada em 13/12/2026) exige também que ele mesmo grave |
 | Integridade da assinatura | ASSINATURA | O banco calcula versão e hash e recusa alteração do que foi assinado. Índice único parcial por atendimento, tipo de assinante e versão |
 | Evidências | EVIDENCIA | CHECK de etapa, tipo, origem, tamanho, MIME, hash e formato da `storage_key` |
+| Tipos de treinamento depois da finalização | ATENDIMENTO_TIPO_TREINAMENTO | Migração 027 (**não aplicada**; na `main` desde 20/12/2026, PR #91): tipo novo, desmarcar, remarcar ou mover só Netafim Admin ou sistema |
 | Respostas únicas | RESPOSTA_SATISFACAO, RESPOSTA_PERGUNTA_FORMULARIO | UNIQUE por pesquisa e pergunta, e por atendimento e pergunta |
 | Uma avaliação por atendimento | PESQUISA_SATISFACAO, AVALIACAO_FORMULARIO | UNIQUE em `id_atendimento` |
 | Perguntas configuráveis | PERGUNTA_FORMULARIO, PERGUNTA_SATISFACAO | Formulário: UNIQUE de código e versão e índice parcial da versão ativa. Satisfação: gatilho limita a cinco perguntas ativas |
@@ -78,7 +79,7 @@ Regras complementares:
 - Quando a pesquisa é respondida, o gatilho `fn_pesquisa_depois` passa o atendimento `resolvido` para `encerrado`, como ação do sistema.
 - Hoje `fn_registrar_resposta_pesquisa` não confere quem responde nem o prazo. A migração 022 (**não aplicada**) passa a aceitar só o solicitante logado, com `responder_atendimento`, em atendimento resolvido e dentro do prazo.
 - Prazo da avaliação: `fn_prazo_avaliacao_dias()` devolve 7 dias na base. A migração 012 (**não aplicada**) muda para 30 dias. O mesmo prazo vale para a passagem manual a `encerrado_sem_avaliacao`.
-- Não há encerramento automático agendado: o job foi dispensado pelo grupo (`infra/db/README.md`). A função `fn_encerrar_atendimentos_vencidos()` continua na base, com EXECUTE para `app_django`; a retirada desse EXECUTE está prevista para uma migração 025, sem arquivo na `main`.
+- Não há encerramento automático agendado: o job foi dispensado pelo grupo (`infra/db/README.md`). A função `fn_encerrar_atendimentos_vencidos()` continua na base. A migração 025 (**não aplicada**) retira o EXECUTE dela de `app_django`; até ser aplicada, a API ainda tem o privilégio no Supabase (conferido em 21/12/2026).
 - Reagendamento não muda o status: o novo agendamento ativo cancela o anterior e gera o evento `reagendado`.
 - Depois da abertura, só o Netafim Admin ou o sistema muda a situação do projeto (migração 013, aplicada em 14/11/2026).
 - Edição administrativa de relatório finalizado não reabre o atendimento.
@@ -164,6 +165,10 @@ Migração 026, aplicada no Supabase em 13/12/2026, igual ao arquivo da `main` (
 - com o relatório finalizado, evidência nova, mudança de conteúdo da evidência e assinatura nova ou excluída só pelo Netafim Admin ou pelo sistema;
 - assinatura do especialista gravada só por ele mesmo.
 
+Migração 029 (**não aplicada**): a 026 conferia só o atendimento novo da evidência, então trocar o `id_atendimento` de uma evidência de relatório finalizado para um atendimento em rascunho passava. A 029 substitui `fn_evidencia_final_protege` e recusa essa troca para quem não é Netafim Admin nem sistema. A assinatura já era protegida: `fn_assinatura_antes` recusa a troca do `id_atendimento`.
+
+Migração 027 (**não aplicada**; PR #91): com o relatório finalizado, os tipos de treinamento do atendimento só mudam pelo Netafim Admin ou pelo sistema, no mesmo critério da 026.
+
 ## 8. Evidências e armazenamento de arquivos
 
 Na base (CHECK de EVIDENCIA):
@@ -243,7 +248,7 @@ Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos
 - [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
 - [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
 - [x] Migração 026 aplicada no Supabase (13/12/2026).
-- [ ] Migrações 012, 021, 022 e 024 aplicadas no Supabase.
+- [ ] Migrações 012, 021, 022, 024, 025, 027 e 029 aplicadas no Supabase.
 - [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
 - [x] Histórico e auditoria somente inserção.
 - [ ] Arquivos privados não servidos sem autorização e sem varredura limpa.
