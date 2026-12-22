@@ -49,14 +49,19 @@ def url_pdf(id_atendimento):
     return f"{url_relatorio(id_atendimento)}/pdf"
 
 
-def preencher(api, atendimento, tecnico, *, enviar_foto=True):
-    """Relatório de Dúvidas pronto para finalizar. Devolve o id da evidência."""
+def preencher(api, atendimento, tecnico, *, enviar_foto=True, lista_de_especialistas=None):
+    """Relatório de Dúvidas pronto para finalizar. Devolve o id da evidência.
+
+    Sem ``lista_de_especialistas``, o único especialista é o técnico, como responsável.
+    """
+    extra = {} if lista_de_especialistas is None else {"especialistas": lista_de_especialistas}
     criado = criar_relatorio(
         api,
         atendimento,
         tecnico,
         descricao_constatacoes="Gotejador entupido",
         conclusao_visita="Orientado a limpar o filtro",
+        **extra,
     )
     assert criado.status_code == 201, criado.data
     meta = metadados_foto(FOTO)
@@ -216,6 +221,107 @@ def test_alteracao_do_admin_gera_o_pdf_da_nova_versao(
     assert [p[0] for p in gravados] == [finalizado["versao"], alterado.data["versao"]]
     assert [s["versao"] for s in sinais_recebidos] == [p[0] for p in gravados]
     assert api.get(url_pdf(atendimento)).data["versao"] == alterado.data["versao"]
+
+
+# ------------------------------------------------------------------ nomes dos especialistas no PDF
+# Os nomes vêm de fn_especialistas_do_relatorio (migração 028): o RLS de usuario só mostra ao
+# técnico a própria linha, então um join direto faria os apoios sumirem do documento.
+def _nomear(banco_sql, pessoa, nome):
+    banco_sql.executar("update usuario set nome = %s where id_usuario = %s", nome, pessoa.pk)
+
+
+@pytest.fixture
+def equipe(banco_sql, tecnico, criar_usuario):
+    """O técnico responsável e dois apoios sem vínculo com o atendimento, com nomes fora da ordem
+    de criação: o apoio criado primeiro é o último por nome."""
+    _nomear(banco_sql, tecnico, "Walter Responsável")
+    zelia = criar_usuario(nome="Zélia Apoio")
+    ana = criar_usuario(nome="Ana Apoio")
+    return especialistas((tecnico, "responsavel"), (zelia, "apoio"), (ana, "apoio"))
+
+
+NOMES_NA_ORDEM_DO_PDF = [
+    ("Walter Responsável", "responsavel"),
+    ("Ana Apoio", "apoio"),
+    ("Zélia Apoio", "apoio"),
+]
+
+
+@pytest.fixture
+def dados_do_pdf_gerado(monkeypatch):
+    """Guarda os dados entregues ao montador a cada geração, que segue montando o PDF de verdade."""
+    recebidos = []
+    montar_original = pdf.montar_pdf
+
+    def capturar(dados, ler_arquivo):
+        recebidos.append(dados)
+        return montar_original(dados, ler_arquivo)
+
+    monkeypatch.setattr(pdf, "montar_pdf", capturar)
+    return recebidos
+
+
+def _nomes(dados):
+    return [(e["nome"], e["papel"]) for e in dados["especialistas"]]
+
+
+def test_pdf_lista_o_responsavel_e_os_apoios_que_o_tecnico_nao_ve_no_usuario(
+    como, tecnico, atendimento, equipe, dados_do_pdf_gerado
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico, lista_de_especialistas=equipe)
+
+    finalizar(api, atendimento)
+
+    # O responsável vem primeiro e os apoios por nome, mesmo com a criação em outra ordem.
+    [dados] = dados_do_pdf_gerado
+    assert _nomes(dados) == NOMES_NA_ORDEM_DO_PDF
+
+
+def test_pdf_da_nova_versao_do_admin_lista_os_mesmos_nomes(
+    como, tecnico, netafim_admin, atendimento, equipe, banco_sql, dados_do_pdf_gerado
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico, lista_de_especialistas=equipe)
+    finalizado = finalizar(api, atendimento).data
+
+    alterado = como(netafim_admin).put(
+        url_relatorio(atendimento),
+        {
+            "id_relatorio": finalizado["id_relatorio"],
+            "versao": finalizado["versao"],
+            "conclusao_visita": "Filtro trocado na segunda visita",
+        },
+        format="json",
+    )
+
+    assert alterado.status_code == 200, alterado.data
+    assert alterado.data["versao"] > finalizado["versao"]
+    assert len(pdfs(banco_sql, atendimento)) == 2
+    primeiro, segundo = dados_do_pdf_gerado
+    assert segundo["versao"] == alterado.data["versao"]
+    assert _nomes(primeiro) == _nomes(segundo) == NOMES_NA_ORDEM_DO_PDF
+
+
+def test_apoio_removido_nao_aparece_no_pdf(
+    como, tecnico, atendimento, equipe, banco_sql, dados_do_pdf_gerado
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico, lista_de_especialistas=equipe)
+    atual = api.get(url_relatorio(atendimento))
+    # A Zélia sai do rascunho: o PUT da lista inteira marca a linha dela como excluída.
+    sem_zelia = [e for e in equipe if e["id_usuario"] != equipe[1]["id_usuario"]]
+    resposta = atualizar(api, atendimento, atual, especialistas=sem_zelia)
+    assert resposta.status_code == 200, resposta.data
+    assert (
+        banco_sql.um("select count(*) from relatorio_especialista where deletado_em is not null")
+        == 1
+    )
+
+    finalizar(api, atendimento)
+
+    [dados] = dados_do_pdf_gerado
+    assert _nomes(dados) == [("Walter Responsável", "responsavel"), ("Ana Apoio", "apoio")]
 
 
 # --------------------------------------------------------------------------- snapshots (jsonb)

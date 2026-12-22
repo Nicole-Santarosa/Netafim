@@ -770,12 +770,13 @@ def _dados_do_pdf(relatorio: dict) -> dict:
     )
     snapshot_cliente = _json_como_dict(atendimento["snapshot_cliente"])
     snapshot_propriedade = _json_como_dict(atendimento["snapshot_propriedade"])
-    # O RLS de usuario só mostra alguns nomes a cada perfil; quem não aparece fica de fora.
+    # Os nomes vêm da função fn_especialistas_do_relatorio (migração 028), que aplica a mesma regra
+    # de visibilidade do atendimento e já devolve o responsável antes dos apoios, por nome. Um join
+    # direto com usuario não serve: o RLS dessa tabela só mostra ao técnico a própria linha, e os
+    # especialistas de apoio sumiriam do PDF. Sem a função no banco a geração falha e a rota
+    # responde 409 pdf_em_geracao até a migração ser aplicada.
     especialistas = _linhas(
-        "select u.nome, e.papel from relatorio_especialista e"
-        " join usuario u on u.id_usuario = e.id_usuario"
-        " where e.id_relatorio = %s and e.deletado_em is null order by e.papel desc, u.nome",
-        relatorio["id_relatorio"],
+        "select nome, papel from fn_especialistas_do_relatorio(%s)", relatorio["id_relatorio"]
     )
     tipos = _linhas(
         "select t.nome from atendimento_tipo_treinamento a"
