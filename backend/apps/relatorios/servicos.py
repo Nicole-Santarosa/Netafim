@@ -160,6 +160,22 @@ def _exigir_atendimento_visivel(id_atendimento) -> None:
         raise NotFound("Atendimento não encontrado.")
 
 
+def _travar_relatorio(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> None:
+    """Faz as requisições que alteram o relatório ou geram o PDF dele esperarem a vez.
+
+    A ordem das travas é a mesma em todos os fluxos, para duas requisições não esperarem uma pela
+    outra: primeiro a do item enviado (a assinatura ou o arquivo da evidência, com a linha dela),
+    depois esta, e só então a linha de relatorio_atendimento. Essa linha é travada pelo FOR UPDATE
+    de quem salva ou finaliza e também, sem aparecer no código, pela chave estrangeira de quem
+    insere em relatorio_pdf. Quem já tem a linha não pode pedir esta trava pela primeira vez.
+
+    É uma trava consultiva porque quem só lê o PDF também passa por aqui: um FOR UPDATE exigiria a
+    permissão de alterar o relatório, que o Cliente Admin não tem. Pedir de novo na mesma transação
+    não espera.
+    """
+    transacao.travar(f"relatorio-do-atendimento:{id_atendimento}")
+
+
 def _relatorio_do_atendimento(id_atendimento, *, bloquear=False) -> dict | None:
     trava = " for update" if bloquear else ""
     return _uma(
@@ -410,6 +426,7 @@ def salvar_relatorio(
     mudança no que o PDF mostra, com ou sem versão nova, gera um PDF novo.
     """
     _exigir_atendimento_visivel(id_atendimento)
+    _travar_relatorio(id_atendimento, transacao)
     atual = _relatorio_do_atendimento(id_atendimento, bloquear=True)
     campos = {c: dados[c] for c in CAMPOS_DO_RELATORIO if c in dados}
 
@@ -462,6 +479,7 @@ def finalizar_relatorio(id_atendimento, transacao: armazenamento.TransacaoComArq
     quando chegar o último (``receber_arquivo``).
     """
     _exigir_atendimento_visivel(id_atendimento)
+    _travar_relatorio(id_atendimento, transacao)
     relatorio = _relatorio_do_atendimento(id_atendimento, bloquear=True)
     if relatorio is None:
         raise NotFound("Este atendimento ainda não tem relatório.")
@@ -615,7 +633,8 @@ def receber_arquivo(
             " where id_evidencia = %s",
             [id_evidencia],
         )
-    # Arquivo que chega depois da finalização pode ser o último que faltava para o PDF.
+    # Arquivo que chega depois da finalização pode ser o último que faltava para o PDF. A trava do
+    # relatório só é pedida aqui, e não no começo, para um envio demorado não segurar os outros.
     gerar_pdf_se_pronto(evidencia["id_atendimento"], transacao)
     return _evidencia(id_evidencia), True
 
@@ -712,7 +731,9 @@ def registrar_assinatura(
 # Decisão do grupo no #57: o PDF é gerado pelo servidor depois da finalização. Cada PDF é uma linha
 # em relatorio_pdf, identificada pela versão do relatório e pela impressão do que ele mostra: a
 # versão só sobe quando um texto muda, mas especialistas, assinaturas e tipos mudam sem ela subir.
-# Nesse caso sai um PDF novo da mesma versão, e os anteriores ficam guardados.
+# Nesse caso sai um PDF novo da mesma versão, e os anteriores ficam guardados. Quando o conteúdo
+# volta a um estado que já teve PDF, sai outro, com um número no fim da chave: assim o PDF mais
+# recente é sempre o do conteúdo atual, e quem envia ao cliente é avisado.
 # O PDF só sai quando todos os arquivos das evidências chegaram, porque as fotos entram nele.
 # Até lá, o GET do PDF responde 409 pdf_em_geracao.
 #
@@ -721,12 +742,14 @@ def registrar_assinatura(
 # escreve.
 _PADRAO_CHAVE_DO_PDF = re.compile(
     r"relatorios/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"/v[0-9]+-[0-9a-f]{12}\.pdf"
+    r"/v[0-9]+-[0-9a-f]{12}(-([2-9]|[1-9][0-9]+))?\.pdf"
 )
 
 
-def chave_do_pdf(id_atendimento, versao: int, impressao: str) -> str:
-    return f"relatorios/{id_atendimento}/v{versao}-{impressao}.pdf"
+def chave_do_pdf(id_atendimento, versao: int, impressao: str, ordem: int = 1) -> str:
+    """Chave do PDF. ``ordem`` conta os PDFs do mesmo conteúdo: só do segundo em diante aparece."""
+    sufixo = "" if ordem == 1 else f"-{ordem}"
+    return f"relatorios/{id_atendimento}/v{versao}-{impressao}{sufixo}.pdf"
 
 
 def chave_e_de_pdf_do_relatorio(chave: str) -> bool:
@@ -744,11 +767,13 @@ def nome_do_arquivo_pdf(protocolo: str, versao: int) -> str:
     return f"relatorio-{protocolo}-v{versao}.pdf"
 
 
-def _pdf_da_chave(chave: str) -> dict | None:
-    return _uma(
-        f"select {', '.join(COLUNAS_PDF)} from relatorio_pdf where storage_key = %s",  # noqa: S608
-        chave,
+def _pdfs_do_conteudo(id_atendimento, versao: int, impressao: str) -> list[str]:
+    """Chaves dos PDFs já gravados com esta versão e esta impressão."""
+    comeco = chave_do_pdf(id_atendimento, versao, impressao).removesuffix(".pdf")
+    linhas = _linhas(
+        "select storage_key from relatorio_pdf where starts_with(storage_key, %s)", comeco
     )
+    return [linha["storage_key"] for linha in linhas]
 
 
 def _impressao_do_pdf(dados: dict) -> str:
@@ -877,6 +902,10 @@ def gerar_pdf_se_pronto(
 ) -> dict | None:
     """Gera o PDF do conteúdo atual do relatório finalizado, se ainda não existe e se pode.
 
+    Só o PDF mais recente é reaproveitado, e só se for do conteúdo atual. Se o conteúdo voltou a
+    um estado que já teve PDF (um apoio removido e incluído de novo, por exemplo), sai outro: o
+    mais recente precisa ser o atual, e o sinal precisa avisar quem envia ao cliente.
+
     Devolve a linha de relatorio_pdf do conteúdo atual, ou ``None`` quando o relatório não está
     finalizado, quando falta arquivo de evidência ou quando a geração falhou (inclusive recusada
     pelo RLS, para quem vê o atendimento e não o opera). Os PDFs anteriores não são apagados nem
@@ -894,8 +923,9 @@ def gerar_pdf_se_pronto(
     relatorio = _relatorio_do_atendimento(id_atendimento)
     if relatorio is None or relatorio["status"] != "finalizado":
         return None
-    # Duas requisições ao mesmo tempo (finalizar e enviar o último arquivo) geram um PDF só.
-    transacao.travar(f"pdf-do-relatorio:{relatorio['id_relatorio']}")
+    # Duas requisições ao mesmo tempo (finalizar e enviar o último arquivo) geram um PDF só. Quem
+    # salva ou finaliza já tem esta trava; quem assina, envia arquivo ou lê o PDF a pega aqui.
+    _travar_relatorio(id_atendimento, transacao)
     relatorio = _relatorio_do_atendimento(id_atendimento)
 
     # Só recebe a chave quando o arquivo vai ser gravado: descartar apaga o que estiver nela, e o
@@ -904,12 +934,14 @@ def gerar_pdf_se_pronto(
     try:
         with transaction.atomic():
             dados = _dados_do_pdf(relatorio)
-            chave = chave_do_pdf(id_atendimento, relatorio["versao"], _impressao_do_pdf(dados))
-            existente = _pdf_da_chave(chave)
-            if existente is not None:
-                return existente
+            conteudo_atual = (id_atendimento, relatorio["versao"], _impressao_do_pdf(dados))
+            do_conteudo = _pdfs_do_conteudo(*conteudo_atual)
+            recente = pdf_mais_recente(id_atendimento)
+            if recente is not None and recente["storage_key"] in do_conteudo:
+                return recente
             if _evidencias_pendentes(id_atendimento):
                 return None
+            chave = chave_do_pdf(*conteudo_atual, ordem=len(do_conteudo) + 1)
             conteudo = pdf.montar_pdf(dados, _ler_arquivo_obrigatorio)
             a_descartar = chave
             transacao.salvar(chave, ContentFile(conteudo))
@@ -937,7 +969,24 @@ def gerar_pdf_se_pronto(
         if a_descartar:
             transacao.descartar(a_descartar)
         return None
-    return _pdf_da_chave(chave)
+    return pdf_mais_recente(id_atendimento)
+
+
+def ler_arquivo_do_pdf(chave: str, hash_esperado: str) -> bytes:
+    """Bytes do PDF guardado, conferidos com o SHA-256 gravado quando ele foi gerado.
+
+    É a mesma conferência para quem pede o link e para quem baixa por ele. Se o arquivo sumiu ou
+    não é o que foi gerado, levanta ``PdfIndisponivel`` (503) e nenhum byte sai.
+    """
+    try:
+        conteudo = armazenamento.ler(chave)
+    except OSError:
+        logger.error("PDF registrado ausente no armazenamento: storage_key=%s", chave)
+        raise PdfIndisponivel() from None
+    if hashlib.sha256(conteudo).hexdigest() != hash_esperado:
+        logger.error("PDF guardado não bate com o hash gravado: storage_key=%s", chave)
+        raise PdfIndisponivel()
+    return conteudo
 
 
 def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> tuple[dict, str]:
@@ -947,7 +996,7 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
     ``pdf_em_geracao`` se o PDF do conteúdo atual não existe e não pôde ser gerado agora (falta
     arquivo de evidência, a geração falhou ou quem pede não opera o atendimento). O PDF anterior
     não é devolvido no lugar. 503 ``pdf_indisponivel`` se o PDF está registrado mas o arquivo dele
-    não está no armazenamento: um PDF já registrado não é refeito.
+    sumiu ou não bate com o hash gravado: um PDF já registrado não é refeito.
     """
     _exigir_atendimento_visivel(id_atendimento)
     relatorio = _relatorio_do_atendimento(id_atendimento)
@@ -958,13 +1007,7 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
         raise PdfEmGeracao()
     # O registro de relatorio_pdf fica no banco, mas o arquivo mora fora dele. Sem esta conferência
     # a rota responderia 200 com um link que depois daria erro.
-    if not armazenamento.existe(gerado["storage_key"]):
-        logger.error(
-            "PDF registrado sem arquivo no armazenamento: id_relatorio_pdf=%s storage_key=%s",
-            gerado["id_relatorio_pdf"],
-            gerado["storage_key"],
-        )
-        raise PdfIndisponivel()
+    ler_arquivo_do_pdf(gerado["storage_key"], gerado["hash_arquivo"].strip())
     protocolo = _uma(
         "select numero_protocolo from atendimento where id_atendimento = %s", id_atendimento
     )["numero_protocolo"]
@@ -978,10 +1021,11 @@ def pdf_mais_recente(id_atendimento) -> dict | None:
     ``storage_key``, ``hash_arquivo``, ``tamanho_bytes`` e ``data_geracao``, ou ``None`` se o
     atendimento ainda não tem PDF. Só lê: não gera. A leitura passa pelo RLS do ator atual.
 
-    É o último PDF gravado, não necessariamente o do conteúdo atual. Se o conteúdo voltou a ser
-    igual ao de um PDF anterior (um apoio removido e incluído de novo, por exemplo), aquele PDF
-    é reaproveitado e este método segue devolvendo o último que foi gravado. Para o PDF do
-    conteúdo atual, use ``obter_pdf`` ou ``gerar_pdf_se_pronto``.
+    É o último PDF gravado. Toda alteração feita pelas rotas do relatório gera o PDF na hora, então
+    ele costuma ser o do conteúdo atual, mesmo quando o conteúdo volta a um estado anterior. Fica
+    para trás se a geração falhou, se falta arquivo de evidência ou se o que mudou veio de fora do
+    relatório (o nome de um especialista, por exemplo). Para garantir o do conteúdo atual, use
+    ``obter_pdf`` ou ``gerar_pdf_se_pronto``.
     """
     return _uma(
         f"select {', '.join(f'p.{c}' for c in COLUNAS_PDF)} from relatorio_pdf p"  # noqa: S608

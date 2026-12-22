@@ -20,8 +20,8 @@ Como o receptor roda:
   registrar o envio pendente, para outro processo mandar depois do commit;
 - uma vez por PDF gravado, cada um com o seu ``id_relatorio_pdf``. A mesma versão pode ter mais
   de um PDF: a versão só sobe quando um texto muda, e especialistas, assinaturas e tipos de
-  treinamento mudam sem ela subir. Se o conteúdo volta a ser igual ao de um PDF já gravado, ele é
-  reaproveitado e o sinal não sai de novo.
+  treinamento mudam sem ela subir. Se o conteúdo volta a um estado que já teve PDF,
+  sai outro PDF e o sinal sai de novo. Ler o PDF sem nada ter mudado não grava nem avisa.
 
 Argumentos: ``id_relatorio_pdf`` (int, a FK de envio_comunicacao), ``id_atendimento`` (UUID) e
 ``versao`` (int). Para ler o arquivo, use ``servicos.ler_pdf(id_relatorio_pdf)``.

@@ -5,10 +5,8 @@ ele pode fazer é decidido pelo banco (RLS), com o ator definido pela autentica�
 transação da requisição (ATOMIC_REQUESTS).
 """
 
-import hashlib
 import io
 import json
-import logging
 from urllib.parse import urlencode
 
 from django.db.transaction import non_atomic_requests
@@ -24,7 +22,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.relatorios import armazenamento, servicos
-from apps.relatorios.excecoes import PdfIndisponivel
 from apps.relatorios.serializers import (
     AssinaturaEntradaSerializer,
     AssinaturaSerializer,
@@ -35,8 +32,6 @@ from apps.relatorios.serializers import (
     RelatorioSerializer,
     TipoTreinamentoSerializer,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _criado_ou_ok(criado: bool) -> int:
@@ -237,15 +232,8 @@ class ArquivoDoPdfView(APIView):
             raise Http404("Link inválido ou expirado.")
         chave, nome, hash_esperado = lido
         # Link válido e arquivo que não pode ser entregue (sumiu ou não é o que foi gerado): não
-        # é link inválido, então não é 404, e nenhum byte sai.
-        try:
-            conteudo = armazenamento.ler(chave)
-        except OSError:
-            logger.error("PDF do link ausente no armazenamento: storage_key=%s", chave)
-            raise PdfIndisponivel() from None
-        if hashlib.sha256(conteudo).hexdigest() != hash_esperado:
-            logger.error("PDF do link não bate com o hash gravado: storage_key=%s", chave)
-            raise PdfIndisponivel()
+        # é link inválido, então não é 404, e sim 503.
+        conteudo = servicos.ler_arquivo_do_pdf(chave, hash_esperado)
         resposta = FileResponse(
             io.BytesIO(conteudo), content_type="application/pdf", as_attachment=True, filename=nome
         )

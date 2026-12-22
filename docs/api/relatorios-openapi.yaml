@@ -247,7 +247,8 @@ paths:
         `storage_key`, `hash_arquivo`, `tamanho_bytes` e `data_geracao`). A `versao` só sobe com
         mudança de texto. Mudança nos especialistas, nas assinaturas ou nos tipos de treinamento
         gera um PDF novo da mesma versão, e os anteriores continuam guardados; se o conteúdo volta
-        a ser igual ao de um PDF já gerado, ele é reaproveitado. A assinatura registrada em
+        a um estado que já teve PDF, sai outro, e o mais recente é sempre o do conteúdo atual.
+        Repetir a leitura sem nada ter mudado não gera outro. A assinatura registrada em
         relatório finalizado também gera o PDF novo. Os nomes do cliente e da fazenda não
         disparam PDF novo e dependem do que quem gera pode ver, o que já era assim na primeira
         geração. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8
@@ -276,7 +277,8 @@ paths:
           a geração falhou ou quem pede não opera o atendimento, como o Cliente Admin, que recebe
           409 até um operador pedir o PDF). O aparelho tenta de novo depois.
         - 503 `pdf_indisponivel` se o PDF já foi gerado e está registrado, mas o arquivo dele não
-          está no armazenamento. Não é o caso do 409: um PDF já registrado não é refeito, então
+          está no armazenamento ou o SHA-256 não bate com o `hash_arquivo` gravado, a mesma
+          conferência do download. Não é o caso do 409: um PDF já registrado não é refeito, então
           repetir a chamada não resolve até o arquivo ser restaurado no servidor. O aparelho não
           deve repetir a chamada em laço; basta avisar que o PDF está indisponível e deixar o
           usuário tentar de novo mais tarde.
@@ -298,7 +300,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErroRegra'
         '503':
-          description: '`pdf_indisponivel`: o PDF está registrado, mas o arquivo não está disponível no momento.'
+          description: '`pdf_indisponivel`: o PDF está registrado, mas o arquivo não está disponível ou não bate com o hash gravado.'
           content:
             application/json:
               schema:
@@ -1009,7 +1011,7 @@ x-decisoes:
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
   - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica. Trocar o conjunto num relatório em rascunho exclui as assinaturas ativas do atendimento, que precisam ser refeitas; reenviar o mesmo conjunto não invalida nada.'
-  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão e conteúdo mostrado, em `relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`. A versão só sobe com mudança de texto; mudança nos especialistas, nas assinaturas ou nos tipos gera um PDF novo da mesma versão sem apagar o anterior. Cliente e fazenda não entram na impressão e o nome no PDF depende de quem o gera. A assinatura registrada em relatório finalizado também gera o PDF. O Cliente Admin recebe 409 `pdf_em_geracao` se o PDF atual ainda não foi gerado, até um operador pedir. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
+  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão e conteúdo mostrado, em `relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`, com `-2`, `-3` e assim por diante quando o conteúdo volta a um estado que já teve PDF. A versão só sobe com mudança de texto; mudança nos especialistas, nas assinaturas ou nos tipos gera um PDF novo da mesma versão sem apagar o anterior. Cliente e fazenda não entram na impressão e o nome no PDF depende de quem o gera. A assinatura registrada em relatório finalizado também gera o PDF. O Cliente Admin recebe 409 `pdf_em_geracao` se o PDF atual ainda não foi gerado, até um operador pedir. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
   - 'Validade do link do PDF: 15 minutos por padrão (`RELATORIO_PDF_LINK_MINUTOS` no servidor), a confirmar com o grupo.'

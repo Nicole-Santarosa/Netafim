@@ -713,6 +713,59 @@ def test_falha_na_geracao_nao_muda_a_resposta_da_assinatura(
     assert len(list((_armazenamento_temporario / "relatorios").rglob("*.pdf"))) == len(antes)
 
 
+def test_conteudo_que_volta_ao_estado_anterior_gera_um_pdf_mais_recente(
+    como,
+    tecnico,
+    netafim_admin,
+    atendimento,
+    equipe,
+    banco_sql,
+    api,
+    _armazenamento_temporario,
+    sinais_recebidos,
+    dados_do_pdf_gerado,
+):
+    tecnico_api, finalizado, primeiro = _finalizado_com_um_pdf(
+        como, tecnico, atendimento, banco_sql, equipe
+    )
+    sem_zelia = [e for e in equipe if e["id_usuario"] != equipe[1]["id_usuario"]]
+    admin_api = como(netafim_admin)
+
+    # A, B, A, B, A: cada volta grava um PDF novo, e o mais recente é sempre o do conteúdo atual.
+    for lista in (sem_zelia, equipe, sem_zelia, equipe):
+        alterado = atualizar(admin_api, atendimento, finalizado, especialistas=lista)
+        assert alterado.status_code == 200, alterado.data
+        with transaction.atomic():
+            contexto.definir_ator(tecnico.pk)
+            recente = servicos.pdf_mais_recente(atendimento)
+        assert recente["id_relatorio_pdf"] == sinais_recebidos[-1]["id_relatorio_pdf"]
+        assert len(_nomes(dados_do_pdf_gerado[-1])) == len(lista)
+
+    gravados = pdfs(banco_sql, atendimento)
+    assert gravados[0] == primeiro
+    assert {p[0] for p in gravados} == {primeiro[0]}  # a versão não subiu
+    chave_a, chave_b = (p[1].removesuffix(".pdf") for p in gravados[:2])
+    assert [p[1] for p in gravados] == [
+        f"{chave_a}.pdf",
+        f"{chave_b}.pdf",
+        f"{chave_a}-2.pdf",
+        f"{chave_b}-2.pdf",
+        f"{chave_a}-3.pdf",
+    ]
+    assert len(sinais_recebidos) == 5
+
+    # Ler de novo devolve o último, sem gravar nem avisar outra vez, e o link dele baixa.
+    for _ in range(3):
+        lido = tecnico_api.get(url_pdf(atendimento))
+        assert lido.data["hash_arquivo"] == gravados[-1][2].strip()
+    assert _baixar_bytes(api, lido.data["url"]).startswith(b"%PDF-")
+    assert pdfs(banco_sql, atendimento) == gravados
+    assert len(sinais_recebidos) == 5
+    for _, chave, hash_gravado, _ in gravados:
+        conteudo = (_armazenamento_temporario / chave).read_bytes()
+        assert hashlib.sha256(conteudo).hexdigest() == hash_gravado.strip()
+
+
 def test_sem_mudanca_no_conteudo_nao_gera_pdf_novo(
     como, tecnico, netafim_admin, atendimento, equipe, banco_sql, sinais_recebidos
 ):
@@ -1006,6 +1059,26 @@ def test_registro_existente_com_arquivo_ausente_nao_entrega_link(
     assert any(r.levelno == logging.ERROR for r in caplog.records)
 
 
+def test_leitura_com_hash_diferente_do_gravado_nao_entrega_link(
+    como, tecnico, atendimento, banco_sql, _armazenamento_temporario, caplog
+):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizar(api, atendimento)
+    registro_antes = pdfs(banco_sql, atendimento)
+    [(_, chave, _, _)] = registro_antes
+    (_armazenamento_temporario / chave).write_bytes(b"%PDF-adulterado")
+
+    with caplog.at_level(logging.ERROR, logger="apps.relatorios.servicos"):
+        resposta = api.get(url_pdf(atendimento))
+
+    assert resposta.status_code == 503
+    assert resposta.data["codigo"] == "pdf_indisponivel"
+    assert "url" not in resposta.data
+    assert pdfs(banco_sql, atendimento) == registro_antes
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
 def test_download_nao_entrega_pdf_com_hash_diferente_do_gravado(
     como, tecnico, atendimento, banco_sql, api, _armazenamento_temporario, caplog
 ):
@@ -1017,7 +1090,7 @@ def test_download_nao_entrega_pdf_com_hash_diferente_do_gravado(
     [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
     (_armazenamento_temporario / chave).write_bytes(b"%PDF-adulterado")
 
-    with caplog.at_level(logging.ERROR, logger="apps.relatorios.views"):
+    with caplog.at_level(logging.ERROR, logger="apps.relatorios.servicos"):
         baixado = baixar(api, lido.data["url"])
 
     assert baixado.status_code == 503
@@ -1063,12 +1136,19 @@ def test_formato_da_chave_do_pdf():
     # O que chave_do_pdf gera tem de ser aceito: se um dos dois mudar sozinho, este teste avisa.
     imp = "0123456789ab"
     for versao in (1, 27):
-        assert servicos.chave_e_de_pdf_do_relatorio(servicos.chave_do_pdf(uuid4(), versao, imp))
+        for ordem in (1, 2, 13):
+            chave = servicos.chave_do_pdf(uuid4(), versao, imp, ordem)
+            assert servicos.chave_e_de_pdf_do_relatorio(chave), chave
 
     ident = "0f8fad5b-d9cb-469f-a165-70867728950e"
     for chave in (
         "",
         f"relatorios/{ident}/v1.pdf",  # formato antigo, sem a impressão
+        f"relatorios/{ident}/v1-{imp}-.pdf",
+        f"relatorios/{ident}/v1-{imp}-1.pdf",  # o primeiro não leva sufixo
+        f"relatorios/{ident}/v1-{imp}-02.pdf",
+        f"relatorios/{ident}/v1-{imp}-2-3.pdf",
+        f"relatorios/{ident}/v1-{imp}-x.pdf",
         f"relatorios/{ident}/v1-{imp[:-1]}.pdf",
         f"relatorios/{ident}/v1-{imp}0.pdf",
         f"relatorios/{ident}/v1-{imp.upper()}.pdf",
