@@ -37,7 +37,8 @@ proposta anterior, que agendava o encerramento automático e nunca foi aplicada.
 passagem manual para `encerrado_sem_avaliacao`. Não há verificação diária: o job foi dispensado pelo grupo
 (PR #13, 30/11 e 01/12/2026) e a elegibilidade da avaliação é verificada no registro da resposta, em
 `fn_registrar_resposta_pesquisa` (migração 022), com o prazo de `fn_prazo_avaliacao_dias()`. A retirada do
-`EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` fica para a migração 025, em PR próprio.
+`EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` está na migração 025
+(`025_revoga_encerrar_atendimentos_vencidos.sql`, **não aplicada**).
 
 ## 023: o banco autoriza a anonimização (aplicada em 29/11/2026)
 
