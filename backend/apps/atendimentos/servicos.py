@@ -1,8 +1,27 @@
-from django.db import transaction
+import logging
+
+from django.db import connection, transaction
 from rest_framework.exceptions import NotFound
 
 from apps.atendimentos.excecoes import ConflitoDeVersao, SemPermissaoParaAlterar
-from apps.atendimentos.models import Atendimento, AtendimentoCultura, AtendimentoProblema
+from apps.atendimentos.models import Atendimento, AtendimentoCultura, AtendimentoProblema, Status
+from apps.notificacoes.models import TipoNotificacao
+from apps.notificacoes.servicos import notificacoes
+
+logger = logging.getLogger(__name__)
+
+
+def _notificar(id_usuario, tipo, id_atendimento):
+    try:
+        notificacoes.criar_notificacao(id_usuario, tipo, id_atendimento)
+    except Exception:
+        logger.exception(
+            "Falha ao criar notificação de atendimento (tipo=%s, id_usuario=%s, id_atendimento=%s)",
+            tipo,
+            id_usuario,
+            id_atendimento,
+        )
+
 
 # Colunas que quem abre o atendimento pode informar. Qualquer chave fora desta
 # lista é descartada antes do INSERT. Ficam de fora, por grupo:
@@ -133,6 +152,21 @@ def abrir_atendimento(id_solicitante: int, dados: dict) -> Atendimento:
     # Relê a linha para trazer o que os gatilhos preencheram: numero_protocolo,
     # versao, sync_seq e status.
     atendimento.refresh_from_db()
+
+    # Os administradores ativos são obtidos pela função prevista na migration
+    # 015. Notificações são efeitos secundários e não podem desfazer a abertura.
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("select id_usuario from public.app_admins_netafim_ativos()")
+            administradores = [linha[0] for linha in cursor.fetchall()]
+        for id_admin in administradores:
+            _notificar(id_admin, TipoNotificacao.NOVO_ATENDIMENTO, atendimento.id_atendimento)
+    except Exception:
+        logger.exception(
+            "Falha ao listar administradores para notificação de novo atendimento "
+            "(id_atendimento=%s)",
+            atendimento.id_atendimento,
+        )
     return atendimento
 
 
@@ -171,12 +205,18 @@ def atualizar_atendimento(id_atendimento, versao_esperada: int, mudancas: dict) 
     if not mudancas:
         raise ValueError("Nenhuma coluna alterável informada.")
 
-    # update() altera só as colunas pedidas (nunca save() do objeto inteiro).
-    linhas = Atendimento.objects.filter(
+    # Guarda o estado anterior para disparar a notificação apenas na transição
+    # real para resolvido (e não em edições posteriores do atendimento).
+    consulta = Atendimento.objects.filter(
         id_atendimento=id_atendimento,
-        versao=versao_esperada,
         deletado_em__isnull=True,
-    ).update(**mudancas)
+    )
+    anterior = consulta.first()
+
+    id_tecnico_novo = mudancas.get("id_tecnico_responsavel")
+
+    # update() altera só as colunas pedidas (nunca save() do objeto inteiro).
+    linhas = consulta.filter(versao=versao_esperada).update(**mudancas)
 
     if linhas == 0:
         # Nenhuma linha mudou. Descobre o motivo olhando o atendimento atual.
@@ -193,6 +233,21 @@ def atualizar_atendimento(id_atendimento, versao_esperada: int, mudancas: dict) 
         # Visível e com a versão certa, mas o UPDATE não pegou nenhuma linha:
         # só pode ter sido a policy de UPDATE (RLS) que impediu.
         raise SemPermissaoParaAlterar()
+
+    # A migration 014 cria a pesquisa na transição para resolvido; a 015
+    # valida a notificação contra essa pesquisa. Isola qualquer falha para
+    # que a alteração de status continue sendo bem-sucedida.
+    if (
+        mudancas.get("status") == Status.RESOLVIDO
+        and anterior is not None
+        and anterior.status != Status.RESOLVIDO
+    ):
+        _notificar(anterior.id_solicitante, TipoNotificacao.AVALIACAO_PENDENTE, id_atendimento)
+
+    if id_tecnico_novo is not None and id_tecnico_novo != getattr(
+        anterior, "id_tecnico_responsavel", None
+    ):
+        _notificar(id_tecnico_novo, TipoNotificacao.ATRIBUIDO, id_atendimento)
 
     # Releitura para devolver o que o gatilho mudou (versao, sync_seq, datas).
     return Atendimento.objects.get(id_atendimento=id_atendimento)

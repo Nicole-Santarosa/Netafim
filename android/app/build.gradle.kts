@@ -89,6 +89,7 @@ dependencies {
     implementation(project(":feature:atendimento"))
     implementation(project(":feature:notificacoes"))
     implementation(project(":feature:relatorio"))
+    implementation(project(":feature:dashboard"))
     // Cabeçalho comum (tela Sincronizar).
     implementation(project(":core:ui"))
 

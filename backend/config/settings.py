@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "apps.agendamentos",
     "apps.satisfacao",
     "apps.relatorios",
+    "apps.dashboard",
     "drf_spectacular",
     "apps.contas",
 ]

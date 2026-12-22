@@ -1,11 +1,15 @@
 import re
 import uuid
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pytest
 from django.db import IntegrityError, transaction
 
-from apps.atendimentos.models import Atendimento
+from apps.atendimentos import servicos
+from apps.atendimentos.models import Atendimento, Status
 from apps.atendimentos.servicos import abrir_atendimento
+from apps.notificacoes.models import TipoNotificacao
 
 
 def dados_basicos(mundo, **extras):
@@ -103,3 +107,128 @@ def test_falha_no_vinculo_de_cultura_desfaz_o_atendimento(mundo, entrar_como):
 
     # O atomic do serviço desfez também o INSERT do atendimento.
     assert not Atendimento.objects.filter(id_atendimento=dados["id_atendimento"]).exists()
+
+
+def test_resolucao_notifica_avaliacao_pendente(monkeypatch):
+    anterior = type("AtendimentoAnterior", (), {"status": "em_atendimento", "id_solicitante": 73})()
+    atualizado = object()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
+    chamadas = []
+
+    def envio(*args):
+        chamadas.append(args)
+
+    monkeypatch.setattr(servicos.Atendimento, "objects", manager)
+    monkeypatch.setattr(servicos.notificacoes, "criar_notificacao", envio)
+
+    resultado = servicos.atualizar_atendimento("id", 4, {"status": Status.RESOLVIDO})
+
+    assert resultado is atualizado
+    assert chamadas == [(73, TipoNotificacao.AVALIACAO_PENDENTE, "id")]
+
+
+def test_falha_ao_notificar_nao_impede_resolucao(monkeypatch):
+    anterior = type("AtendimentoAnterior", (), {"status": "em_atendimento", "id_solicitante": 73})()
+    atualizado = object()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
+    monkeypatch.setattr(servicos.Atendimento, "objects", manager)
+    monkeypatch.setattr(
+        servicos.notificacoes,
+        "criar_notificacao",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("indisponível")),
+    )
+
+    assert servicos.atualizar_atendimento("id", 4, {"status": Status.RESOLVIDO}) is atualizado
+
+
+def test_atribuicao_notifica_novo_tecnico(monkeypatch):
+    anterior = SimpleNamespace(status="destinado", id_solicitante=73, id_tecnico_responsavel=None)
+    atualizado = object()
+    consulta = type(
+        "Consulta",
+        (),
+        {
+            "first": lambda self: anterior,
+            "filter": lambda self, **kwargs: self,
+            "update": lambda self, **kwargs: 1,
+        },
+    )()
+    manager = type(
+        "Manager",
+        (),
+        {
+            "filter": lambda self, **kwargs: consulta,
+            "get": lambda self, **kwargs: atualizado,
+        },
+    )()
+    chamadas = []
+    monkeypatch.setattr(servicos.Atendimento, "objects", manager)
+    monkeypatch.setattr(
+        servicos.notificacoes, "criar_notificacao", lambda *args: chamadas.append(args)
+    )
+
+    servicos.atualizar_atendimento("id", 4, {"id_tecnico_responsavel": 81})
+
+    assert chamadas == [(81, TipoNotificacao.ATRIBUIDO, "id")]
+
+
+def test_abertura_notifica_administradores(monkeypatch):
+    atendimento = SimpleNamespace(id_atendimento="id", refresh_from_db=lambda: None)
+    manager = type("Manager", (), {"create": lambda self, **kwargs: atendimento})()
+    cursor = type(
+        "Cursor",
+        (),
+        {
+            "__enter__": lambda self: self,
+            "__exit__": lambda self, *args: None,
+            "execute": lambda self, *args: None,
+            "fetchall": lambda self: [(14,), (15,)],
+        },
+    )()
+    chamadas = []
+    monkeypatch.setattr(servicos.transaction, "atomic", nullcontext)
+    monkeypatch.setattr(servicos.Atendimento, "objects", manager)
+    monkeypatch.setattr(servicos.connection, "cursor", lambda: cursor)
+    monkeypatch.setattr(
+        servicos.notificacoes, "criar_notificacao", lambda *args: chamadas.append(args)
+    )
+
+    resultado = servicos.abrir_atendimento(73, {"id_atendimento": "id"})
+
+    assert resultado is atendimento
+    assert chamadas == [
+        (14, TipoNotificacao.NOVO_ATENDIMENTO, "id"),
+        (15, TipoNotificacao.NOVO_ATENDIMENTO, "id"),
+    ]

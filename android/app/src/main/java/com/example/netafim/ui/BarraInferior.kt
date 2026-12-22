@@ -1,6 +1,7 @@
 package com.example.netafim.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.Notifications
@@ -19,14 +20,14 @@ import com.example.netafim.core.modelo.sessao.UsuarioDaSessao
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
 
 /** As abas possíveis da barra de baixo. Cada perfil vê um subconjunto (ver [abasPara]). */
-enum class TipoDeAba { INICIO, ATENDIMENTOS, SINCRONIZAR, AVISOS }
+enum class TipoDeAba { INICIO, DASHBOARD, ATENDIMENTOS, SINCRONIZAR, AVISOS }
 
 /** Uma aba já resolvida para o usuário logado: o tipo e a rota que ela abre. */
 data class AbaPrincipal(val tipo: TipoDeAba, val rota: String)
 
 /**
  * Abas da barra de baixo para quem está logado:
- * - Início: todos (perfil, atalhos de administração e notificações continuam lá);
+ * - Dashboard: perfis com `dashboard_gerencial`; os demais mantêm Início;
  * - Atendimentos: todos, e a rota é a tela de entrada do perfil (fila do técnico, região do distribuidor,
  *   lista do Netafim Admin ou "meus atendimentos" do cliente), decidida pelo módulo de atendimento;
  * - Sincronizar e Avisos: todos.
@@ -34,7 +35,11 @@ data class AbaPrincipal(val tipo: TipoDeAba, val rota: String)
  * Abrir atendimento não é aba: é o botão "+" (ver [mostraBotaoDeAbrir]), como combinado no grupo.
  */
 fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
-    add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
+    if (usuario.temPermissao(PERMISSAO_DASHBOARD_GERENCIAL)) {
+        add(AbaPrincipal(TipoDeAba.DASHBOARD, RotasApp.INICIO))
+    } else {
+        add(AbaPrincipal(TipoDeAba.INICIO, RotasApp.INICIO))
+    }
     add(AbaPrincipal(TipoDeAba.ATENDIMENTOS, rotaInicialDoAtendimento(usuario)))
     add(AbaPrincipal(TipoDeAba.SINCRONIZAR, RotasApp.SINCRONIZAR))
     add(AbaPrincipal(TipoDeAba.AVISOS, RotasNotificacoes.NOTIFICACOES))
@@ -42,6 +47,7 @@ fun abasPara(usuario: UsuarioDaSessao): List<AbaPrincipal> = buildList {
 
 /** Código da permissão de abrir atendimento, como vem do servidor. */
 private const val PERMISSAO_ABRIR_ATENDIMENTO = "abrir_atendimento"
+private const val PERMISSAO_DASHBOARD_GERENCIAL = "dashboard_gerencial"
 
 /**
  * Listas em que o app põe o botão "+" de abrir atendimento. Meus atendimentos (cliente) não entra porque a própria
@@ -86,6 +92,7 @@ fun BarraInferiorNetafim(abas: List<AbaPrincipal>, rotaAtual: String?, aoEscolhe
 // O técnico chama a lista dele de "Fila", como no Figma; os outros perfis veem "Atendimentos".
 private fun rotuloDa(aba: AbaPrincipal): Int = when (aba.tipo) {
     TipoDeAba.INICIO -> R.string.aba_inicio
+    TipoDeAba.DASHBOARD -> R.string.aba_dashboard
     TipoDeAba.ATENDIMENTOS ->
         if (aba.rota == RotasAtendimento.FILA_DO_TECNICO) R.string.aba_fila else R.string.aba_atendimentos
     TipoDeAba.SINCRONIZAR -> R.string.aba_sincronizar
@@ -95,6 +102,7 @@ private fun rotuloDa(aba: AbaPrincipal): Int = when (aba.tipo) {
 @Suppress("DEPRECATION") // Icons.Outlined.List: a versão AutoMirrored ainda não está no catálogo do projeto.
 private fun iconeDa(tipo: TipoDeAba): ImageVector = when (tipo) {
     TipoDeAba.INICIO -> Icons.Outlined.Home
+    TipoDeAba.DASHBOARD -> Icons.Outlined.Dashboard
     TipoDeAba.ATENDIMENTOS -> Icons.Outlined.List
     TipoDeAba.SINCRONIZAR -> Icons.Outlined.Refresh
     TipoDeAba.AVISOS -> Icons.Outlined.Notifications
