@@ -83,12 +83,12 @@ class AtendimentoAberturaMigrationTest {
 
         database = Room.databaseBuilder(contexto, NetafimDatabase::class.java, nomeBanco)
             .allowMainThreadQueries()
-            .addMigrations(NetafimDatabase.MIGRATION_7_8)
+            .addMigrations(NetafimDatabase.MIGRATION_7_8, NetafimDatabase.MIGRATION_8_9)
             .addCallback(NetafimDatabase.RECUPERAR_OPERACOES_EM_PROCESSAMENTO)
             .build()
         val db = database.openHelper.writableDatabase
 
-        assertEquals(8, db.version)
+        assertEquals(9, db.version)
         assertOperacaoPreservada("op-compativel", payloadCompativel, SyncOperationStatus.PENDENTE)
         assertOperacaoPreservada("op-treinamento", payloadProblemaNaoObrigatorio, SyncOperationStatus.PENDENTE)
         assertOperacaoPreservada("op-alheio", payloadOperacaoAlheia, SyncOperationStatus.PENDENTE)
@@ -143,7 +143,7 @@ class AtendimentoAberturaMigrationTest {
 
         database = Room.databaseBuilder(contexto, NetafimDatabase::class.java, nomeBanco)
             .allowMainThreadQueries()
-            .addMigrations(NetafimDatabase.MIGRATION_7_8)
+            .addMigrations(NetafimDatabase.MIGRATION_7_8, NetafimDatabase.MIGRATION_8_9)
             .addCallback(NetafimDatabase.RECUPERAR_OPERACOES_EM_PROCESSAMENTO)
             .build()
 
