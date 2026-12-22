@@ -2,7 +2,7 @@
 -- MIGRAÇÃO 029: evidência não sai de um atendimento com relatório finalizado
 --
 -- Autor: Rodrigo Aparecido de Almeida
--- Número: 029 (a 028 foi indicada ao Douglas no PR #100, para o processamento dos envios).
+-- Número: 029 (a 028 está reservada para os especialistas do relatório, PR #96).
 -- Aplicado em: pendente
 -- Depende de: base e 026 (substitui só a função fn_evidencia_final_protege, criada na 026; o
 -- gatilho trg_evidencia_final continua o mesmo). Quem aplica: o responsável pelo banco, como

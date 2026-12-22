@@ -29,7 +29,7 @@ backend/db/testes/                scripts de teste das migrações e dados de te
 - `base/` é o retrato inicial do banco do grupo, já aplicado no Supabase. Os testes do back-end montam o banco a partir dele.
 - `migracoes/` tem os scripts numerados depois da base: **uma sequência só para todos os integrantes**, no formato `NNN_descricao_em_minusculas.sql`.
 - `verificar_migracoes.py` roda na CI do back-end (`.github/workflows/backend.yml`). Ele falha se dois arquivos da mesma pasta tiverem o mesmo número e, com `--checksums`, mostra o SHA-256 de cada arquivo (quebras de linha normalizadas para LF).
-- Os números não precisam ser contínuos. Hoje não existem 002, 003, 006, 009 e 028: são propostas citadas em `infra/db/README.md` ou em PRs que ainda não viraram arquivo na `main` (por exemplo, a 006 criaria a tabela `migracao_aplicada`, e a 028 foi indicada no PR #100 para o processamento dos envios). Um número citado sem arquivo não está reservado nem aplicado.
+- Os números não precisam ser contínuos. Hoje não existem 002, 003, 006, 009 e 028: são propostas citadas em `infra/db/README.md` ou em PRs que ainda não viraram arquivo na `main` (por exemplo, a 006 criaria a tabela `migracao_aplicada`, e a 028 está reservada para os especialistas do relatório, PR #96). Um número citado sem arquivo não está reservado nem aplicado.
 - Não existe pasta `scripts-pendentes/`. Script em elaboração fica na branch de quem escreve, com o número combinado antes com a Pessoa 1 (regra 2 de `infra/db/README.md`).
 
 ## 3. Nomenclatura e numeração
