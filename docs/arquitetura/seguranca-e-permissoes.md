@@ -93,7 +93,7 @@ Conferidas nos gatilhos da base, salvo indicação:
 ### Relatórios (na base)
 - A finalização confere especialista responsável, campos e evidências exigidos pelo motivo (`motivo_campo_relatorio`) e assinaturas do conteúdo atual (`fn_valida_finalizacao`).
 - Relatório finalizado não volta a rascunho.
-- Edição de conteúdo após a finalização: só Netafim Admin. A versão anterior vai para `relatorio_versao`, que é somente inserção, e o evento entra no histórico e na auditoria. A versão só sobe quando muda um campo de texto; os fluxos de edição estão em `docs/banco-de-dados/politica-integridade-e-acesso.md`, seção 7.
+- Edição de conteúdo após a finalização: só Netafim Admin. A versão anterior vai para `relatorio_versao`, que é somente inserção, e o evento entra no histórico e na auditoria. A versão só sobe quando muda um campo de texto. Mudança nos especialistas, nas assinaturas ou nos tipos de treinamento gera um PDF novo da mesma versão, sem apagar o anterior. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). Os fluxos de edição e do PDF estão em `docs/banco-de-dados/politica-integridade-e-acesso.md`, seção 7.
 
 ### Assinaturas (na base)
 - O banco calcula a versão e o hash do conteúdo assinado; o valor enviado é ignorado.

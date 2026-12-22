@@ -73,8 +73,8 @@ class _ViewQueGravaArquivo(APIView):
 class RelatorioView(_ViewQueGravaArquivo):
     """GET devolve o relatório do atendimento; PUT cria ou atualiza o rascunho.
 
-    Grava arquivo porque a alteração de um relatório finalizado (Netafim Admin) gera o PDF da
-    versão nova."""
+    Grava arquivo porque a alteração de um relatório finalizado (Netafim Admin) gera um PDF
+    novo."""
 
     permission_classes = [IsAuthenticated]
 
@@ -179,7 +179,7 @@ class TiposTreinamentoView(APIView):
 
 
 class PdfDoRelatorioView(_ViewQueGravaArquivo):
-    """Metadados do PDF da versão atual e um link temporário para baixar o arquivo.
+    """Metadados do PDF do conteúdo atual e um link temporário para baixar o arquivo.
 
     Grava arquivo porque, se o PDF ainda não foi gerado (falha na finalização, por exemplo), a
     chamada tenta gerar de novo.

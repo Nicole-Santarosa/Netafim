@@ -72,7 +72,7 @@ class PdfIndisponivel(ErroRegra):
     """O PDF está registrado, mas o arquivo não pode ser entregue: sumiu ou não bate com o hash.
 
     Não é o caso de ``PdfEmGeracao``. Lá o PDF ainda vai ser gerado e vale tentar de novo; aqui ele
-    já foi gerado e não será refeito (o PDF de uma versão é gravado uma vez, e o rodapé leva a hora
+    já foi gerado e não será refeito (cada PDF registrado é gravado uma vez, e o rodapé leva a hora
     da geração, então o arquivo novo teria outro hash). Repetir a chamada não resolve: é preciso
     restaurar o arquivo no armazenamento.
     """

@@ -162,8 +162,15 @@ Na base:
 Edição de relatório finalizado, comportamento atual. O que o sistema faz hoje em quatro situações, com o relatório já finalizado:
 - Mudança nos campos de texto: a versão do relatório sobe em 1 quando muda um destes campos, comparados pelo gatilho `fn_relatorio_antes`: `descricao_constatacoes`, `atividades_executadas`, `plano_acao`, `conclusao_visita`, `local_treinamento`, `qtd_pessoas_treinadas` e `estacao_funcionando`. Só o Netafim Admin pode alterá-los, e a versão anterior do texto vai para `relatorio_versao`. Uma alteração que não muda nenhum deles mantém a versão.
 - Edição de texto pelo Netafim Admin: a versão sobe e o servidor gera o PDF da nova versão. O PDF anterior continua registrado. As assinaturas ativas continuam ativas e entram no PDF novo; cada uma mostra a versão do relatório em que foi feita e, quando essa versão é anterior, o PDF avisa que o relatório foi alterado depois. Se uma edição depois da assinatura exige nova assinatura é a pendência 8 do MER/DER, ainda em aberto com a Netafim.
-- Edição só dos especialistas pelo Netafim Admin: a versão não sobe, porque o gatilho só compara os campos de texto, e nenhum PDF novo é gerado. O PDF da versão atual continua sendo entregue como está, porque o PDF de uma versão não é refeito.
-- Troca do responsável (comportamento atual, não a regra definitiva): a assinatura do especialista responsável antigo sofre exclusão lógica. A versão não sobe e o PDF existente continua sendo entregue com a assinatura que foi excluída. O relatório fica sem assinatura de especialista ativa até alguém assinar de novo.
+- Edição só dos especialistas pelo Netafim Admin: a versão não sobe, porque o gatilho só compara os campos de texto, mas o servidor gera um PDF novo da mesma versão. O anterior continua registrado, sem alteração.
+- Troca do responsável (comportamento atual, não a regra definitiva): a assinatura do especialista responsável antigo sofre exclusão lógica. A versão não sobe e o servidor gera um PDF novo da mesma versão sem ela; o PDF anterior continua registrado com a assinatura. O relatório fica sem assinatura de especialista ativa até alguém assinar de novo. O texto continua chamando essas assinaturas de ativas, não de válidas.
+
+PDF depois da finalização. Cada PDF é identificado pela versão e por uma impressão do que ele mostra (`relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`):
+- A versão só sobe com mudança de texto. Mudança nos especialistas, nas assinaturas ou nos tipos de treinamento gera um PDF novo da mesma versão, sem apagar o anterior. Se o conteúdo volta a ser igual ao de um PDF já gerado, aquele PDF é reaproveitado.
+- A assinatura registrada em relatório finalizado também gera o PDF novo, na mesma requisição.
+- Os nomes do cliente e da fazenda não entram na impressão, porque dependem do que o RLS deixa quem gera enxergar. Corrigir o cadastro do cliente não gera PDF novo, e o nome que aparece no PDF depende de quem o gera, o que já era assim na primeira geração.
+- O Cliente Admin vê o atendimento sem operá-lo: se o PDF atual ainda não foi gerado, recebe 409 `pdf_em_geracao` até um operador pedir o PDF.
+- Se uma edição administrativa depois da assinatura exige nova assinatura segue em aberto (pendência 8 do MER/DER).
 
 Migração 026, aplicada no Supabase em 13/12/2026, igual ao arquivo da `main` (registro no PR #86; gatilhos conferidos ativos em 16/12/2026, só com leitura):
 - exclusão lógica de relatório finalizado só pelo Netafim Admin ou pelo sistema;

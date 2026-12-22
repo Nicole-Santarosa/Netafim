@@ -1,13 +1,15 @@
 """PDF do relatório gerado pelo servidor, contra o PostgreSQL real (RLS e gatilhos).
 
 Cenário: o mesmo atendimento de Dúvidas de test_relatorio_api. O PDF sai quando o relatório é
-finalizado e todos os arquivos das evidências chegaram; cada versão tem o seu PDF.
+finalizado e todos os arquivos das evidências chegaram. Cada PDF é identificado pela versão do
+relatório e por uma impressão do que ele mostra, então a mesma versão pode ter mais de um.
 """
 
 import hashlib
 import io
 import json
 import logging
+import re
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
@@ -18,6 +20,7 @@ from PIL import Image
 from rest_framework.exceptions import NotFound
 
 from apps.contas import contexto
+from apps.contas.constantes import NivelPerfil, TipoOrganizacao
 from apps.relatorios import armazenamento, pdf, servicos
 from apps.relatorios.sinais import pdf_do_relatorio_gerado
 from apps.relatorios.tests.test_relatorio_api import (
@@ -25,6 +28,7 @@ from apps.relatorios.tests.test_relatorio_api import (
     criar_relatorio,
     enviar_arquivo,
     metadados_foto,
+    trocar_tecnico,
     url_relatorio,
 )
 from apps.relatorios.tests.test_responsavel import atualizar, especialistas
@@ -115,7 +119,7 @@ def test_finalizar_gera_o_pdf_e_o_link_baixa_o_arquivo(
     finalizar(tecnico_api, atendimento)
 
     [(versao, chave, hash_gravado, tamanho)] = pdfs(banco_sql, atendimento)
-    assert chave == f"relatorios/{atendimento}/v{versao}.pdf"
+    assert re.fullmatch(rf"relatorios/{atendimento}/v{versao}-[0-9a-f]{{12}}\.pdf", chave)
     arquivo = (_armazenamento_temporario / chave).read_bytes()
     assert arquivo.startswith(b"%PDF-")
     assert hashlib.sha256(arquivo).hexdigest() == hash_gravado.strip()
@@ -220,6 +224,7 @@ def test_alteracao_do_admin_gera_o_pdf_da_nova_versao(
     gravados = pdfs(banco_sql, atendimento)
     assert [p[0] for p in gravados] == [finalizado["versao"], alterado.data["versao"]]
     assert [s["versao"] for s in sinais_recebidos] == [p[0] for p in gravados]
+    assert gravados[0][1] != gravados[1][1]
     assert api.get(url_pdf(atendimento)).data["versao"] == alterado.data["versao"]
 
 
@@ -505,91 +510,355 @@ def test_link_so_serve_chave_no_formato_exato_do_pdf(
     assert resposta.status_code == 404
 
 
-# ------------------------------------------------------------------------ só os especialistas mudam
-# Descreve o que o sistema faz hoje, sem decidir se é o ideal. A versão do relatório só sobe quando
-# um campo de texto muda (fn_relatorio_antes, em infra/db/base/001_schema_inicial.sql); trocar
-# especialistas mexe em relatorio_especialista, que esse gatilho não enxerga. Sem versão nova, o
-# PDF da versão atual já existe e é devolvido como está: ele não é refeito.
+# ------------------------------------------------------------- mesma versão, conteúdo diferente
+# A versão do relatório só sobe quando um campo de texto muda (fn_relatorio_antes, na base).
+# Especialistas, assinaturas e tipos mudam sem subir a versão, e o PDF precisa acompanhar: sai um
+# PDF novo da mesma versão, com outra chave, e o anterior continua guardado.
 def _baixar_bytes(api, url):
     baixado = baixar(api, url)
     assert baixado.status_code == 200
     return b"".join(baixado.streaming_content)
 
 
-def test_alteracao_so_dos_especialistas_nao_sobe_a_versao_e_mantem_o_pdf(
-    como, tecnico, outro_tecnico, netafim_admin, atendimento, banco_sql, api, sinais_recebidos
-):
-    tecnico_api = como(tecnico)
-    preencher(tecnico_api, atendimento, tecnico)
-    finalizado = finalizar(tecnico_api, atendimento)
-    pdf_antes = pdfs(banco_sql, atendimento)
-    assert len(pdf_antes) == 1
-    link_antes = tecnico_api.get(url_pdf(atendimento)).data["url"]
-    bytes_antes = _baixar_bytes(api, link_antes)
+def _conferir_segundo_pdf(banco_sql, atendimento, armazenamento_temporario, primeiro):
+    """Há dois PDFs da mesma versão e o primeiro segue intacto. Devolve o segundo registro."""
+    gravados = pdfs(banco_sql, atendimento)
+    assert len(gravados) == 2
+    assert gravados[0] == primeiro
+    segundo = gravados[1]
+    assert segundo[0] == primeiro[0]  # mesma versão
+    assert segundo[1] != primeiro[1]  # outra storage_key
+    for registro in gravados:
+        conteudo = (armazenamento_temporario / registro[1]).read_bytes()
+        assert hashlib.sha256(conteudo).hexdigest() == registro[2].strip()
+        assert servicos.chave_e_de_pdf_do_relatorio(registro[1])
+    return segundo
 
-    # O responsável continua o mesmo; só entra um apoio na lista.
-    alterado = atualizar(
-        como(netafim_admin),
-        atendimento,
-        finalizado,
-        especialistas=especialistas((tecnico, "responsavel"), (outro_tecnico, "apoio")),
+
+def _finalizado_com_um_pdf(como, tecnico, atendimento, banco_sql, lista=None):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico, lista_de_especialistas=lista)
+    finalizado = finalizar(api, atendimento)
+    [primeiro] = pdfs(banco_sql, atendimento)
+    return api, finalizado, primeiro
+
+
+def test_apoio_removido_pelo_admin_gera_outro_pdf_da_mesma_versao(
+    como,
+    tecnico,
+    netafim_admin,
+    atendimento,
+    equipe,
+    banco_sql,
+    api,
+    _armazenamento_temporario,
+    sinais_recebidos,
+    dados_do_pdf_gerado,
+):
+    tecnico_api, finalizado, primeiro = _finalizado_com_um_pdf(
+        como, tecnico, atendimento, banco_sql, equipe
     )
+    bytes_do_primeiro = (_armazenamento_temporario / primeiro[1]).read_bytes()
+    sem_zelia = [e for e in equipe if e["id_usuario"] != equipe[1]["id_usuario"]]
+
+    alterado = atualizar(como(netafim_admin), atendimento, finalizado, especialistas=sem_zelia)
 
     assert alterado.status_code == 200, alterado.data
-    assert {"id_usuario": outro_tecnico.pk, "papel": "apoio"} in alterado.data["especialistas"]
     assert alterado.data["versao"] == finalizado.data["versao"]
-    # Continua existindo um PDF só, o mesmo registro (versão, chave e hash), e ninguém foi avisado
-    # de PDF novo. Por isso o PDF não lista o apoio que acabou de entrar.
-    assert pdfs(banco_sql, atendimento) == pdf_antes
-    assert len(sinais_recebidos) == 1
-    link_depois = tecnico_api.get(url_pdf(atendimento))
-    assert link_depois.status_code == 200
-    assert link_depois.data["versao"] == finalizado.data["versao"]
-    assert link_depois.data["hash_arquivo"].strip() == pdf_antes[0][2].strip()
-    assert _baixar_bytes(api, link_depois.data["url"]) == bytes_antes
+    segundo = _conferir_segundo_pdf(banco_sql, atendimento, _armazenamento_temporario, primeiro)
+    assert (_armazenamento_temporario / primeiro[1]).read_bytes() == bytes_do_primeiro
+    assert len(sinais_recebidos) == 2
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.data["hash_arquivo"] == segundo[2].strip()
+    assert _baixar_bytes(api, lido.data["url"]).startswith(b"%PDF-")
+    assert _nomes(dados_do_pdf_gerado[-1]) == [
+        ("Walter Responsável", "responsavel"),
+        ("Ana Apoio", "apoio"),
+    ]
 
 
-def test_troca_do_responsavel_depois_de_finalizado_exclui_a_assinatura_do_antigo_especialista(
-    como, tecnico, outro_tecnico, netafim_admin, atendimento, banco_sql, api, sinais_recebidos
+def test_apoio_incluido_pelo_admin_so_aparece_no_segundo_pdf(
+    como,
+    tecnico,
+    netafim_admin,
+    atendimento,
+    equipe,
+    banco_sql,
+    _armazenamento_temporario,
+    dados_do_pdf_gerado,
 ):
-    tecnico_api = como(tecnico)
-    preencher(tecnico_api, atendimento, tecnico)  # o especialista e o cliente assinam
-    finalizado = finalizar(tecnico_api, atendimento)
-    pdf_antes = pdfs(banco_sql, atendimento)
-    assert len(pdf_antes) == 1
-    link_antes = tecnico_api.get(url_pdf(atendimento)).data["url"]
-    bytes_antes = _baixar_bytes(api, link_antes)
+    sem_zelia = [e for e in equipe if e["id_usuario"] != equipe[1]["id_usuario"]]
+    _, finalizado, primeiro = _finalizado_com_um_pdf(
+        como, tecnico, atendimento, banco_sql, sem_zelia
+    )
 
+    alterado = atualizar(como(netafim_admin), atendimento, finalizado, especialistas=equipe)
+
+    assert alterado.status_code == 200, alterado.data
+    _conferir_segundo_pdf(banco_sql, atendimento, _armazenamento_temporario, primeiro)
+    antes, depois = dados_do_pdf_gerado[0], dados_do_pdf_gerado[-1]
+    assert ("Zélia Apoio", "apoio") not in _nomes(antes)
+    assert _nomes(depois) == NOMES_NA_ORDEM_DO_PDF
+
+
+def _tipos_de_assinante(dados):
+    return sorted(a["tipo_assinante"] for a in dados["assinaturas"])
+
+
+def _trocar_responsavel(como, netafim_admin, atendimento, finalizado, antigo, novo):
     alterado = atualizar(
         como(netafim_admin),
         atendimento,
         finalizado,
-        especialistas=especialistas((tecnico, "apoio"), (outro_tecnico, "responsavel")),
+        especialistas=especialistas((antigo, "apoio"), (novo, "responsavel")),
+    )
+    assert alterado.status_code == 200, alterado.data
+    assert alterado.data["versao"] == finalizado.data["versao"]
+    return alterado
+
+
+def test_troca_do_responsavel_gera_pdf_sem_a_assinatura_do_antigo_especialista(
+    como,
+    tecnico,
+    outro_tecnico,
+    netafim_admin,
+    atendimento,
+    banco_sql,
+    api,
+    _armazenamento_temporario,
+    sinais_recebidos,
+    dados_do_pdf_gerado,
+):
+    tecnico_api, finalizado, primeiro = _finalizado_com_um_pdf(
+        como, tecnico, atendimento, banco_sql
+    )
+    bytes_do_primeiro = (_armazenamento_temporario / primeiro[1]).read_bytes()
+
+    alterado = _trocar_responsavel(
+        como, netafim_admin, atendimento, finalizado, tecnico, outro_tecnico
     )
 
-    assert alterado.status_code == 200, alterado.data
-    # A assinatura do responsável antigo sofre exclusão lógica (a linha continua no banco), e a do
-    # cliente fica ativa. O banco só deixa o Netafim Admin fazer isso depois de finalizado (026).
-    assinaturas = {
-        tipo: excluida
-        for tipo, excluida in banco_sql.todos(
-            "select tipo_assinante, deletado_em is not null from assinatura"
-            " where id_atendimento = %s",
-            atendimento,
-        )
-    }
-    assert assinaturas == {"especialista": True, "cliente": False}
+    # A assinatura do responsável antigo sofre exclusão lógica e a do cliente continua ativa.
     assert [a["tipo_assinante"] for a in alterado.data["assinaturas"]] == ["cliente"]
+    segundo = _conferir_segundo_pdf(banco_sql, atendimento, _armazenamento_temporario, primeiro)
+    antes, depois = dados_do_pdf_gerado
+    assert _tipos_de_assinante(antes) == ["cliente", "especialista"]
+    assert _tipos_de_assinante(depois) == ["cliente"]
+    # O primeiro PDF continua guardado como estava, com a assinatura que foi excluída.
+    assert (_armazenamento_temporario / primeiro[1]).read_bytes() == bytes_do_primeiro
+    lido = tecnico_api.get(url_pdf(atendimento))
+    assert lido.data["hash_arquivo"] == segundo[2].strip()
+    assert len(sinais_recebidos) == 2
 
-    # Achado: a troca não sobe a versão e não gera PDF novo, então o PDF que já existe continua
-    # sendo entregue, byte a byte, com a assinatura que acabou de ser excluída. O relatório
-    # finalizado fica sem assinatura de especialista ativa até alguém assinar de novo.
-    assert alterado.data["versao"] == finalizado.data["versao"]
-    assert pdfs(banco_sql, atendimento) == pdf_antes
+
+def test_assinatura_nova_depois_da_troca_gera_o_pdf_na_hora(
+    como,
+    tecnico,
+    netafim_admin,
+    atendimento,
+    banco_sql,
+    _armazenamento_temporario,
+    sinais_recebidos,
+    dados_do_pdf_gerado,
+):
+    _, finalizado, primeiro = _finalizado_com_um_pdf(como, tecnico, atendimento, banco_sql)
+    # Depois de finalizado só o Netafim Admin registra assinatura (026), e a do especialista só
+    # pelo próprio responsável: por isso o admin assume o atendimento e o relatório.
+    trocar_tecnico(banco_sql, atendimento, netafim_admin)
+    _trocar_responsavel(como, netafim_admin, atendimento, finalizado, tecnico, netafim_admin)
+    antes = pdfs(banco_sql, atendimento)
+    sinais_recebidos.clear()
+
+    resposta, _ = assinar(como(netafim_admin), atendimento, "especialista")  # nenhum GET é feito
+
+    assert resposta.status_code == 201, resposta.data
+    depois = pdfs(banco_sql, atendimento)
+    assert depois[: len(antes)] == antes
+    assert depois[0] == primeiro
+    assert len(depois) == len(antes) + 1
+    assert depois[-1][0] == primeiro[0]
     assert len(sinais_recebidos) == 1
-    link_depois = tecnico_api.get(url_pdf(atendimento))
-    assert link_depois.status_code == 200
-    assert _baixar_bytes(api, link_depois.data["url"]) == bytes_antes
+    assert _tipos_de_assinante(dados_do_pdf_gerado[-1]) == ["cliente", "especialista"]
+    assert (_armazenamento_temporario / primeiro[1]).exists()
+
+
+def test_falha_na_geracao_nao_muda_a_resposta_da_assinatura(
+    como, tecnico, netafim_admin, atendimento, banco_sql, _armazenamento_temporario
+):
+    _, finalizado, _ = _finalizado_com_um_pdf(como, tecnico, atendimento, banco_sql)
+    # Uma versão nova libera outra assinatura do cliente (o banco aceita uma ativa por versão).
+    alterado = atualizar(
+        como(netafim_admin), atendimento, finalizado, conclusao_visita="Filtro trocado"
+    )
+    assert alterado.status_code == 200, alterado.data
+    antes = pdfs(banco_sql, atendimento)
+
+    def receptor_com_erro(sender, **kwargs):
+        raise RuntimeError("falha no envio")
+
+    pdf_do_relatorio_gerado.connect(receptor_com_erro)
+    try:
+        resposta, dados = assinar(como(netafim_admin), atendimento, "cliente")
+    finally:
+        pdf_do_relatorio_gerado.disconnect(receptor_com_erro)
+
+    assert resposta.status_code == 201, resposta.data
+    assert (
+        banco_sql.um(
+            "select count(*) from assinatura where id_assinatura = %s", dados["id_assinatura"]
+        )
+        == 1
+    )
+    assert pdfs(banco_sql, atendimento) == antes
+    assert len(list((_armazenamento_temporario / "relatorios").rglob("*.pdf"))) == len(antes)
+
+
+def test_sem_mudanca_no_conteudo_nao_gera_pdf_novo(
+    como, tecnico, netafim_admin, atendimento, equipe, banco_sql, sinais_recebidos
+):
+    tecnico_api, finalizado, primeiro = _finalizado_com_um_pdf(
+        como, tecnico, atendimento, banco_sql, equipe
+    )
+    admin_api = como(netafim_admin)
+
+    assert tecnico_api.get(url_pdf(atendimento)).status_code == 200
+    mesmos = atualizar(
+        admin_api,
+        atendimento,
+        finalizado,
+        especialistas=equipe,
+        conclusao_visita=finalizado.data["conclusao_visita"],
+    )
+    assert mesmos.status_code == 200, mesmos.data
+    # Colunas que o PDF não mostra: data de atualização do relatório e sync_seq.
+    banco_sql.executar("begin")
+    banco_sql.executar("set local app.acao_sistema = 'on'")
+    banco_sql.executar(
+        "update relatorio_atendimento set data_atualizacao = now() + interval '1 day',"
+        " sync_seq = sync_seq + 1000 where id_atendimento = %s",
+        atendimento,
+    )
+    banco_sql.executar("commit")
+    assert tecnico_api.get(url_pdf(atendimento)).status_code == 200
+
+    assert pdfs(banco_sql, atendimento) == [primeiro]
+    assert len(sinais_recebidos) == 1
+
+
+def test_cliente_admin_recebe_409_ate_um_operador_gerar_o_pdf_atual(
+    como, tecnico, cliente, criar_usuario, atendimento, banco_sql
+):
+    cliente_admin = criar_usuario(TipoOrganizacao.CLIENTE, NivelPerfil.ADMIN, org=cliente)
+    banco_sql.executar("begin")
+    banco_sql.executar("set local app.acao_sistema = 'on'")
+    banco_sql.executar(
+        "update atendimento set id_cliente = %s where id_atendimento = %s",
+        cliente.pk,
+        atendimento,
+    )
+    banco_sql.executar("commit")
+    tecnico_api, _, primeiro = _finalizado_com_um_pdf(como, tecnico, atendimento, banco_sql)
+    assert como(cliente_admin).get(url_pdf(atendimento)).status_code == 200
+    # O nome no cadastro muda o que o PDF mostra sem passar por nenhuma rota do relatório.
+    _nomear(banco_sql, tecnico, "Nome corrigido")
+
+    recusado = como(cliente_admin).get(url_pdf(atendimento))
+
+    assert recusado.status_code == 409
+    assert recusado.data["codigo"] == "pdf_em_geracao"
+    assert pdfs(banco_sql, atendimento) == [primeiro]
+    assert tecnico_api.get(url_pdf(atendimento)).status_code == 200
+    assert como(cliente_admin).get(url_pdf(atendimento)).status_code == 200
+    assert len(pdfs(banco_sql, atendimento)) == 2
+
+
+# --------------------------------------------------------------------------- impressão
+def _dados_completos():
+    """Dados com uma evidência e uma assinatura, incluindo colunas que o PDF não mostra."""
+    return _dados(
+        data_abertura="2026-12-01T10:00:00",
+        data_finalizacao="2026-12-02T10:00:00",
+        gerado_em="2026-12-03T10:00:00",
+        evidencias=[
+            {
+                "etapa": "geral",
+                "tipo_arquivo": "foto",
+                "data_captura": "2026-12-01",
+                "storage_key": "evidencias/a",
+                "status_upload": "enviado",
+                "varredura_status": "pendente",
+                "tentativas_upload": 0,
+                "data_upload": "2026-12-01",
+            }
+        ],
+        assinaturas=[
+            {
+                "tipo_assinante": "cliente",
+                "nome_assinante": "Ana",
+                "data_hora": "2026-12-02",
+                "versao_relatorio_assinada": 2,
+                "forma_assinatura": "nome_digitado",
+                "storage_key": None,
+                "conteudo_hash": "0" * 64,
+                "id_usuario": None,
+            }
+        ],
+    )
+
+
+def test_impressao_ignora_o_que_o_pdf_nao_mostra_ou_depende_de_quem_le():
+    outro = _dados_completos()
+    outro.update(cliente="Outro nome", fazenda="Outra fazenda", gerado_em="2027-01-01")
+    outro["relatorio"].update(
+        data_criacao="x", data_atualizacao="y", status="rascunho", id_preenchido_por=9
+    )
+    outro["evidencias"][0].update(
+        status_upload="erro", varredura_status="ok", tentativas_upload=3, data_upload="z"
+    )
+    outro["assinaturas"][0].update(conteudo_hash="1" * 64, id_usuario=7)
+
+    impressao = servicos._impressao_do_pdf(_dados_completos())
+
+    assert re.fullmatch(r"[0-9a-f]{12}", impressao)
+    assert servicos._impressao_do_pdf(outro) == impressao
+
+
+INCLUIDOS = [
+    ("protocolo",),
+    ("motivo",),
+    ("tipo_atendimento",),
+    ("cidade",),
+    ("data_abertura",),
+    ("data_finalizacao",),
+    ("versao",),
+    *(("relatorio", campo) for campo, _ in pdf.CAMPOS_DE_TEXTO),
+    ("especialistas", 0, "nome"),
+    ("especialistas", 0, "papel"),
+    ("tipos_treinamento", 0),
+    *(("evidencias", 0, c) for c in ("etapa", "tipo_arquivo", "data_captura", "storage_key")),
+    *(
+        ("assinaturas", 0, c)
+        for c in (
+            "tipo_assinante",
+            "nome_assinante",
+            "data_hora",
+            "versao_relatorio_assinada",
+            "forma_assinatura",
+            "storage_key",
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize("caminho", INCLUIDOS, ids=lambda c: ".".join(map(str, c)))
+def test_impressao_muda_com_cada_campo_mostrado(caminho):
+    outro = _dados_completos()
+    alvo = outro
+    for passo in caminho[:-1]:
+        alvo = alvo[passo]
+    alvo[caminho[-1]] = "valor diferente"
+
+    assert servicos._impressao_do_pdf(outro) != servicos._impressao_do_pdf(_dados_completos())
 
 
 # --------------------------------------------------------------------------- versão das assinaturas
@@ -706,8 +975,8 @@ def test_pdf_da_nova_versao_leva_as_assinaturas_com_a_versao_em_que_foram_feitas
 
 
 # --------------------------------------------------------------------------- arquivo indisponível
-# O registro de relatorio_pdf existe, mas o arquivo sumiu ou não bate com o hash gravado. O PDF de
-# uma versão não é refeito (o app só insere em relatorio_pdf e o rodapé leva a hora da geração),
+# O registro de relatorio_pdf existe, mas o arquivo sumiu ou não bate com o hash gravado. O mesmo
+# conteúdo não é refeito (o app só insere em relatorio_pdf e o rodapé leva a hora da geração),
 # então a resposta é 503 pdf_indisponivel, e nunca pdf_em_geracao, que pede para tentar de novo.
 def _apagar_o_pdf(banco_sql, atendimento, armazenamento_temporario):
     [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
@@ -792,22 +1061,28 @@ def test_link_emitido_antes_do_hash_e_recusado(
 
 def test_formato_da_chave_do_pdf():
     # O que chave_do_pdf gera tem de ser aceito: se um dos dois mudar sozinho, este teste avisa.
+    imp = "0123456789ab"
     for versao in (1, 27):
-        assert servicos.chave_e_de_pdf_do_relatorio(servicos.chave_do_pdf(uuid4(), versao))
+        assert servicos.chave_e_de_pdf_do_relatorio(servicos.chave_do_pdf(uuid4(), versao, imp))
 
     ident = "0f8fad5b-d9cb-469f-a165-70867728950e"
     for chave in (
         "",
-        f"relatorios/{ident.upper()}/v1.pdf",
-        f"relatorios/{ident.replace('-', '')}/v1.pdf",
-        f"relatorios/{ident}/v.pdf",
-        f"relatorios/{ident}/v-1.pdf",
-        f"relatorios/{ident}/v1.txt",
-        f"relatorios/{ident}/v1xpdf",
-        f"relatorios/{ident}/extra/v1.pdf",
-        f"relatorios/{ident}/../{ident}/v1.pdf",
-        f"outra/relatorios/{ident}/v1.pdf",
-        f"relatorios/{ident}/v1.pdf\n",
+        f"relatorios/{ident}/v1.pdf",  # formato antigo, sem a impressão
+        f"relatorios/{ident}/v1-{imp[:-1]}.pdf",
+        f"relatorios/{ident}/v1-{imp}0.pdf",
+        f"relatorios/{ident}/v1-{imp.upper()}.pdf",
+        f"relatorios/{ident}/v1-{'g' * 12}.pdf",
+        f"relatorios/{ident.upper()}/v1-{imp}.pdf",
+        f"relatorios/{ident.replace('-', '')}/v1-{imp}.pdf",
+        f"relatorios/{ident}/v-{imp}.pdf",
+        f"relatorios/{ident}/v-1-{imp}.pdf",
+        f"relatorios/{ident}/v1-{imp}.txt",
+        f"relatorios/{ident}/v1-{imp}xpdf",
+        f"relatorios/{ident}/extra/v1-{imp}.pdf",
+        f"relatorios/{ident}/../{ident}/v1-{imp}.pdf",
+        f"outra/relatorios/{ident}/v1-{imp}.pdf",
+        f"relatorios/{ident}/v1-{imp}.pdf\n",
     ):
         assert not servicos.chave_e_de_pdf_do_relatorio(chave), chave
 

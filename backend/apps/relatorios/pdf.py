@@ -189,8 +189,8 @@ def _secao_assinaturas(
 ) -> list:
     """Seção de assinaturas: todas as ativas, cada uma com a versão do relatório em que foi feita.
 
-    Editar um relatório finalizado sobe a versão, mas as assinaturas continuam ativas e entram no
-    PDF novo. Sem a versão ao lado, o PDF novo pareceria assinado sobre o texto novo. Por isso,
+    Editar o texto de um relatório finalizado sobe a versão, mas as assinaturas continuam ativas e
+    entram no PDF novo. Sem a versão ao lado, ele pareceria assinado sobre o texto novo. Por isso,
     quando a assinatura é de uma versão anterior à do PDF, o texto avisa que o relatório mudou
     depois. Só números de versão entram nessas frases, nunca texto digitado pelo usuário.
     """
