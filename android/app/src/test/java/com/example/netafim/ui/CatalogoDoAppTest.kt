@@ -3,6 +3,7 @@ package com.example.netafim.ui
 import com.example.netafim.core.modelo.CoordenadorDeSincronizacao
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.MotivoDaResincronizacaoCompleta
@@ -12,7 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -247,5 +250,124 @@ class CatalogoDoAppTest {
         sincronizacao.sincronizar()
         assertEquals(0, chamadas)
         assertEquals(EstadoDaSincronizacao.NuncaRodou, sincronizacao.estado.value)
+    }
+
+    // ---- situação da busca do catálogo de problemas
+
+    private val umaCategoria = """[{"id_categoria":12,"nome":"Nutrição","aplicavel_a":"pos_venda","subcategorias":[]}]"""
+
+    @Test
+    fun `a busca comeca sem resultado e so conclui com itens depois de gravar`() = runBlocking {
+        lateinit var catalogo: CatalogoDeProblemasDoApp
+        var estadoAoGravar: EstadoDaBuscaDoCatalogoDeProblemas? = null
+        catalogo = CatalogoDeProblemasDoApp(
+            buscarProblemas = { umaCategoria },
+            gravarProblemas = { estadoAoGravar = catalogo.estadoDaBusca.value },
+        )
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Buscando, catalogo.estadoDaBusca.value)
+
+        catalogo.atualizar()
+
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Buscando, estadoAoGravar)
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaComItens, catalogo.estadoDaBusca.value)
+    }
+
+    @Test
+    fun `resposta sem itens conclui a busca sem gravar`() = runBlocking {
+        var gravou = false
+        val catalogo = CatalogoDeProblemasDoApp(buscarProblemas = { "[]" }, gravarProblemas = { gravou = true })
+
+        catalogo.atualizar()
+
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaSemItens, catalogo.estadoDaBusca.value)
+        assertFalse(gravou)
+    }
+
+    @Test
+    fun `erro na busca ou na gravacao vira falha e segue para quem chamou`() = runBlocking {
+        val erro = IllegalStateException("sem rede")
+        val naBusca = CatalogoDeProblemasDoApp(buscarProblemas = { throw erro }, gravarProblemas = {})
+        val naGravacao = CatalogoDeProblemasDoApp(buscarProblemas = { umaCategoria }, gravarProblemas = { throw erro })
+
+        for (catalogo in listOf(naBusca, naGravacao)) {
+            assertEquals(erro, runCatching { catalogo.atualizar() }.exceptionOrNull())
+            assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Falhou, catalogo.estadoDaBusca.value)
+        }
+    }
+
+    @Test
+    fun `nova tentativa mantem o ultimo resultado ate terminar`() = runBlocking {
+        var resposta: suspend () -> String = { error("sem rede") }
+        val catalogo = CatalogoDeProblemasDoApp(buscarProblemas = { resposta() }, gravarProblemas = {})
+        runCatching { catalogo.atualizar() }
+
+        val servidor = CompletableDeferred<String>()
+        resposta = { servidor.await() }
+        val tentativa = launch(Dispatchers.Unconfined) { catalogo.atualizar() }
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Falhou, catalogo.estadoDaBusca.value)
+
+        servidor.complete(umaCategoria)
+        tentativa.join()
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaComItens, catalogo.estadoDaBusca.value)
+    }
+
+    @Test
+    fun `cancelamento deixa o estado como estava e nunca vira falha`() = runBlocking {
+        var resposta: suspend () -> String = { CompletableDeferred<String>().await() }
+        val catalogo = CatalogoDeProblemasDoApp(buscarProblemas = { resposta() }, gravarProblemas = {})
+
+        // Na primeira tentativa, o estado anterior é não ter resultado.
+        launch(Dispatchers.Unconfined) { catalogo.atualizar() }.cancelAndJoin()
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Buscando, catalogo.estadoDaBusca.value)
+
+        resposta = { umaCategoria }
+        catalogo.atualizar()
+        // Aqui o cancelamento chega como erro de rede, que é o que uma chamada interrompida pode devolver.
+        resposta = {
+            try {
+                CompletableDeferred<String>().await()
+            } catch (_: Exception) {
+                error("conexão fechada")
+            }
+        }
+        launch(Dispatchers.Unconfined) { catalogo.atualizar() }.cancelAndJoin()
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaComItens, catalogo.estadoDaBusca.value)
+    }
+
+    @Test
+    fun `reiniciar a busca volta ao comeco`() = runBlocking {
+        val catalogo = CatalogoDeProblemasDoApp(buscarProblemas = { "[]" }, gravarProblemas = {})
+        catalogo.atualizar()
+
+        catalogo.reiniciarBusca()
+
+        assertEquals(EstadoDaBuscaDoCatalogoDeProblemas.Buscando, catalogo.estadoDaBusca.value)
+    }
+
+    @Test
+    fun `so a troca de conta reinicia a busca e sempre antes do ciclo novo`() {
+        val eventos = mutableListOf<String>()
+        val sincronizacao = SincronizacaoDoApp(
+            coordenador = { eventos += "ciclo"; CoordenadorFalso },
+            escopo = CoroutineScope(Dispatchers.Unconfined),
+            usuarioAtual = { 1 },
+            aoTrocarDeConta = { eventos += "troca" },
+        )
+
+        sincronizacao.trocarDeSessao(null) // app aberto sem conta: ninguém saiu nem entrou
+        assertEquals(emptyList<String>(), eventos)
+        sincronizacao.trocarDeSessao(1)
+        assertEquals(listOf("troca", "ciclo"), eventos)
+
+        // A mesma conta de novo, pelo botão e pela navegação: há ciclo novo, mas não há troca.
+        eventos.clear()
+        sincronizacao.sincronizar()
+        sincronizacao.trocarDeSessao(1)
+        assertEquals(listOf("ciclo", "ciclo"), eventos)
+
+        eventos.clear()
+        sincronizacao.trocarDeSessao(2)
+        sincronizacao.trocarDeSessao(null)
+        assertEquals(listOf("troca", "ciclo", "troca"), eventos)
     }
 }

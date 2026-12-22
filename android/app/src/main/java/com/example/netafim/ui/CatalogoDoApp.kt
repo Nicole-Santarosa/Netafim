@@ -2,9 +2,15 @@ package com.example.netafim.ui
 
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.CategoriaDeProblema
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,7 +30,12 @@ internal interface CatalogoApi {
     suspend fun problemas(): ResponseBody
 }
 
-/** Atualiza o catálogo de problemas da abertura a partir do contrato GET /api/v1/problemas. */
+/**
+ * Atualiza o catálogo de problemas da abertura a partir do contrato GET /api/v1/problemas.
+ *
+ * Também conta como foi a última busca ([estadoDaBusca]), para as telas saberem explicar a falta do catálogo. Nada
+ * do que está guardado no aparelho é apagado por uma falha ou por uma resposta vazia.
+ */
 class CatalogoDeProblemasDoApp(
     private val buscarProblemas: suspend () -> String,
     private val gravarProblemas: suspend (List<CategoriaDeProblema>) -> Unit,
@@ -34,9 +45,42 @@ class CatalogoDeProblemasDoApp(
         gravarProblemas = gravarProblemas,
     )
 
+    private val _estadoDaBusca = MutableStateFlow(EstadoDaBuscaDoCatalogoDeProblemas.Buscando)
+
+    /** Resultado da última busca que terminou, ou Buscando se nenhuma terminou ainda. */
+    val estadoDaBusca: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas> = _estadoDaBusca.asStateFlow()
+
+    /**
+     * Busca o catálogo e grava se vier com itens. O erro é anotado em [estadoDaBusca] e segue para quem chamou.
+     *
+     * O estado só muda no fim, e disso saem duas garantias: enquanto tenta de novo, continua valendo o último
+     * resultado (a tela não pisca a cada ciclo), e uma busca cancelada deixa tudo como estava antes dela. O
+     * ensureActive cuida do cancelamento que chega quando a resposta ou o erro já estavam prontos.
+     */
     suspend fun atualizar() {
-        val categorias = lerProblemas(buscarProblemas())
-        if (categorias.isNotEmpty()) gravarProblemas(categorias)
+        val resultado = try {
+            val categorias = lerProblemas(buscarProblemas())
+            // Primeiro grava, depois avisa: ConcluidaComItens quer dizer que os itens já estão no aparelho.
+            if (categorias.isNotEmpty()) gravarProblemas(categorias)
+            if (categorias.isNotEmpty()) {
+                EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaComItens
+            } else {
+                EstadoDaBuscaDoCatalogoDeProblemas.ConcluidaSemItens
+            }
+        } catch (cancelado: CancellationException) {
+            throw cancelado
+        } catch (erro: Exception) {
+            currentCoroutineContext().ensureActive()
+            _estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.Falhou
+            throw erro
+        }
+        currentCoroutineContext().ensureActive()
+        _estadoDaBusca.value = resultado
+    }
+
+    /** Esquece o resultado anterior. Usado na troca de conta, para a conta nova não herdar a falha da antiga. */
+    fun reiniciarBusca() {
+        _estadoDaBusca.value = EstadoDaBuscaDoCatalogoDeProblemas.Buscando
     }
 }
 

@@ -41,11 +41,13 @@ import com.example.netafim.atendimento.ui.regiao.AtendimentosDaRegiaoTela
 import com.example.netafim.atendimento.ui.tecnico.DetalheDoTecnicoTela
 import com.example.netafim.core.modelo.Atendimento
 import com.example.netafim.core.modelo.AtendimentoRepository
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
 import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import com.example.netafim.core.modelo.sessao.UsuarioDaSessao
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.flow.StateFlow
 
 // Rotas do módulo de atendimento. O app raiz só precisa conhecer as cinco telas de entrada (as listas e a
 // abertura) e, para saber onde começar, a função rotaInicialDoAtendimento. Detalhe e edição são rotas internas,
@@ -130,6 +132,9 @@ private fun UsuarioDaSessao.ehTecnico(): Boolean =
 // Registra todas as telas de atendimento no NavHost do app. O app entrega o navController e as duas
 // dependências que as telas precisam: o repositório de atendimentos e a sessão de quem está logado. As duas
 // são as interfaces do :core:modelo, então este módulo não sabe nada de Room, de rede nem do módulo de acesso.
+// estadoDaBuscaDoCatalogo conta como foi a última busca do catálogo de problemas no servidor, e só a abertura e a
+// correção usam. Nulo quer dizer que o app não informou: sem catálogo no aparelho, elas mostram que ele está
+// indisponível.
 //
 // Os dois últimos parâmetros ligam o detalhe do técnico ao relatório, que mora em outro módulo. aoPreencherRelatorio
 // abre o relatório do atendimento recebido e podePreencherRelatorio diz se aquele atendimento pode ser preenchido.
@@ -138,6 +143,7 @@ private fun UsuarioDaSessao.ehTecnico(): Boolean =
 fun NavGraphBuilder.telasAtendimento(
     navController: NavController,
     repositorio: AtendimentoRepository,
+    estadoDaBuscaDoCatalogo: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>? = null,
     sessao: SessaoDoUsuario,
     aoPreencherRelatorio: ((Atendimento) -> Unit)? = null,
     podePreencherRelatorio: (Atendimento) -> Boolean = { false },
@@ -150,7 +156,7 @@ fun NavGraphBuilder.telasAtendimento(
         initializer { MeusAtendimentosViewModel(repositorio, sessao) }
         initializer { AtendimentosDaRegiaoViewModel(repositorio, sessao) }
         initializer { ListaDoAdminViewModel(repositorio, sessao) }
-        initializer { AbrirAtendimentoViewModel(repositorio, sessao) }
+        initializer { AbrirAtendimentoViewModel(repositorio, sessao, estadoDaBusca = estadoDaBuscaDoCatalogo) }
     }
 
     // Detalhe e edição precisam do id do atendimento no construtor, então a fábrica deles é montada na hora,
@@ -260,7 +266,7 @@ fun NavGraphBuilder.telasAtendimento(
         val id = entrada.arguments?.getString(RotasAtendimento.ARGUMENTO_ID) ?: return@composable
         val viewModel: CorrigirAberturaViewModel = viewModel(
             key = "correcao-$id",
-            factory = CorrigirAberturaViewModel.fabrica(id, repositorio),
+            factory = CorrigirAberturaViewModel.fabrica(id, repositorio, estadoDaBuscaDoCatalogo),
         )
         CorrigirAberturaTela(viewModel = viewModel, aoVoltar = voltar)
     }
@@ -283,6 +289,10 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
     val erros by viewModel.erros.collectAsStateWithLifecycle()
     val culturas by viewModel.culturas.collectAsStateWithLifecycle()
     val distribuidores by viewModel.distribuidores.collectAsStateWithLifecycle()
+    // Além de alimentar os chips, esta coleta mantém o catálogo vivo no ViewModel, que confere os problemas com ele na
+    // hora de validar. Sem ninguém coletando, Pós-venda e Digital Farming nunca passariam.
+    val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
+    val alteracoesNaSelecao by viewModel.alteracoesNaSelecao.collectAsStateWithLifecycle()
     val enviando by viewModel.enviando.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val aberto by viewModel.aberto.collectAsStateWithLifecycle()
@@ -305,14 +315,19 @@ private fun RotaDeAbrir(viewModel: AbrirAtendimentoViewModel, sessao: SessaoDoUs
         else -> AbrirAtendimentoTela(
             formulario = formulario,
             origem = origemAtual.origem,
+            // A origem só traz contato quando o telefone do cadastro serve. Sem ele, a tela precisa pedir um.
+            pedeContato = origemAtual.contatoDaSessao == null,
             erros = erros,
             culturas = culturas,
             distribuidores = distribuidores,
+            catalogo = catalogo,
+            catalogoAlterado = alteracoesNaSelecao.houveAlteracao,
             enviando = enviando,
             erro = erro,
             aoAlterar = viewModel::alterar,
             aoEnviar = viewModel::enviar,
             aoDispensarErro = viewModel::dispensarErro,
+            aoAtualizarSelecao = viewModel::revisarSelecao,
             aoVoltar = aoVoltar,
         )
     }
