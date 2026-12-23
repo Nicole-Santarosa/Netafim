@@ -4,7 +4,7 @@
 >
 > **Objetivo:** registrar as regras de integridade, os estados do atendimento, a visibilidade por perfil, a proteção de relatórios, arquivos e auditoria, e onde cada regra está no banco.
 >
-> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026; migrações 025, 027 e 029 incluídas em 21/12/2026; 025, 027, 028 e 029 aplicadas em 23/12/2026.
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026; migrações 025, 027 e 029 incluídas em 21/12/2026; 025, 027, 028, 029 e 031 aplicadas em 23/12/2026.
 
 ## 1. Princípios
 
@@ -248,7 +248,7 @@ Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos
 - [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
 - [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
 - [x] Migração 026 aplicada no Supabase (13/12/2026).
-- [x] Migrações 025, 027, 028 e 029 aplicadas no Supabase (23/12/2026).
+- [x] Migrações 025, 027, 028, 029 e 031 aplicadas no Supabase (23/12/2026).
 - [ ] Migrações 012, 021, 022 e 024 aplicadas no Supabase.
 - [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
 - [x] Histórico e auditoria somente inserção.
