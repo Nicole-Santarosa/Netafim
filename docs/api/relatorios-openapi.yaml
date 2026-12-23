@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Netafim Pós-venda - Relatórios (PROPOSTA)
-  version: 0.4.0
+  version: 0.5.0
   description: |-
     **PROPOSTA de contrato, para validação do grupo. Não existe código, não está aplicada e não é
     contrato aprovado.** Segue o passo 2 de `docs/api/relatorios.md` (contrato antes do código).
@@ -18,6 +18,10 @@ info:
 
     A versão 0.4.0 acrescenta `tipos_treinamento` ao `PUT` e ao `GET` do relatório: o conjunto de
     tipos de treinamento do atendimento, que o especialista confirma ou ajusta antes de finalizar.
+
+    A versão 0.5.0 implementa o PDF do relatório: `GET .../relatorio/pdf` passa a existir no
+    servidor e ganha a rota de download pelo link temporário
+    (`GET /api/v1/relatorios/pdf/arquivo`). A resposta de `GET .../relatorio/pdf` não mudou.
 
     Canal
     - Relatório, evidência e assinatura usam rotas próprias, chamadas depois do push do
@@ -154,7 +158,10 @@ paths:
 
         `versao` é obrigatória para atualizar um relatório que já existe (concorrência otimista).
         Em rascunho a versão não muda. Depois de finalizado, só o Netafim Admin altera o
-        conteúdo: a versão anterior é guardada e `versao` sobe em 1.
+        conteúdo: a versão anterior do texto é guardada e `versao` sobe em 1 quando muda algum
+        campo de texto. Mudança nos especialistas, nas assinaturas ou nos tipos de treinamento não
+        sobe a versão, mas gera um PDF novo da mesma versão, sem apagar o anterior. Os fluxos de
+        edição estão descritos em `docs/banco-de-dados/politica-integridade-e-acesso.md`, seção 7.
 
         Os textos são substituídos pelo valor enviado (campo ausente não é alterado). A lista
         `especialistas` substitui a lista atual; exatamente um deve ter papel `responsavel`
@@ -237,20 +244,53 @@ paths:
       description: |-
         Decisão do grupo no #57: o PDF é gerado pelo servidor depois da finalização, e não pelo
         aparelho. Cada geração grava uma linha em `relatorio_pdf` (versão do relatório,
-        `storage_key`, `hash_arquivo`, `tamanho_bytes` e `data_geracao`). Quando o Netafim Admin
-        altera um relatório finalizado e a `versao` sobe, o servidor gera um PDF novo para a nova
-        versão; os anteriores continuam guardados.
+        `storage_key`, `hash_arquivo`, `tamanho_bytes` e `data_geracao`). A `versao` só sobe com
+        mudança de texto. Mudança nos especialistas, nas assinaturas ou nos tipos de treinamento
+        gera um PDF novo da mesma versão, e os anteriores continuam guardados; se o conteúdo volta
+        a um estado que já teve PDF, sai outro, e o mais recente é sempre o do conteúdo atual.
+        Repetir a leitura sem nada ter mudado não gera outro. A assinatura registrada em
+        relatório finalizado também gera o PDF novo. Os nomes do cliente e da fazenda não
+        disparam PDF novo e dependem do que quem gera pode ver, o que já era assim na primeira
+        geração. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8
+        do MER/DER); o texto do PDF continua chamando as assinaturas de ativas, não de válidas.
 
-        Esta rota devolve os metadados do PDF da versão mais recente e um link temporário para
-        baixar o arquivo. O link é pedido na hora em que o usuário toca em "Baixar PDF": não fica
-        guardado no aparelho e não passa pela sincronização. Se ele expirar, basta chamar a rota de
-        novo. O tempo de validade do link depende da decisão sobre o armazenamento (veja
-        `x-decisoes-em-aberto`).
+        Quando o PDF é gerado: assim que o relatório está finalizado e todos os arquivos das
+        evidências chegaram (`status_upload = enviado`), porque as fotos entram no PDF. Na prática,
+        na própria finalização ou no envio do último arquivo que faltava. Se a geração falhar,
+        esta rota tenta de novo.
+
+        O PDF só é gerado quando todas as fotos e todos os desenhos de assinatura estão no
+        armazenamento: se um deles não for encontrado, nada é gerado nem registrado até o arquivo
+        voltar. Um arquivo que existe mas não abre como imagem não impede o PDF, e no lugar dele
+        aparece um aviso de imagem ou desenho indisponível.
+
+        Esta rota devolve os metadados do PDF do conteúdo atual e um link temporário para
+        baixar o arquivo (`GET /api/v1/relatorios/pdf/arquivo`). O link é pedido na hora em que o
+        usuário toca em "Baixar PDF": não fica guardado no aparelho e não passa pela
+        sincronização. Se ele expirar, basta chamar a rota de novo. A validade é de 15 minutos
+        (configurável no servidor; veja `x-decisoes-em-aberto`).
 
         - 404 se o atendimento não é visível, se não há relatório ou se o relatório ainda não foi
           finalizado.
-        - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto.
-          O aparelho tenta de novo depois.
+        - 409 `pdf_em_geracao` se o relatório já está finalizado mas o PDF ainda não ficou pronto
+          (falta arquivo de evidência, um arquivo já enviado não foi encontrado no armazenamento,
+          a geração falhou ou quem pede não opera o atendimento, como o Cliente Admin, que recebe
+          409 até um operador pedir o PDF). O aparelho tenta de novo depois.
+        - 503 `pdf_indisponivel` se o PDF já foi gerado e está registrado, mas o arquivo dele não
+          está no armazenamento ou o SHA-256 não bate com o `hash_arquivo` gravado, a mesma
+          conferência do download. Não é o caso do 409: um PDF já registrado não é refeito, então
+          repetir a chamada não resolve até o arquivo ser restaurado no servidor. O aparelho não
+          deve repetir a chamada em laço; basta avisar que o PDF está indisponível e deixar o
+          usuário tentar de novo mais tarde.
+
+        Depois da anonimização do cliente, de um especialista ou de um assinante, o PDF gerado
+        antes dela não é mais entregue. Esta rota gera outro, com "Cliente anonimizado",
+        "Fazenda anonimizada" ou "Usuário anonimizado" no lugar dos nomes e um aviso no lugar do
+        desenho da assinatura do titular. Quem não pode gerar recebe 409 `pdf_em_geracao`, nunca o
+        PDF antigo. É pseudonimização, não anonimização completa: textos livres, cidade e fotos
+        continuam no PDF. Se a anonimização terminar durante a geração, a resposta é 409
+        `pdf_em_geracao` e a chamada seguinte gera o PDF certo. O aparelho não deve reaproveitar um
+        PDF baixado antes.
       responses:
         '200':
           description: PDF disponível.
@@ -263,7 +303,58 @@ paths:
         '404':
           $ref: '#/components/responses/NaoEncontrado'
         '409':
-          description: '`pdf_em_geracao`: relatório finalizado, mas o PDF ainda não está pronto.'
+          description: '`pdf_em_geracao`: relatório finalizado, mas o PDF ainda não está pronto, inclusive quando falta um arquivo no armazenamento.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+        '503':
+          description: '`pdf_indisponivel`: o PDF está registrado, mas o arquivo não está disponível ou não bate com o hash gravado.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroRegra'
+  /api/v1/relatorios/pdf/arquivo:
+    get:
+      operationId: v1_relatorio_pdf_arquivo_retrieve
+      tags: [relatorio]
+      summary: Baixa o PDF pelo link temporário
+      description: |-
+        É a `url` devolvida por `GET .../relatorio/pdf`; o aparelho não monta este endereço. Não
+        usa JWT: o `token` assinado pelo servidor é a credencial, como numa URL pré-assinada, e
+        vale até `expira_em`. O token guarda quem pediu o link, e a cada download o servidor
+        confere se essa pessoa ainda vê o atendimento e se o PDF não venceu por uma anonimização.
+        Quando o Object Storage definitivo for escolhido (ADR-004), a `url` só pode apontar direto
+        para o provedor se ele permitir recusar um PDF vencido.
+
+        - 404 se o token é inválido, foi alterado ou expirou: peça um link novo. A rota só entrega
+          PDF de relatório; um token com a chave de qualquer outro arquivo também recebe 404.
+        - 404 também se quem pediu o link perdeu o acesso ao atendimento ou teve a conta inativada,
+          ou se o PDF foi gerado antes de uma anonimização. A resposta é a mesma de link inválido.
+        - 503 `pdf_indisponivel` se o token é válido, mas o arquivo não está no armazenamento ou o
+          SHA-256 do conteúdo não bate com o `hash_arquivo` gravado: o link só vale se o hash do
+          arquivo bate com o gravado, e nenhum byte é entregue. O PDF não é refeito, então o
+          aparelho não deve repetir a chamada em laço. O token emitido antes de o hash ou quem
+          pediu entrarem no link recebe 404.
+      security: []
+      parameters:
+      - name: token
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: O arquivo, com `Content-Disposition` de anexo.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: '`pdf_indisponivel`: o arquivo do PDF não está disponível ou não bate com o hash gravado.'
           content:
             application/json:
               schema:
@@ -933,9 +1024,10 @@ x-decisoes:
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
   - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica. Trocar o conjunto num relatório em rascunho exclui as assinaturas ativas do atendimento, que precisam ser refeitas; reenviar o mesmo conjunto não invalida nada.'
+  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão e conteúdo mostrado, em `relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`, com `-2`, `-3` e assim por diante quando o conteúdo volta a um estado que já teve PDF, e com `-a{marca}` depois da impressão quando há anonimização: o PDF só vale enquanto essa marca é igual à atual. A versão só sobe com mudança de texto; mudança nos especialistas, nas assinaturas ou nos tipos gera um PDF novo da mesma versão sem apagar o anterior. Cliente e fazenda não entram na impressão e o nome no PDF depende de quem o gera. A assinatura registrada em relatório finalizado também gera o PDF. O Cliente Admin recebe 409 `pdf_em_geracao` se o PDF atual ainda não foi gerado, até um operador pedir. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
-  - 'PDF gerado em segundo plano: link de 15 min proposto, a confirmar.'
+  - 'Validade do link do PDF: 15 minutos por padrão (`RELATORIO_PDF_LINK_MINUTOS` no servidor), a confirmar com o grupo.'
   - 'Atendimento online/presencial (`tipo_atendimento`): proposta de aceitar a alteração pelo contrato de atendimentos enquanto o relatório não for finalizado.'
   - 'CPF do assinante: não é coletado na v1.'
   - 'Pendência 7 do MER, com a Netafim: alcance de "Responder atendimento" para os perfis de cliente.'

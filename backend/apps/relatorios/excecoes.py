@@ -52,3 +52,43 @@ class TipoDeArquivoDiferente(ErroRegra):
             "tipo_de_midia_nao_suportado",
             f"O Content-Type precisa ser o mesmo registrado na evidência ({esperado}).",
         )
+
+
+class ArquivoDoRelatorioAusente(ErroRegra):
+    """O banco diz que o arquivo chegou, mas ele não está no armazenamento.
+
+    Serve para interromper a geração do PDF e não chega ao aparelho: ``gerar_pdf_se_pronto``
+    trata, e quem pediu o PDF recebe ``pdf_em_geracao``.
+    """
+
+    def __init__(self):
+        super().__init__(
+            "arquivo_do_relatorio_ausente",
+            "Um arquivo do relatório não foi encontrado no armazenamento.",
+        )
+
+
+class PdfIndisponivel(ErroRegra):
+    """O PDF está registrado, mas o arquivo não pode ser entregue: sumiu ou não bate com o hash.
+
+    Não é o caso de ``PdfEmGeracao``. Lá o PDF ainda vai ser gerado e vale tentar de novo; aqui ele
+    já foi gerado e não será refeito (cada PDF registrado é gravado uma vez, e o rodapé leva a hora
+    da geração, então o arquivo novo teria outro hash). Repetir a chamada não resolve: é preciso
+    restaurar o arquivo no armazenamento.
+    """
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def __init__(self):
+        super().__init__(
+            "pdf_indisponivel",
+            "O PDF do relatório está registrado, mas o arquivo não está disponível no momento.",
+        )
+
+
+class PdfEmGeracao(ErroRegra):
+    def __init__(self):
+        super().__init__(
+            "pdf_em_geracao",
+            "O relatório está finalizado, mas o PDF ainda não está pronto. Tente de novo depois.",
+        )
