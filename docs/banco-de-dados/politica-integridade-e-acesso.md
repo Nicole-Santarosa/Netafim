@@ -248,8 +248,8 @@ Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos
 - [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
 - [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
 - [x] Migração 026 aplicada no Supabase (13/12/2026).
-- [x] Migrações 027 e 028 aplicadas no Supabase (23/12/2026).
-- [ ] Migrações 012, 021, 022, 024, 025 e 029 aplicadas no Supabase.
+- [x] Migrações 025, 027, 028 e 029 aplicadas no Supabase (23/12/2026).
+- [ ] Migrações 012, 021, 022 e 024 aplicadas no Supabase.
 - [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
 - [x] Histórico e auditoria somente inserção.
 - [ ] Arquivos privados não servidos sem autorização e sem varredura limpa.

@@ -153,11 +153,11 @@ Uma validação isolada em PostgreSQL local não deve ser descrita como aplicaç
 | 022 | ❌ não aplicada | Não existem `ck_pesquisa_respondente` nem `trg_atendimento_conclusao`. |
 | 023 | ✅ aplicada | Aplicada em 29/11/2026 (registro em `infra/db/README.md`); `fn_anonimizar_usuario` igual. |
 | 024 | ❌ não aplicada | Não existe `trg_usuario_ultimo_admin`. |
-| 025 | ❌ não aplicada | `app_django` ainda tem EXECUTE em `fn_encerrar_atendimentos_vencidos()` (conferido em 21/12/2026). |
+| 025 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `4734196c3dc86c4c0edc928bc0fc521233c6927c6d5edab6ad4ae0eec4d0fe28`). `app_django` sem EXECUTE em `fn_encerrar_atendimentos_vencidos()`. Registro no PR #101. |
 | 026 | ✅ aplicada em 13/12/2026 | Aplicada pela Pessoa 1, a pedido da Nicole, do arquivo da `main` (SHA-256 `6d1b1fba16ed2f698653663dbd1dd5162e63e9af6d73d74698ee46f52213711f`). Gatilhos `trg_relatorio_final_exclusao`, `trg_evidencia_final` e `trg_assinatura_final` ativos. Registro no PR #86. |
 | 027 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `4767b0c967b3548612995fc8f79852957b0e5f94f3152259f28246712fa6406c`). Gatilho `trg_atend_tipo_trein_final` ativo e função igual. Registro no PR #91. |
 | 028 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1, com o de acordo do grupo, do arquivo do PR #96 (SHA-256 `623e75d40388d54878e4ca85f649abe40c42ecbb9e3faa95e395cb94111b36ca`), antes do merge dele. `fn_especialistas_do_relatorio` igual, EXECUTE só para `app_django`. Registro no PR #96. |
-| 029 | ❌ não aplicada | `fn_evidencia_final_protege` é a da 026. |
+| 029 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `1ab24313d0c33dc376eef6d29c04e174c7090d4307c30ca2f760b132452b09c7`). `fn_evidencia_final_protege` igual. Registro no PR #101. |
 
 Não existem na `main` arquivos 002, 003, 006, 009 e 028 (veja a seção 2).
 
