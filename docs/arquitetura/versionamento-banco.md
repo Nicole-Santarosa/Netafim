@@ -29,7 +29,7 @@ backend/db/testes/                scripts de teste das migrações e dados de te
 - `base/` é o retrato inicial do banco do grupo, já aplicado no Supabase. Os testes do back-end montam o banco a partir dele.
 - `migracoes/` tem os scripts numerados depois da base: **uma sequência só para todos os integrantes**, no formato `NNN_descricao_em_minusculas.sql`.
 - `verificar_migracoes.py` roda na CI do back-end (`.github/workflows/backend.yml`). Ele falha se dois arquivos da mesma pasta tiverem o mesmo número e, com `--checksums`, mostra o SHA-256 de cada arquivo (quebras de linha normalizadas para LF).
-- Os números não precisam ser contínuos. Hoje não existem 002, 003, 006, 009 e 028: são propostas citadas em `infra/db/README.md` ou em PRs que ainda não viraram arquivo na `main` (por exemplo, a 006 criaria a tabela `migracao_aplicada`, e a 028 está reservada para os especialistas do relatório, PR #96). Um número citado sem arquivo não está reservado nem aplicado.
+- Os números não precisam ser contínuos. Hoje não existem na `main` 002, 003, 006, 009 e 028: são propostas citadas em `infra/db/README.md` ou em PRs (por exemplo, a 006 criaria a tabela `migracao_aplicada`; a 028 está no PR #96 e já foi aplicada no Supabase, e a 030 foi indicada no PR #100 para os envios). Um número citado sem arquivo não está reservado nem aplicado.
 - Não existe pasta `scripts-pendentes/`. Script em elaboração fica na branch de quem escreve, com o número combinado antes com a Pessoa 1 (regra 2 de `infra/db/README.md`).
 
 ## 3. Nomenclatura e numeração
@@ -155,10 +155,11 @@ Uma validação isolada em PostgreSQL local não deve ser descrita como aplicaç
 | 024 | ❌ não aplicada | Não existe `trg_usuario_ultimo_admin`. |
 | 025 | ❌ não aplicada | `app_django` ainda tem EXECUTE em `fn_encerrar_atendimentos_vencidos()` (conferido em 21/12/2026). |
 | 026 | ✅ aplicada em 13/12/2026 | Aplicada pela Pessoa 1, a pedido da Nicole, do arquivo da `main` (SHA-256 `6d1b1fba16ed2f698653663dbd1dd5162e63e9af6d73d74698ee46f52213711f`). Gatilhos `trg_relatorio_final_exclusao`, `trg_evidencia_final` e `trg_assinatura_final` ativos. Registro no PR #86. |
-| 027 | ❌ não aplicada | Na `main` desde 20/12/2026 (PR #91). Não existe `trg_atend_tipo_trein_final` (conferido em 21/12/2026). |
+| 027 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `4767b0c967b3548612995fc8f79852957b0e5f94f3152259f28246712fa6406c`). Gatilho `trg_atend_tipo_trein_final` ativo e função igual. Registro no PR #91. |
+| 028 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1, com o de acordo do grupo, do arquivo do PR #96 (SHA-256 `623e75d40388d54878e4ca85f649abe40c42ecbb9e3faa95e395cb94111b36ca`), antes do merge dele. `fn_especialistas_do_relatorio` igual, EXECUTE só para `app_django`. Registro no PR #96. |
 | 029 | ❌ não aplicada | `fn_evidencia_final_protege` é a da 026. |
 
-Não existem arquivos 002, 003, 006, 009 e 028 (veja a seção 2).
+Não existem na `main` arquivos 002, 003, 006, 009 e 028 (veja a seção 2).
 
 Cada migration que falta só entra com o de acordo do grupo, aplicada pela Pessoa 1. O Rafael pediu 012, 021, 022 e 024 depois da demonstração. A 015, a 017 e a 018 vão juntas, nessa ordem. Antes de aplicar qualquer uma, confira de novo o Supabase: esta tabela é um retrato de 13/12/2026.
 

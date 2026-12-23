@@ -4,7 +4,7 @@
 >
 > **Objetivo:** registrar as regras de integridade, os estados do atendimento, a visibilidade por perfil, a proteção de relatórios, arquivos e auditoria, e onde cada regra está no banco.
 >
-> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026; migrações 025, 027 e 029 incluídas em 21/12/2026.
+> Escrito em 21/11/2026 (PR #38) e revisado em 11/12/2026 contra a `main`. Estado da migração 026 atualizado em 16/12/2026; migrações 025, 027 e 029 incluídas em 21/12/2026; 027 e 028 aplicadas em 23/12/2026.
 
 ## 1. Princípios
 
@@ -47,7 +47,7 @@ Salvo indicação, tudo nesta tabela está na base.
 | Assinatura de especialista | ASSINATURA, RELATORIO_ESPECIALISTA | CHECK exige usuário para especialista; gatilho exige que seja o responsável. A 026 (aplicada em 13/12/2026) exige também que ele mesmo grave |
 | Integridade da assinatura | ASSINATURA | O banco calcula versão e hash e recusa alteração do que foi assinado. Índice único parcial por atendimento, tipo de assinante e versão |
 | Evidências | EVIDENCIA | CHECK de etapa, tipo, origem, tamanho, MIME, hash e formato da `storage_key` |
-| Tipos de treinamento depois da finalização | ATENDIMENTO_TIPO_TREINAMENTO | Migração 027 (**não aplicada**; na `main` desde 20/12/2026, PR #91): tipo novo, desmarcar, remarcar ou mover só Netafim Admin ou sistema |
+| Tipos de treinamento depois da finalização | ATENDIMENTO_TIPO_TREINAMENTO | Migração 027 (aplicada em 23/12/2026; PR #91): tipo novo, desmarcar, remarcar ou mover só Netafim Admin ou sistema |
 | Respostas únicas | RESPOSTA_SATISFACAO, RESPOSTA_PERGUNTA_FORMULARIO | UNIQUE por pesquisa e pergunta, e por atendimento e pergunta |
 | Uma avaliação por atendimento | PESQUISA_SATISFACAO, AVALIACAO_FORMULARIO | UNIQUE em `id_atendimento` |
 | Perguntas configuráveis | PERGUNTA_FORMULARIO, PERGUNTA_SATISFACAO | Formulário: UNIQUE de código e versão e índice parcial da versão ativa. Satisfação: gatilho limita a cinco perguntas ativas |
@@ -167,7 +167,7 @@ Migração 026, aplicada no Supabase em 13/12/2026, igual ao arquivo da `main` (
 
 Migração 029 (**não aplicada**): a 026 conferia só o atendimento novo da evidência, então trocar o `id_atendimento` de uma evidência de relatório finalizado para um atendimento em rascunho passava. A 029 substitui `fn_evidencia_final_protege` e recusa essa troca para quem não é Netafim Admin nem sistema. A assinatura já era protegida: `fn_assinatura_antes` recusa a troca do `id_atendimento`.
 
-Migração 027 (**não aplicada**; PR #91): com o relatório finalizado, os tipos de treinamento do atendimento só mudam pelo Netafim Admin ou pelo sistema, no mesmo critério da 026.
+Migração 027 (aplicada no Supabase em 23/12/2026, igual ao arquivo da `main`; registro no PR #91): com o relatório finalizado, os tipos de treinamento do atendimento só mudam pelo Netafim Admin ou pelo sistema, no mesmo critério da 026.
 
 ## 8. Evidências e armazenamento de arquivos
 
@@ -248,7 +248,8 @@ Os itens 7 e 8 seguem abertos (cabeçalho da migração 026). O estado atual dos
 - [x] RLS ligado nas 41 tabelas da base; `token_acesso` sem policy.
 - [x] Policies cobrem os seis perfis e os escopos de organização (`app_atendimento_visivel_linha`).
 - [x] Migração 026 aplicada no Supabase (13/12/2026).
-- [ ] Migrações 012, 021, 022, 024, 025, 027 e 029 aplicadas no Supabase.
+- [x] Migrações 027 e 028 aplicadas no Supabase (23/12/2026).
+- [ ] Migrações 012, 021, 022, 024, 025 e 029 aplicadas no Supabase.
 - [ ] A API aplica permissões coerentes com a política do banco, conferido no Supabase e não só no banco local.
 - [x] Histórico e auditoria somente inserção.
 - [ ] Arquivos privados não servidos sem autorização e sem varredura limpa.
