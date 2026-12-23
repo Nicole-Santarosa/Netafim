@@ -450,3 +450,61 @@ def test_desfazer_da_026_remove_so_o_que_ela_criou(banco_sql, finalizado):
         "update relatorio_atendimento set deletado_em = now() where id_relatorio = %s",
         finalizado.relatorio,
     )
+
+
+# --------------------------------------------------------------------------- 029
+
+MIGRACAO_029 = MIGRACOES / "029_evidencia_nao_sai_de_atendimento_finalizado.sql"
+MOVER_EVIDENCIA = "update evidencia set id_atendimento = %s where id_evidencia = %s"
+
+
+def test_evidencia_nao_sai_de_atendimento_finalizado(finalizado, novo_cenario, banco_sql):
+    rascunho = novo_cenario()  # mesmo técnico: ele opera os dois atendimentos
+    evidencia = finalizado.evidencias["atividade"]
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim altera a evidência"):
+        executar(finalizado.tecnico, MOVER_EVIDENCIA, rascunho.atendimento, evidencia)
+    assert (
+        banco_sql.um("select id_atendimento from evidencia where id_evidencia = %s", evidencia)
+        == finalizado.atendimento
+    )
+
+
+def test_netafim_admin_ainda_move_evidencia_de_atendimento_finalizado(
+    finalizado, novo_cenario, netafim_admin
+):
+    rascunho = novo_cenario()
+    evidencia = finalizado.evidencias["atividade"]
+    assert executar(netafim_admin, MOVER_EVIDENCIA, rascunho.atendimento, evidencia) == 1
+
+
+def test_evidencia_entre_atendimentos_em_rascunho_continua_livre(novo_cenario):
+    origem, destino = novo_cenario().preencher(), novo_cenario()
+    evidencia = origem.evidencias["atividade"]
+    assert executar(origem.tecnico, MOVER_EVIDENCIA, destino.atendimento, evidencia) == 1
+
+
+def test_migracao_029_pode_ser_aplicada_de_novo(banco_sql, finalizado, novo_cenario):
+    banco_sql.executar(MIGRACAO_029.read_text(encoding="utf-8"))
+    rascunho = novo_cenario()
+    assert bloqueado(
+        finalizado.tecnico,
+        MOVER_EVIDENCIA,
+        rascunho.atendimento,
+        finalizado.evidencias["atividade"],
+    )
+
+
+def test_desfazer_da_029_volta_a_versao_da_026(banco_sql, finalizado, novo_cenario):
+    texto = MIGRACAO_029.read_text(encoding="utf-8")
+    bloco = texto.split("COMO DESFAZER", 1)[1].splitlines()[1:]
+    comandos = "\n".join(
+        linha.removeprefix("-- ").removeprefix("--") for linha in bloco if linha.startswith("--")
+    )
+    banco_sql.executar(comandos)
+    rascunho = novo_cenario()
+    evidencia = finalizado.evidencias["atividade"]
+    # a versão da 026 só olha o atendimento novo: a troca volta a passar (o estado anterior)...
+    assert executar(finalizado.tecnico, MOVER_EVIDENCIA, rascunho.atendimento, evidencia) == 1
+    # ...e o resto da proteção da 026 continua
+    with pytest.raises(DatabaseError, match="somente o Administrador Netafim acrescenta"):
+        finalizado.evidencia(finalizado.tecnico, "geral")

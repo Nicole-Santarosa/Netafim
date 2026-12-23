@@ -45,6 +45,7 @@ import com.example.netafim.acesso.dominio.podeGerenciarDominios
 import com.example.netafim.acesso.dominio.podeGerenciarPermissoes
 import com.example.netafim.acesso.ui.usuarios.podeGerenciarUsuarios
 import com.example.netafim.acesso.dominio.Permissoes
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.sessao.TipoDeOrganizacao
 import com.example.netafim.notificacoes.NotificacoesGrafo
 import com.example.netafim.notificacoes.ui.RotasNotificacoes
@@ -55,6 +56,7 @@ import com.example.netafim.feature.relatorio.ui.telaRelatorio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 
 /** Rotas do app. PROVISÓRIO: "inicio" deve ser substituída pela tela do módulo responsável. */
 object RotasApp {
@@ -82,6 +84,10 @@ internal object AtendimentoNoApp {
         )
     }
 
+    /** Como foi a última busca do catálogo de problemas, para a abertura e a correção explicarem a falta dele. */
+    val estadoDaBuscaDoCatalogo: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>
+        get() = catalogoProblemas.estadoDaBusca
+
     /** Ciclo PUSH/PULL do coordenador, um por vez, seguido da atualização do catálogo. */
     val sincronizacao: SincronizacaoDoApp by lazy {
         SincronizacaoDoApp(
@@ -91,6 +97,7 @@ internal object AtendimentoNoApp {
             depoisDoCiclo = {
                 atualizarCatalogosIndependentemente(catalogo::atualizar, catalogoProblemas::atualizar)
             },
+            aoTrocarDeConta = catalogoProblemas::reiniciarBusca,
         )
     }
 }
@@ -174,6 +181,7 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         telasAtendimento(
             navController = navController,
             repositorio = PersistenciaGrafo.repositorioAtendimento,
+            estadoDaBuscaDoCatalogo = AtendimentoNoApp.estadoDaBuscaDoCatalogo,
             sessao = AtendimentoNoApp.sessao,
         )
         composable(RotasApp.SINCRONIZAR) {

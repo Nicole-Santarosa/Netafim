@@ -243,12 +243,20 @@ A navegação tem uma barra inferior com quatro abas: Início, Atendimentos (Fil
 
 A sincronização roda sozinha ao entrar no app ou trocar de conta e quando a conexão com a internet volta, além do botão da tela Sincronizar. Detalhes em [`docs/api/sync.md`](docs/api/sync.md), seção 4.3.
 
+O formulário de abertura começa pelo tipo de venda (com o Nº do projeto, opcional, quando é Projeto), segue pelos campos da origem, cidade, nome da fazenda (só no cliente final), cultura e motivo. Depois do motivo vêm os problemas (em Pós-venda e Digital Farming), a descrição e, por último, o contato, este só quando o cadastro não tem telefone que sirva. Em Pós-venda e Digital Farming os problemas são escolhidos em dois níveis, categoria e subitem, a partir do catálogo guardado no aparelho. Enquanto não há problema para escolher, a seção diz o porquê (carregando, sem problemas cadastrados ou catálogo indisponível) e o envio desses dois motivos fica barrado. Se o catálogo mudar enquanto a pessoa preenche e a seleção deixar de bater com ele, a tela avisa e pede para atualizar a seleção antes de enviar, e a tela de correção da abertura faz o mesmo antes de salvar. Detalhes em [`docs/formulario-solicitacao-atendimento.md`](docs/formulario-solicitacao-atendimento.md), seção 5.
+
 Divergência do Figma, combinada no grupo:
 
 - Figma (página Protótipo): Atendimentos, Sincronização, Notificações e Perfil.
 - App: Início, Atendimentos (Fila para o técnico), Sincronizar e Avisos.
 - Início fica no lugar de Perfil, porque o perfil abre pelo avatar do Início, onde também ficam os atalhos de administração.
 - Abrir atendimento fica no botão +.
+
+Diferenças da tela de abertura registradas neste PR, ainda não combinadas no grupo:
+
+- Altura dos campos: os de uma linha têm 56dp no app e 44 no Figma.
+- Alvo de toque dos chips: 48dp, o que deixa um vão visível de 24dp entre linhas (10 no Figma).
+- Nº do projeto (BR): opcional no app, mas marcado como obrigatório em Entrega Técnica e Pós-venda no formulário original da Netafim.
 
 Todos os módulos usam Java 21, e o CI também.
 

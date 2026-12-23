@@ -9,14 +9,20 @@ import org.junit.Test
 
 class OrigemDaAberturaTest {
 
-    private fun usuario(tipo: TipoDeOrganizacao, idDaOrganizacao: Int?) = UsuarioDaSessao(
+    private fun usuario(tipo: TipoDeOrganizacao, idDaOrganizacao: Int?, telefone: String? = null) = UsuarioDaSessao(
         id = 1,
         nome = "Usuário de teste",
         tipoDeOrganizacao = tipo,
         idDaOrganizacao = idDaOrganizacao,
         ehAdmin = false,
         permissoes = emptySet(),
+        telefone = telefone,
     )
+
+    // Contato que a origem tira do telefone do cadastro.
+    private fun contatoDoTelefone(telefone: String?) =
+        usuario(TipoDeOrganizacao.CLIENTE, idDaOrganizacao = 42, telefone = telefone)
+            .comoOrigemDaAbertura()?.contatoDaSessao
 
     @Test
     fun netafimAbreComoOrigemNetafimSemCliente() {
@@ -52,5 +58,41 @@ class OrigemDaAberturaTest {
     @Test
     fun clienteSemOrganizacaoNaoTemOrigemDeAbertura() {
         assertNull(usuario(TipoDeOrganizacao.CLIENTE, idDaOrganizacao = null).comoOrigemDaAbertura())
+    }
+
+    @Test
+    fun semTelefoneNaoHaContatoDaSessao() {
+        assertNull(contatoDoTelefone(null))
+    }
+
+    @Test
+    fun telefoneEmBrancoNaoViraContato() {
+        assertNull(contatoDoTelefone(""))
+        assertNull(contatoDoTelefone("   "))
+    }
+
+    @Test
+    fun telefoneComEspacosAoRedorViraContatoAparado() {
+        assertEquals("14999990000", contatoDoTelefone("  14999990000  "))
+    }
+
+    @Test
+    fun telefoneComVinteCaracteresServeMesmoComEspacosAoRedor() {
+        val noLimite = "1".repeat(LIMITE_CONTATO)
+        assertEquals(noLimite, contatoDoTelefone(noLimite))
+        assertEquals(noLimite, contatoDoTelefone(" $noLimite "))
+    }
+
+    @Test
+    fun telefoneComVinteEUmCaracteresNaoViraContato() {
+        assertNull(contatoDoTelefone("1".repeat(LIMITE_CONTATO + 1)))
+    }
+
+    @Test
+    fun asTresOrigensLevamOTelefoneDoCadastro() {
+        for (tipo in TipoDeOrganizacao.entries) {
+            val origem = usuario(tipo, idDaOrganizacao = 7, telefone = "14999990000").comoOrigemDaAbertura()
+            assertEquals(tipo.name, "14999990000", origem?.contatoDaSessao)
+        }
     }
 }

@@ -23,9 +23,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,16 +30,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldColors
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,37 +43,57 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErroCampo
 import com.example.netafim.atendimento.dominio.ErrosFormulario
+import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.LIMITE_CIDADE
 import com.example.netafim.atendimento.dominio.LIMITE_CONTATO
+import com.example.netafim.atendimento.dominio.LIMITE_DE_PROBLEMAS
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_FAZENDA
 import com.example.netafim.atendimento.dominio.LIMITE_NOME_PRODUTOR
+import com.example.netafim.atendimento.dominio.LIMITE_NUMERO_PROJETO_BR
+import com.example.netafim.atendimento.dominio.comCategoriaAlternada
 import com.example.netafim.atendimento.dominio.comCulturaAlternada
 import com.example.netafim.atendimento.dominio.comMotivo
+import com.example.netafim.atendimento.dominio.comSubitemAlternado
+import com.example.netafim.atendimento.dominio.comTipoVenda
+import com.example.netafim.atendimento.dominio.pedeNecessidade
+import com.example.netafim.atendimento.dominio.temCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.tipoVendaEfetivo
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
+import com.example.netafim.atendimento.ui.comum.AvisoDeCatalogoAlterado
+import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
+import com.example.netafim.atendimento.ui.comum.ChipDeSelecao
+import com.example.netafim.atendimento.ui.comum.MensagemDeErro
+import com.example.netafim.atendimento.ui.comum.Rotulo
+import com.example.netafim.atendimento.ui.comum.SeletorDeProblemas
 import com.example.netafim.atendimento.ui.comum.TemaDePreview
+import com.example.netafim.atendimento.ui.comum.coresDoCampo
+import com.example.netafim.atendimento.ui.comum.formaDoCampo
 import com.example.netafim.atendimento.ui.comum.rotulo
 import com.example.netafim.core.modelo.AreaDoSetor
+import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.OrigemAtendimento
+import com.example.netafim.core.modelo.ProblemaDaSolicitacao
+import com.example.netafim.core.modelo.SubcategoriaDeProblema
 import com.example.netafim.core.modelo.TipoVenda
 
 // Formulário de abertura de atendimento. Tela sem estado: mostra o formulário e os erros que receber e
@@ -90,18 +102,29 @@ import com.example.netafim.core.modelo.TipoVenda
 // formulário de solicitação da Netafim). "enviando" desabilita o botão e os campos enquanto a solicitação
 // está a caminho. "erro" é o do último envio (nulo quando não há), separado dos erros por campo: é o que o
 // repositório ou a sessão recusaram depois que o formulário já estava válido.
+// "pedeContato" é verdadeiro quando o cadastro de quem está logado não tem um telefone que sirva de contato. Quem
+// decide é o chamador, que conhece a sessão; a tela só mostra ou esconde o campo.
+// "catalogo" é o catálogo de problemas do aparelho, com os dois motivos que têm um e a situação da busca. A tela pergunta
+// a ele pelo motivo escolhido.
+// "catalogoAlterado" diz que o catálogo mudou depois que a pessoa marcou os problemas e que a seleção já não bate com
+// ele; a tela avisa e oferece "Atualizar seleção" ("aoAtualizarSelecao"). O erro de envio por esse motivo vem em
+// erros.catalogoAlterado.
 @Composable
 fun AbrirAtendimentoTela(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento,
+    pedeContato: Boolean,
     erros: ErrosFormulario,
     culturas: List<Cultura>,
     distribuidores: List<Distribuidor>,
+    catalogo: CatalogoDeProblemasNaTela,
+    catalogoAlterado: Boolean,
     enviando: Boolean,
     erro: ErroAoSalvar?,
     aoAlterar: (FormularioAbertura) -> Unit,
     aoEnviar: () -> Unit,
     aoDispensarErro: () -> Unit,
+    aoAtualizarSelecao: () -> Unit,
     aoVoltar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,13 +144,37 @@ fun AbrirAtendimentoTela(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // A ordem segue o formulário de solicitação da Netafim de cada origem:
+            // O tipo de venda abre o formulário em todas as origens, com o Nº do projeto logo abaixo quando é Projeto.
+            // Depois vem o que é de cada origem, na ordem do formulário de solicitação da Netafim:
             // - cliente final: distribuidor, cidade, nome da fazenda, cultura e motivo;
             // - distribuidor: nome do produtor, cidade, cultura e motivo;
             // - Netafim: área ou setor, nome do produtor, cidade, cultura e motivo.
-            // Contato e tipo de venda vêm depois em todas, como já estavam.
+            // O fim volta a ser igual para todas: os problemas e a descrição, que dependem do motivo e por isso ficam
+            // abaixo dele, e o contato, só para quem não tem um telefone que sirva no cadastro.
             val ehCliente = origem == OrigemAtendimento.CLIENTE_FINAL
             val ehNetafim = origem == OrigemAtendimento.NETAFIM
+            // Aparece em todos os motivos e começa sem nenhuma opção marcada. comTipoVenda, e não um copy direto,
+            // porque sair de Projeto também apaga o Nº do projeto, que deixa de existir na tela.
+            SecaoTipoVenda(
+                escolhido = tipoVendaEfetivo(formulario),
+                erro = erros.tipoVenda,
+                habilitado = habilitado,
+                aoEscolher = { aoAlterar(formulario.comTipoVenda(it)) },
+            )
+            // Nº do projeto: só existe em venda de projeto e é opcional. O único erro possível é passar do limite.
+            if (formulario.tipoVenda == TipoVenda.PROJETO) {
+                CampoDeTexto(
+                    rotulo = stringResource(R.string.atendimento_abrir_numero_projeto_br),
+                    valor = formulario.numeroProjetoBr,
+                    aoMudar = { aoAlterar(formulario.copy(numeroProjetoBr = it)) },
+                    erro = erros.numeroProjetoBr,
+                    textoObrigatorio = null,
+                    limite = LIMITE_NUMERO_PROJETO_BR,
+                    teclado = KeyboardType.Text,
+                    acao = ImeAction.Next,
+                    habilitado = habilitado,
+                )
+            }
             if (ehCliente) {
                 CampoDistribuidor(
                     distribuidores = distribuidores,
@@ -196,24 +243,62 @@ fun AbrirAtendimentoTela(
                 habilitado = habilitado,
                 aoEscolher = { aoAlterar(formulario.comMotivo(it)) },
             )
-            CampoDeTexto(
-                rotulo = stringResource(R.string.atendimento_abrir_contato),
-                valor = formulario.contato,
-                aoMudar = { aoAlterar(formulario.copy(contato = it)) },
-                erro = erros.contato,
-                textoObrigatorio = R.string.atendimento_abrir_erro_contato,
-                limite = LIMITE_CONTATO,
-                teclado = KeyboardType.Phone,
-                acao = ImeAction.Done,
-                habilitado = habilitado,
-            )
-            // Tipo de venda aparece em todos os motivos e começa sem nenhuma opção marcada.
-            SecaoTipoVenda(
-                escolhido = tipoVendaEfetivo(formulario),
-                erro = erros.tipoVenda,
-                habilitado = habilitado,
-                aoEscolher = { aoAlterar(formulario.copy(tipoVenda = it)) },
-            )
+            val motivo = formulario.motivo
+            // Problemas: só em Pós-venda e Digital Farming, que são os motivos com catálogo. Nos outros a API recusa a
+            // lista, então a seção nem aparece, e sem motivo escolhido também não.
+            // O estado e as categorias saem do catálogo na hora do desenho, pelo motivo que está no formulário. Assim uma
+            // troca nunca mostra os chips do motivo anterior nem passa pela mensagem de vazio.
+            if (motivo.temCatalogoDeProblemas()) {
+                SecaoProblemas(
+                    estadoDoCatalogo = catalogo.estado(motivo),
+                    categorias = catalogo.categorias(motivo),
+                    selecionados = formulario.problemas,
+                    erro = erros.problemas,
+                    erroDoSubitem = erros.subitens,
+                    catalogoAlterado = catalogoAlterado,
+                    erroDoCatalogoAlterado = erros.catalogoAlterado,
+                    habilitado = habilitado,
+                    aoAtualizarSelecao = aoAtualizarSelecao,
+                    aoAlternarCategoria = { aoAlterar(formulario.comCategoriaAlternada(it.id)) },
+                    aoAlternarSubitem = { categoria, subitem ->
+                        aoAlterar(formulario.comSubitemAlternado(categoria.id, subitem.id))
+                    },
+                )
+            }
+            // Descrição: só depois de escolher o motivo, porque é ele que diz o que descrever (o problema, a dúvida ou
+            // a necessidade). Trocar de motivo muda o rótulo e mantém o texto já digitado.
+            if (motivo != null) {
+                CampoDeTexto(
+                    rotulo = stringResource(rotuloDaDescricao(motivo)),
+                    valor = formulario.descricao,
+                    aoMudar = { aoAlterar(formulario.copy(descricao = it)) },
+                    erro = erros.descricao,
+                    textoObrigatorio = erroDaDescricao(motivo),
+                    // A descrição não tem limite de tamanho, nem no domínio nem na API. O único erro dela é o de
+                    // obrigatório, então o limite não entra na mensagem.
+                    limite = 0,
+                    teclado = KeyboardType.Text,
+                    // Em várias linhas a tecla de ação do teclado quebra a linha, em vez de ir para o próximo campo.
+                    acao = ImeAction.Default,
+                    habilitado = habilitado,
+                    alturaMinima = ALTURA_DA_DESCRICAO,
+                )
+            }
+            // Contato: some quando o telefone do cadastro já serve. Nesse caso é ele que vai na solicitação, e pedir
+            // de novo seria cobrar um dado que o app já tem.
+            if (pedeContato) {
+                CampoDeTexto(
+                    rotulo = stringResource(R.string.atendimento_abrir_contato),
+                    valor = formulario.contato,
+                    aoMudar = { aoAlterar(formulario.copy(contato = it)) },
+                    erro = erros.contato,
+                    textoObrigatorio = R.string.atendimento_abrir_erro_contato,
+                    limite = LIMITE_CONTATO,
+                    teclado = KeyboardType.Phone,
+                    acao = ImeAction.Done,
+                    habilitado = habilitado,
+                )
+            }
             // Erro do envio logo acima do botão, depois de todos os campos: aparecer aqui não move nenhum campo.
             if (erro != null) {
                 AvisoDeErro(erro = erro, aoDispensar = aoDispensarErro)
@@ -223,42 +308,31 @@ fun AbrirAtendimentoTela(
     }
 }
 
-// Rótulo pequeno acima de cada bloco do formulário. Campo obrigatório leva um asterisco no fim; para o leitor
-// de tela o asterisco não é lido como símbolo: o texto lido é o rótulo seguido de "obrigatório".
-@Composable
-private fun Rotulo(texto: String, obrigatorio: Boolean = true) {
-    val descricao = if (obrigatorio) stringResource(R.string.atendimento_abrir_obrigatorio_descricao, texto) else texto
-    Text(
-        text = if (obrigatorio) "$texto *" else texto,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { contentDescription = descricao },
-    )
+// Altura mínima da caixa da descrição, a do wireframe. Com mais texto ela cresce.
+private val ALTURA_DA_DESCRICAO = 96.dp
+
+// Nome do campo de descrição em cada motivo. A divisão entre necessidade e o resto é a do domínio, a mesma que decide
+// em que campo da API o texto vai. Dúvidas vai junto com os problemas na API, mas para quem preenche é outra pergunta.
+@StringRes
+private fun rotuloDaDescricao(motivo: MotivoAtendimento): Int = when {
+    motivo.pedeNecessidade() -> R.string.atendimento_abrir_descricao_necessidade
+    motivo == MotivoAtendimento.DUVIDAS -> R.string.atendimento_abrir_descricao_duvida
+    else -> R.string.atendimento_abrir_descricao_problema
 }
 
-// Mensagem de erro de campo: ícone e texto, para a informação não depender só da cor.
-@Composable
-private fun MensagemDeErro(texto: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Icon(
-            imageVector = Icons.Filled.Error,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = texto,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
+// Erro da descrição vazia, com a mesma divisão do rótulo, para a mensagem repetir o nome que está acima do campo.
+@StringRes
+private fun erroDaDescricao(motivo: MotivoAtendimento): Int = when {
+    motivo.pedeNecessidade() -> R.string.atendimento_abrir_erro_descricao_necessidade
+    motivo == MotivoAtendimento.DUVIDAS -> R.string.atendimento_abrir_erro_descricao_duvida
+    else -> R.string.atendimento_abrir_erro_descricao_problema
 }
 
-// Texto do erro de um campo. O limite entra na mensagem de "muito longo".
+// Texto do erro de um campo. O limite entra na mensagem de "muito longo". Campo opcional não tem mensagem de
+// obrigatório (nulo), porque a validação nunca aponta esse erro nele.
 @Composable
-private fun textoDoErro(erro: ErroCampo, @StringRes obrigatorio: Int, limite: Int): String = when (erro) {
-    ErroCampo.OBRIGATORIO -> stringResource(obrigatorio)
+private fun textoDoErro(erro: ErroCampo, @StringRes obrigatorio: Int?, limite: Int): String = when (erro) {
+    ErroCampo.OBRIGATORIO -> obrigatorio?.let { stringResource(it) }.orEmpty()
     ErroCampo.MUITO_LONGO -> stringResource(R.string.atendimento_abrir_erro_muito_longo, limite)
 }
 
@@ -326,40 +400,6 @@ private fun CartaoDeMotivo(
     }
 }
 
-// Cores dos chips de seleção: cinza claro quando solto, primary quando marcado.
-@Composable
-private fun coresDoChip() = FilterChipDefaults.filterChipColors(
-    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-    labelColor = MaterialTheme.colorScheme.onSurface,
-    selectedContainerColor = MaterialTheme.colorScheme.primary,
-    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-)
-
-// Chip sem contorno; a diferença entre marcado e solto vem da cor de fundo e do ícone de marcação.
-@Composable
-private fun ChipDeSelecao(texto: String, marcado: Boolean, habilitado: Boolean, aoClicar: () -> Unit) {
-    FilterChip(
-        selected = marcado,
-        onClick = aoClicar,
-        enabled = habilitado,
-        label = { Text(texto) },
-        // O ícone de marcação reforça o estado para quem não distingue as cores.
-        leadingIcon = if (marcado) {
-            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        } else {
-            null
-        },
-        colors = coresDoChip(),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = habilitado,
-            selected = marcado,
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-        ),
-    )
-}
-
 // Culturas: chips de seleção múltipla, quebrando de linha quando não cabem.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -393,49 +433,96 @@ private fun SecaoCulturas(
     }
 }
 
-// Aparência dos campos de texto: fundo cinza claro, sem sublinhado. O erro aparece pelo ícone e pelo
-// texto abaixo do campo, não por linha colorida.
+// Problemas do motivo escolhido: os chips das categorias e, em cada uma marcada, o campo dos subitens.
+// Fora do Disponivel não há o que escolher, então o título fica e o aviso do estado entra no lugar dos chips.
 @Composable
-private fun coresDoCampo(): TextFieldColors {
-    val fundo = MaterialTheme.colorScheme.surfaceVariant
-    return TextFieldDefaults.colors(
-        focusedContainerColor = fundo,
-        unfocusedContainerColor = fundo,
-        disabledContainerColor = fundo,
-        errorContainerColor = fundo,
-        focusedIndicatorColor = Color.Transparent,
-        unfocusedIndicatorColor = Color.Transparent,
-        disabledIndicatorColor = Color.Transparent,
-        errorIndicatorColor = Color.Transparent,
-    )
+private fun SecaoProblemas(
+    estadoDoCatalogo: EstadoDoCatalogoNaTela,
+    categorias: List<CategoriaDeProblema>,
+    selecionados: Set<ProblemaDaSolicitacao>,
+    erro: ErroCampo?,
+    erroDoSubitem: ErroCampo?,
+    catalogoAlterado: Boolean,
+    erroDoCatalogoAlterado: Boolean,
+    habilitado: Boolean,
+    aoAtualizarSelecao: () -> Unit,
+    aoAlternarCategoria: (CategoriaDeProblema) -> Unit,
+    aoAlternarSubitem: (CategoriaDeProblema, SubcategoriaDeProblema) -> Unit,
+) {
+    val titulo = stringResource(R.string.atendimento_abrir_problemas)
+    if (estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {
+        // O aviso fica acima do seletor. A mensagem de erro de envio só aparece junto dele: se a pessoa desfez a
+        // diferença sozinha (marcando de novo), o aviso some e o erro antigo some com ele.
+        if (catalogoAlterado) {
+            AvisoDeCatalogoAlterado(comErro = erroDoCatalogoAlterado, aoAtualizar = aoAtualizarSelecao)
+            Spacer(Modifier.size(12.dp))
+        }
+        SeletorDeProblemas(
+            rotulo = titulo,
+            categorias = categorias,
+            selecionados = selecionados,
+            erro = erro?.let { textoDoErroDeProblemas(it) },
+            // O subitem só tem o erro de falta de escolha, então o texto é um só.
+            erroDoSubitem = erroDoSubitem?.let { stringResource(R.string.atendimento_abrir_erro_subitem) },
+            habilitado = habilitado,
+            aoAlternarCategoria = aoAlternarCategoria,
+            aoAlternarSubitem = aoAlternarSubitem,
+        )
+    } else {
+        Column {
+            Rotulo(titulo)
+            Spacer(Modifier.size(8.dp))
+            // Com o motivo sem nenhuma categoria (Vazio) a seleção antiga ainda existe, só que escondida: o aviso e o
+            // botão aparecem acima da mensagem de catálogo vazio, e o botão limpa essa seleção. Carregando e
+            // Indisponivel não chegam aqui com alteração, porque nesses estados o catálogo é desconhecido.
+            if (catalogoAlterado && estadoDoCatalogo == EstadoDoCatalogoNaTela.Vazio) {
+                AvisoDeCatalogoAlterado(comErro = erroDoCatalogoAlterado, aoAtualizar = aoAtualizarSelecao)
+                Spacer(Modifier.size(12.dp))
+            }
+            AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = erro != null)
+        }
+    }
 }
 
-private val formaDoCampo = RoundedCornerShape(12.dp)
+// Texto do erro da seção de problemas. Não usa o textoDoErro porque aqui MUITO_LONGO é quantidade de itens marcados, e
+// aquele texto diria "caracteres".
+@Composable
+private fun textoDoErroDeProblemas(erro: ErroCampo): String = when (erro) {
+    ErroCampo.OBRIGATORIO -> stringResource(R.string.atendimento_abrir_erro_problemas)
+    ErroCampo.MUITO_LONGO ->
+        stringResource(R.string.atendimento_abrir_erro_problemas_muito_longo, LIMITE_DE_PROBLEMAS)
+}
 
-// Campo de texto de uma linha com o rótulo acima. O rótulo, o campo e a mensagem de erro formam um
+// Campo de texto com o rótulo acima. O rótulo, o campo e a mensagem de erro formam um
 // só item para o leitor de tela (mergeDescendants): ele lê o rótulo, o campo de edição e o erro juntos.
+// textoObrigatorio é a mensagem do campo vazio. Nulo quer dizer campo opcional, e aí o rótulo sai sem o asterisco.
+// alturaMinima é só para texto longo: com ela o campo aceita várias linhas, começa nessa altura e cresce com o que
+// for digitado. Sem ela é o campo de uma linha, na altura padrão.
 @Composable
 private fun CampoDeTexto(
     rotulo: String,
     valor: String,
     aoMudar: (String) -> Unit,
     erro: ErroCampo?,
-    @StringRes textoObrigatorio: Int,
+    @StringRes textoObrigatorio: Int?,
     limite: Int,
     teclado: KeyboardType,
     acao: ImeAction,
     habilitado: Boolean,
+    alturaMinima: Dp? = null,
 ) {
     Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Rotulo(rotulo)
+        Rotulo(rotulo, obrigatorio = textoObrigatorio != null)
         Spacer(Modifier.size(8.dp))
         TextField(
             value = valor,
             onValueChange = aoMudar,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (alturaMinima != null) Modifier.heightIn(min = alturaMinima) else Modifier),
             enabled = habilitado,
             isError = erro != null,
-            singleLine = true,
+            singleLine = alturaMinima == null,
             shape = formaDoCampo,
             colors = coresDoCampo(),
             keyboardOptions = KeyboardOptions(keyboardType = teclado, imeAction = acao),
@@ -622,6 +709,29 @@ private val distribuidoresDoPreview = listOf(
     Distribuidor(11, "Revenda Exemplo Centro"),
     Distribuidor(12, "Agro Exemplo Sul"),
 )
+
+// Catálogo de exemplo, só de Pós-venda: duas categorias que pedem subitem (a de Automação com nomes compridos, para
+// ver como o texto se comporta quando não cabe) e uma que não tem nenhum. Os ids só valem para os previews. Os de
+// Digital Farming ficam sem categoria do seu motivo e por isso mostram que não há problemas cadastrados.
+private val categoriasDoPreview = listOf(
+    CategoriaDeProblema(
+        id = 3,
+        nome = "Automação",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(
+            SubcategoriaDeProblema(31, "Controlador (GS Max ou Max Core) sem comunicação com a central"),
+            SubcategoriaDeProblema(32, "Válvula solenoide não aciona no setor"),
+            SubcategoriaDeProblema(33, "Sensor de pressão com leitura instável"),
+        ),
+    ),
+    CategoriaDeProblema(
+        id = 1,
+        nome = "Bombeamento",
+        aplicavelA = MotivoAtendimento.POS_VENDA,
+        subcategorias = listOf(SubcategoriaDeProblema(11, "Falta de pressão"), SubcategoriaDeProblema(12, "Sucção")),
+    ),
+    CategoriaDeProblema(2, "Chave de partida", MotivoAtendimento.POS_VENDA, emptyList()),
+)
 private val formularioPreenchido = FormularioAbertura(
     motivo = MotivoAtendimento.DIGITAL_FARMING,
     culturas = setOf(2, 4),
@@ -630,6 +740,8 @@ private val formularioPreenchido = FormularioAbertura(
     contato = "14999990000",
     idDistribuidor = 11,
     tipoVenda = TipoVenda.PROJETO,
+    numeroProjetoBr = "BR-12345",
+    descricao = "O controlador perde a conexão toda noite.",
 )
 
 // Formulários preenchidos do distribuidor e da Netafim, cada um só com os campos da sua origem.
@@ -640,6 +752,9 @@ private val formularioDoDistribuidor = FormularioAbertura(
     contato = "14988880000",
     nomeProdutor = "José da Silva",
     tipoVenda = TipoVenda.VENDA_REGULAR,
+    descricao = "Vazamento no cavalete do setor 2.",
+    // Bombeamento marcado com um subitem, para o preview mostrar os dois níveis do seletor.
+    problemas = setOf(ProblemaDaSolicitacao(1, 11)),
 )
 private val formularioDaNetafim = FormularioAbertura(
     motivo = MotivoAtendimento.TREINAMENTO,
@@ -649,46 +764,72 @@ private val formularioDaNetafim = FormularioAbertura(
     nomeProdutor = "Maria Souza",
     areaSetor = AreaDoSetor.ENGENHARIA,
     tipoVenda = TipoVenda.PROJETO,
+    descricao = "Treinar a equipe na limpeza dos filtros.",
 )
 
 @Composable
 private fun TelaDePreview(
     formulario: FormularioAbertura,
     origem: OrigemAtendimento = OrigemAtendimento.CLIENTE_FINAL,
+    pedeContato: Boolean = true,
     erros: ErrosFormulario = ErrosFormulario(),
     enviando: Boolean = false,
     erro: ErroAoSalvar? = null,
+    catalogo: CatalogoDeProblemasNaTela = CatalogoDeProblemasNaTela(categoriasDoPreview),
+    catalogoAlterado: Boolean = false,
 ) {
     TemaDePreview {
         AbrirAtendimentoTela(
             formulario = formulario,
             origem = origem,
+            pedeContato = pedeContato,
             erros = erros,
             culturas = culturasDoPreview,
             distribuidores = distribuidoresDoPreview,
+            catalogo = catalogo,
+            catalogoAlterado = catalogoAlterado,
             enviando = enviando,
             erro = erro,
             aoAlterar = {},
             aoEnviar = {},
             aoDispensarErro = {},
+            aoAtualizarSelecao = {},
             aoVoltar = {},
         )
     }
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+// Catálogo que mudou depois de a pessoa marcar: o aviso aparece acima do seletor, e na segunda versão já houve uma
+// tentativa de envio barrada por isso.
+@Preview(showBackground = true, heightDp = 1500)
+@Composable
+private fun AbrirAtendimentoCatalogoAlteradoPreview() {
+    TelaDePreview(formulario = formularioPreenchido, catalogoAlterado = true)
+}
+
+@Preview(showBackground = true, heightDp = 1500)
+@Composable
+private fun AbrirAtendimentoCatalogoAlteradoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido,
+        catalogoAlterado = true,
+        erros = ErrosFormulario(catalogoAlterado = true),
+    )
+}
+
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoVazioPreview() {
     TelaDePreview(formulario = FormularioAbertura())
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoPreenchidoPreview() {
     TelaDePreview(formulario = formularioPreenchido)
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoComErrosPreview() {
     TelaDePreview(
@@ -708,7 +849,7 @@ private fun AbrirAtendimentoComErrosPreview() {
 // Erros dos campos novos com o resto preenchido: cultura e tipo de venda sem escolha, e cidade e nome
 // da fazenda passando do limite, para conferir a mensagem de "muito longo" com 100 e 150. O distribuidor
 // fica sem escolha de propósito: é opcional e não gera erro.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoErrosDosCamposNovosPreview() {
     TelaDePreview(
@@ -729,27 +870,130 @@ private fun AbrirAtendimentoErrosDosCamposNovosPreview() {
 }
 
 // Formulário válido, mas o envio voltou sem permissão (usuário de cliente sem empresa, por exemplo).
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1700)
 @Composable
 private fun AbrirAtendimentoComErroNoEnvioPreview() {
     TelaDePreview(formulario = formularioPreenchido, erro = ErroAoSalvar.SemPermissao)
 }
 
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoEnviandoPreview() {
     TelaDePreview(formulario = formularioPreenchido, enviando = true)
 }
 
-// Abertura pelo distribuidor: nome do produtor no lugar da fazenda e sem escolha de distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+// Pós-venda com tudo o que ainda falta resolver: Nº do projeto um caractere acima do limite, Automação marcada sem o
+// subitem e descrição em branco, cada um com a sua mensagem.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaComPendenciasPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            numeroProjetoBr = "BR-" + "1".repeat(LIMITE_NUMERO_PROJETO_BR - 2),
+            problemas = setOf(ProblemaDaSolicitacao(3, null)),
+            descricao = "",
+        ),
+        erros = ErrosFormulario(
+            numeroProjetoBr = ErroCampo.MUITO_LONGO,
+            subitens = ErroCampo.OBRIGATORIO,
+            descricao = ErroCampo.OBRIGATORIO,
+        ),
+    )
+}
+
+// Pós-venda com a descrição escrita, mas sem nenhuma categoria marcada: o erro aparece na seção de problemas.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaSemProblemaPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            tipoVenda = TipoVenda.VENDA_REGULAR,
+            numeroProjetoBr = "",
+            descricao = "A bomba desarma depois de alguns minutos ligada.",
+        ),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// O seletor cheio: todas as categorias marcadas e todos os subitens escolhidos, para ver como os dois níveis se
+// acomodam quando há muita coisa aberta.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoPosVendaVariosSubitensPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(
+            motivo = MotivoAtendimento.POS_VENDA,
+            tipoVenda = TipoVenda.VENDA_REGULAR,
+            numeroProjetoBr = "",
+            problemas = setOf(
+                ProblemaDaSolicitacao(3, 31),
+                ProblemaDaSolicitacao(3, 32),
+                ProblemaDaSolicitacao(3, 33),
+                ProblemaDaSolicitacao(1, 11),
+                ProblemaDaSolicitacao(1, 12),
+                ProblemaDaSolicitacao(2, null),
+            ),
+            descricao = "Setores 1 e 3 sem irrigar desde a queda de energia.",
+        ),
+    )
+}
+
+// Catálogo ainda a caminho, antes e depois de tentar enviar: o indicador fica dentro da seção, e a tentativa acrescenta
+// o pedido para aguardar.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoCatalogoCarregandoPreview() {
+    TelaDePreview(formulario = formularioPreenchido, catalogo = CatalogoDeProblemasNaTela())
+}
+
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoCatalogoCarregandoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido,
+        catalogo = CatalogoDeProblemasNaTela(),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// Digital Farming em um aparelho sem o catálogo e com a busca falhando, depois de tentar enviar: a mensagem de
+// indisponível deixa de ser neutra e passa a aparecer como erro.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoDigitalFarmingSemCatalogoComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(descricao = ""),
+        catalogo = CatalogoDeProblemasNaTela(emptyList(), EstadoDaBuscaDoCatalogoDeProblemas.Falhou),
+        erros = ErrosFormulario(problemas = ErroCampo.OBRIGATORIO, descricao = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// Dúvidas não tem seção de problemas, e o campo de texto pede a dúvida. Aqui ele foi enviado em branco.
+@Preview(showBackground = true, heightDp = 1700)
+@Composable
+private fun AbrirAtendimentoDuvidasComErroPreview() {
+    TelaDePreview(
+        formulario = formularioPreenchido.copy(motivo = MotivoAtendimento.DUVIDAS, descricao = ""),
+        erros = ErrosFormulario(descricao = ErroCampo.OBRIGATORIO),
+    )
+}
+
+// Abertura pelo distribuidor: nome do produtor no lugar da fazenda e sem escolha de distribuidor. Este usuário tem
+// telefone no cadastro, então o contato não aparece e a descrição é o último campo.
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoDistribuidorPreview() {
-    TelaDePreview(formulario = formularioDoDistribuidor, origem = OrigemAtendimento.DISTRIBUIDOR)
+    TelaDePreview(
+        formulario = formularioDoDistribuidor,
+        origem = OrigemAtendimento.DISTRIBUIDOR,
+        pedeContato = false,
+    )
 }
 
 // Abertura pela Netafim: área ou setor e nome do produtor, sem fazenda e sem distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoNetafimPreview() {
     TelaDePreview(formulario = formularioDaNetafim, origem = OrigemAtendimento.NETAFIM)
@@ -757,7 +1001,7 @@ private fun AbrirAtendimentoNetafimPreview() {
 
 // O que o validar devolve para o formulário vazio da Netafim: a área e o nome do produtor aparecem com erro
 // junto dos campos comuns, e nada de fazenda nem de distribuidor.
-@Preview(showBackground = true, heightDp = 1100)
+@Preview(showBackground = true, heightDp = 1500)
 @Composable
 private fun AbrirAtendimentoNetafimComErrosPreview() {
     TelaDePreview(

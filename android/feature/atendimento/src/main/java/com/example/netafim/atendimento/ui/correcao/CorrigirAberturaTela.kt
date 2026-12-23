@@ -26,11 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.netafim.atendimento.R
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
+import com.example.netafim.atendimento.dominio.EstadoDoCatalogoNaTela
+import com.example.netafim.atendimento.dominio.LIMITE_DE_PROBLEMAS
+import com.example.netafim.atendimento.ui.comum.AvisoDeCatalogoAlterado
 import com.example.netafim.atendimento.ui.comum.AvisoDeErro
+import com.example.netafim.atendimento.ui.comum.AvisoDoCatalogoDeProblemas
 import com.example.netafim.atendimento.ui.comum.BarraDoAtendimento
 import com.example.netafim.atendimento.ui.comum.IndicadorDeCarregando
 import com.example.netafim.atendimento.ui.comum.MensagemDeEstadoVazio
-import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.DadosParaCorrigirAbertura
 import com.example.netafim.core.modelo.MotivoAtendimento
 import com.example.netafim.core.modelo.ProblemaDaSolicitacao
@@ -41,7 +45,9 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val descricao by viewModel.descricao.collectAsStateWithLifecycle()
     val problemas by viewModel.problemas.collectAsStateWithLifecycle()
-    val categorias by viewModel.categorias.collectAsStateWithLifecycle()
+    val catalogo by viewModel.catalogo.collectAsStateWithLifecycle()
+    val precisaDeRevisao by viewModel.precisaDeRevisao.collectAsStateWithLifecycle()
+    val categoriasPendentes by viewModel.categoriasComSubitemPendente.collectAsStateWithLifecycle()
     val campoInvalido by viewModel.campoInvalido.collectAsStateWithLifecycle()
     val erro by viewModel.erro.collectAsStateWithLifecycle()
     val salvando by viewModel.salvando.collectAsStateWithLifecycle()
@@ -59,12 +65,15 @@ fun CorrigirAberturaTela(viewModel: CorrigirAberturaViewModel, aoVoltar: () -> U
             dados = estadoAtual.dados,
             descricao = descricao,
             problemas = problemas,
-            categorias = categorias,
+            catalogo = catalogo,
+            precisaDeRevisao = precisaDeRevisao,
+            categoriasPendentes = categoriasPendentes,
             campoInvalido = campoInvalido,
             erro = erro,
             salvando = salvando,
             aoAlterarDescricao = viewModel::alterarDescricao,
             aoAlternarProblema = viewModel::alternarProblema,
+            aoAtualizarSelecao = viewModel::revisarSelecao,
             aoSalvar = viewModel::salvar,
             aoDispensarErro = viewModel::dispensarErro,
             aoVoltar = aoVoltar,
@@ -77,12 +86,15 @@ private fun ConteudoDaCorrecao(
     dados: DadosParaCorrigirAbertura,
     descricao: String,
     problemas: Set<ProblemaDaSolicitacao>,
-    categorias: List<CategoriaDeProblema>,
+    catalogo: CatalogoDeProblemasNaTela,
+    precisaDeRevisao: Boolean,
+    categoriasPendentes: Set<Int>,
     campoInvalido: CampoInvalidoDaCorrecao?,
     erro: com.example.netafim.atendimento.dominio.ErroAoSalvar?,
     salvando: Boolean,
     aoAlterarDescricao: (String) -> Unit,
     aoAlternarProblema: (ProblemaDaSolicitacao) -> Unit,
+    aoAtualizarSelecao: () -> Unit,
     aoSalvar: () -> Unit,
     aoDispensarErro: () -> Unit,
     aoVoltar: () -> Unit,
@@ -132,15 +144,30 @@ private fun ConteudoDaCorrecao(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
-                if (categorias.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.atendimento_correcao_catalogo_vazio),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
+                val estadoDoCatalogo = catalogo.estado(dados.motivo)
+                val faltaProblema = campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS
+                // O aviso de seleção desatualizada vem antes de tudo: com o motivo sem categorias (Vazio) a seleção antiga
+                // está escondida, e o botão é a única saída. O erro de salvar só aparece junto dele.
+                val podeAvisar = estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel ||
+                    estadoDoCatalogo == EstadoDoCatalogoNaTela.Vazio
+                if (precisaDeRevisao && podeAvisar) {
+                    AvisoDeCatalogoAlterado(
+                        comErro = campoInvalido == CampoInvalidoDaCorrecao.CATALOGO_ALTERADO,
+                        aoAtualizar = aoAtualizarSelecao,
                     )
                 }
-                categorias.forEach { categoria ->
+                AvisoDoCatalogoDeProblemas(estado = estadoDoCatalogo, comErro = faltaProblema)
+                catalogo.categorias(dados.motivo).forEach { categoria ->
                     Text(text = categoria.nome, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    // Categoria que ganhou subitens e continua só marcada: o par antigo não aparece nos chips, então o
+                    // texto de subitem obrigatório diz à pessoa onde agir.
+                    if (categoria.id in categoriasPendentes) {
+                        Text(
+                            text = stringResource(R.string.atendimento_abrir_erro_subitem),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (categoria.subcategorias.isEmpty()) {
                             val problema = ProblemaDaSolicitacao(categoria.id, null)
@@ -156,7 +183,16 @@ private fun ConteudoDaCorrecao(
                         }
                     }
                 }
-                if (campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS) {
+                // Mesmo texto da abertura para o limite de problemas por atendimento.
+                if (campoInvalido == CampoInvalidoDaCorrecao.PROBLEMAS_DEMAIS) {
+                    Text(
+                        text = stringResource(R.string.atendimento_abrir_erro_problemas_muito_longo, LIMITE_DE_PROBLEMAS),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                // Fora do Disponivel quem explica a falta é o aviso acima: não há problema na tela para selecionar.
+                if (faltaProblema && estadoDoCatalogo == EstadoDoCatalogoNaTela.Disponivel) {
                     Text(
                         text = stringResource(R.string.atendimento_correcao_erro_problemas),
                         color = MaterialTheme.colorScheme.error,

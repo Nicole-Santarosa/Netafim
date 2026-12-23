@@ -5,33 +5,36 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.netafim.atendimento.dominio.AlteracoesDaSelecao
+import com.example.netafim.atendimento.dominio.CatalogoDeProblemasNaTela
 import com.example.netafim.atendimento.dominio.ErroAoSalvar
 import com.example.netafim.atendimento.dominio.ErrosFormulario
 import com.example.netafim.atendimento.dominio.FormularioAbertura
 import com.example.netafim.atendimento.dominio.OrigemDaAbertura
+import com.example.netafim.atendimento.dominio.alteracoesDaSelecao
+import com.example.netafim.atendimento.dominio.comSelecaoAjustadaAoCatalogo
 import com.example.netafim.atendimento.dominio.comoOrigemDaAbertura
 import com.example.netafim.atendimento.dominio.comoSolicitacao
 import com.example.netafim.atendimento.dominio.erroDoResultado
 import com.example.netafim.atendimento.dominio.limparParaOrigem
+import com.example.netafim.atendimento.dominio.observarCatalogoDeProblemas
 import com.example.netafim.atendimento.dominio.validar
 import com.example.netafim.atendimento.ui.lista.ESPERA_SEM_TELA_MS
 import com.example.netafim.core.modelo.AtendimentoRepository
 import com.example.netafim.core.modelo.CategoriaDeProblema
 import com.example.netafim.core.modelo.Cultura
 import com.example.netafim.core.modelo.Distribuidor
-import com.example.netafim.core.modelo.MotivoAtendimento
+import com.example.netafim.core.modelo.EstadoDaBuscaDoCatalogoDeProblemas
 import com.example.netafim.core.modelo.ResultadoDaAcao
 import com.example.netafim.core.modelo.sessao.SessaoDoUsuario
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -44,11 +47,13 @@ import kotlinx.coroutines.launch
 // depender da hora real nem de um UUID sorteado; e a fábrica da navegação não precisa conhecer os dois.
 // O UUID é gerado aqui, no aparelho, porque é ele que garante que reenviar o mesmo atendimento não duplica.
 // Por isso o id da tentativa em curso é guardado (idDoEnvio) e reaproveitado em todo reenvio.
+// estadoDaBusca é a situação da busca do catálogo de problemas, que vem do app. Nulo quer dizer que ninguém informou.
 class AbrirAtendimentoViewModel(
     private val repositorio: AtendimentoRepository,
     private val sessao: SessaoDoUsuario,
     private val gerarId: () -> String = { UUID.randomUUID().toString() },
     private val relogio: () -> Instant = { Instant.now() },
+    estadoDaBusca: StateFlow<EstadoDaBuscaDoCatalogoDeProblemas>? = null,
 ) : ViewModel() {
 
     // Catálogos guardados no aparelho, para os chips de cultura e o menu de distribuidor.
@@ -72,21 +77,31 @@ class AbrirAtendimentoViewModel(
     private val _formulario = MutableStateFlow(FormularioAbertura())
     val formulario: StateFlow<FormularioAbertura> = _formulario.asStateFlow()
 
+    // O catálogo de problemas dos dois motivos que têm um, com a situação da busca no servidor. Não depende do motivo
+    // escolhido de propósito: trocar de motivo só muda a pergunta feita a ele, sem consulta nova e sem passar por vazio.
+    // O valor inicial é o Carregando, que vale até o banco local responder.
+    val catalogo: StateFlow<CatalogoDeProblemasNaTela> = repositorio.observarCatalogoDeProblemas(estadoDaBusca)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS),
+            CatalogoDeProblemasNaTela(),
+        )
+
     // Categorias de problema aplicáveis ao motivo selecionado no formulário.
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val categorias: StateFlow<List<CategoriaDeProblema>> = _formulario
-        .map { it.motivo }
-        .distinctUntilChanged()
-        .flatMapLatest { motivo ->
-            if (motivo == MotivoAtendimento.POS_VENDA ||
-                motivo == MotivoAtendimento.DIGITAL_FARMING
-            ) {
-                repositorio.observarCategoriasDeProblema(motivo)
-            } else {
-                flowOf(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
+    val categorias: StateFlow<List<CategoriaDeProblema>> =
+        combine(_formulario.map { it.motivo }.distinctUntilChanged(), catalogo) { motivo, catalogo ->
+            catalogo.categorias(motivo)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), emptyList())
+
+    // O que mudou na seleção de problemas porque o catálogo mudou depois de a pessoa marcar. Sai do formulário e do
+    // catálogo do motivo que está na tela, então reage aos dois: uma sincronização no meio do preenchimento ou um
+    // toque que desmarca o item atualizam o aviso na hora, sem precisar de tentativa de envio. Com o catálogo
+    // desconhecido (carregando ou indisponível) não há com o que comparar, e o valor é sem alterações. Com o motivo
+    // sem nenhuma categoria (situação Vazio) a comparação vale, e a seleção antiga conta como removida.
+    val alteracoesNaSelecao: StateFlow<AlteracoesDaSelecao> =
+        combine(_formulario, catalogo) { formulario, catalogo ->
+            alteracoesDaSelecao(formulario, catalogo.categoriasConhecidas(formulario.motivo))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ESPERA_SEM_TELA_MS), AlteracoesDaSelecao())
 
     // Erros por campo. Começam vazios (ninguém é avisado de erro antes de tentar enviar).
     private val _erros = MutableStateFlow(ErrosFormulario())
@@ -137,7 +152,34 @@ class AbrirAtendimentoViewModel(
         _formulario.value = novo
         // Sem origem (ninguém logado ou usuário que não pode abrir) não há contra o que validar.
         val origem = sessao.usuario.value?.comoOrigemDaAbertura() ?: return
-        if (tentouEnviar) _erros.value = validar(novo, origem.origem)
+        if (tentouEnviar) _erros.value = validarNaOrigem(novo, origem)
+    }
+
+    // A pessoa aceitou o aviso de catálogo alterado: a seleção de problemas passa a seguir o catálogo atual. Passa por
+    // alterar para os erros serem recalculados quando já houve uma tentativa de envio. Os itens que ainda precisam de
+    // escolha (um subitem novo, por exemplo) ficam pendentes, e o envio continua barrado até a pessoa escolher.
+    // Depende de o catálogo estar sendo coletado, como o resto do formulário.
+    fun revisarSelecao() {
+        val formulario = _formulario.value
+        alterar(formulario.comSelecaoAjustadaAoCatalogo(catalogo.value.categoriasConhecidas(formulario.motivo)))
+    }
+
+    // A validação montada num lugar só, para alterar e enviar nunca cobrarem coisas diferentes: a origem diz quais
+    // campos existem, o contato da sessão dispensa o campo de contato e o catálogo diz o que cada categoria de
+    // problema pede.
+    // As categorias saem do catálogo pelo motivo do próprio formulário que está sendo validado, então nunca são as do
+    // motivo anterior. Enquanto ele não está disponível a lista é vazia, e lista vazia bloqueia Pós-venda e Digital
+    // Farming, porque não há problema que sirva.
+    // catalogo.value só é confiável com alguém coletando o fluxo (a tela coleta, e os testes usam manterColetando).
+    // O catálogo que vai para validar continua sendo a lista do motivo, vazia enquanto o catálogo não chega: é ela que
+    // mantém o envio barrado por falta de problema nessas situações, como sempre foi. Já o indicador de catálogo
+    // alterado sai da comparação própria do ViewModel (categoriasConhecidas), que não confunde catálogo que ainda
+    // não chegou com catálogo sem categorias.
+    private fun validarNaOrigem(formulario: FormularioAbertura, origem: OrigemDaAbertura): ErrosFormulario {
+        val catalogoAtual = catalogo.value
+        val erros = validar(formulario, origem.origem, origem.contatoDaSessao, catalogoAtual.categorias(formulario.motivo))
+        val alterado = alteracoesDaSelecao(formulario, catalogoAtual.categoriasConhecidas(formulario.motivo)).houveAlteracao
+        return erros.copy(catalogoAlterado = alterado)
     }
 
     fun enviar() {
@@ -161,7 +203,7 @@ class AbrirAtendimentoViewModel(
         val origem = usuario.comoOrigemDaAbertura() ?: return
 
         val formulario = _formulario.value
-        val erros = validar(formulario, origem.origem)
+        val erros = validarNaOrigem(formulario, origem)
         _erros.value = erros
         if (!erros.valido) return
 
@@ -176,6 +218,8 @@ class AbrirAtendimentoViewModel(
             id = id,
             origem = origem,
             abertoEm = relogio(),
+            // O mesmo catálogo que acabou de validar, para a solicitação levar só o que foi conferido.
+            categorias = catalogo.value.categorias(formulario.motivo),
         )
         if (solicitacao == null) {
             // Não deveria acontecer (o formulário já foi validado), mas se acontecer a trava é desligada.
