@@ -222,7 +222,10 @@ def _secao_assinaturas(
                         estilos["texto"],
                     )
                 )
-        if assinatura["forma_assinatura"] == "desenho" and assinatura["storage_key"]:
+        if assinatura["forma_assinatura"] == "desenho" and assinatura.get("titular_anonimizado"):
+            aviso = Paragraph("(desenho omitido: titular anonimizado)", estilos["legenda"])
+            linhas.insert(0, aviso)
+        elif assinatura["forma_assinatura"] == "desenho" and assinatura["storage_key"]:
             desenho = _imagem(ler_arquivo(assinatura["storage_key"]), 7 * cm, 3 * cm, foto=False)
             if desenho is not None:
                 desenho.hAlign = "LEFT"

@@ -737,19 +737,26 @@ def registrar_assinatura(
 # O PDF só sai quando todos os arquivos das evidências chegaram, porque as fotos entram nele.
 # Até lá, o GET do PDF responde 409 pdf_em_geracao.
 #
-# O formato da chave do PDF fica definido só aqui: chave_do_pdf monta e o padrão abaixo confere.
-# Quem mudar um precisa mudar o outro. O UUID vale só em minúsculas porque é assim que o Python o
-# escreve.
+# O formato da chave do PDF fica definido só aqui: chave_do_pdf monta, o padrão abaixo confere e
+# _PDF_VALIDO lê a marca de anonimização dela. Quem mudar um precisa mudar os outros. O UUID vale
+# só em minúsculas porque é assim que o Python o escreve.
 _PADRAO_CHAVE_DO_PDF = re.compile(
     r"relatorios/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"/v[0-9]+-[0-9a-f]{12}(-([2-9]|[1-9][0-9]+))?\.pdf"
+    r"/v[0-9]+-[0-9a-f]{12}(-a[0-9a-f]{12})?(-([2-9]|[1-9][0-9]+))?\.pdf"
 )
 
 
-def chave_do_pdf(id_atendimento, versao: int, impressao: str, ordem: int = 1) -> str:
-    """Chave do PDF. ``ordem`` conta os PDFs do mesmo conteúdo: só do segundo em diante aparece."""
-    sufixo = "" if ordem == 1 else f"-{ordem}"
-    return f"relatorios/{id_atendimento}/v{versao}-{impressao}{sufixo}.pdf"
+def chave_do_pdf(
+    id_atendimento, versao: int, impressao: str, ordem: int = 1, marca: str | None = None
+) -> str:
+    """Chave do PDF. ``ordem`` conta os PDFs do mesmo conteúdo: só do segundo em diante aparece.
+
+    ``marca`` resume as anonimizações que o PDF já respeita (veja ``_MARCA``). Sem nenhuma, a chave
+    fica sem a marca.
+    """
+    da_marca = f"-a{marca}" if marca else ""
+    da_ordem = "" if ordem == 1 else f"-{ordem}"
+    return f"relatorios/{id_atendimento}/v{versao}-{impressao}{da_marca}{da_ordem}.pdf"
 
 
 def chave_e_de_pdf_do_relatorio(chave: str) -> bool:
@@ -768,12 +775,94 @@ def nome_do_arquivo_pdf(protocolo: str, versao: int) -> str:
 
 
 def _pdfs_do_conteudo(id_atendimento, versao: int, impressao: str) -> list[str]:
-    """Chaves dos PDFs já gravados com esta versão e esta impressão."""
+    """Chaves dos PDFs já gravados com esta versão e esta impressão, com qualquer marca."""
     comeco = chave_do_pdf(id_atendimento, versao, impressao).removesuffix(".pdf")
     linhas = _linhas(
         "select storage_key from relatorio_pdf where starts_with(storage_key, %s)", comeco
     )
     return [linha["storage_key"] for linha in linhas]
+
+
+# ------------------------------------------------------------------ anonimização (LGPD)
+# PDF gerado antes de uma anonimização do cliente, de um especialista ou de um assinante está
+# vencido: não é mais entregue por nenhum caminho, e no lugar sai um novo sem os dados do titular.
+# O registro e o arquivo antigos ficam guardados. Quem informa as anonimizações é a função da
+# migração 031, porque a API não lê log_auditoria.
+#
+# Cada PDF leva na chave a marca das anonimizações que ele já respeita, e só vale enquanto ela for
+# igual à atual. Comparar datas não bastava: a data da anonimização é registrada antes do commit
+# dela, e um PDF gerado nesse intervalo lia os nomes antigos e ficava com data posterior. Com a
+# marca não importa quando a anonimização termina. A geração lê a marca antes de qualquer nome:
+# - se a anonimização já tinha terminado, a marca a inclui e os nomes saem ocultos;
+# - se terminar depois, no meio da geração ou depois dela, a marca atual passa a ser outra e o PDF
+#   deixa de valer sozinho.
+#
+# A mesma expressão calcula a marca na geração e na conferência. O epoch não depende do fuso da
+# sessão. Sem anonimização ela é nula e a chave não leva marca, como nos PDFs que já existiam.
+_MARCA = (
+    "left(encode(sha256(convert_to(string_agg("
+    "z.entidade || ':' || z.id_entidade || ':' || extract(epoch from z.data_anonimizacao), ','"
+    " order by z.entidade, z.id_entidade), 'UTF8')), 'hex'), 12)"
+)
+# Toda leitura de relatorio_pdf que serve para entregar o arquivo precisa desta condição. A função
+# devolve zero linhas para quem não vê o atendimento, o que sozinho pareceria "nada foi
+# anonimizado". Isso não libera o PDF porque o RLS de relatorio_pdf usa a mesma regra
+# (app_atendimento_visivel) e esconde a linha. Os dois precisam estar no mesmo comando: em
+# consultas separadas, o acesso poderia mudar entre uma e outra.
+_PDF_VALIDO = (
+    " substring(p.storage_key from '-a([0-9a-f]{12})') is not distinct from"  # noqa: S608
+    f" (select {_MARCA} from fn_anonimizacoes_do_atendimento(r.id_atendimento) z)"
+)
+NOME_DO_CLIENTE_ANONIMIZADO = "Cliente anonimizado"
+NOME_DA_FAZENDA_ANONIMIZADA = "Fazenda anonimizada"
+NOME_DO_USUARIO_ANONIMIZADO = "Usuário anonimizado"
+
+
+def pdf_pode_ser_baixado(chave: str) -> bool:
+    """O ator atual vê o PDF desta ``storage_key`` e ele não está vencido?
+
+    Sem ator, sem acesso ao atendimento ou sem registro a resposta é não.
+    """
+    return (
+        _uma(
+            "select 1 as ok from relatorio_pdf p"  # noqa: S608
+            " join relatorio_atendimento r on r.id_relatorio = p.id_relatorio"
+            f" where p.storage_key = %s and r.deletado_em is null and {_PDF_VALIDO}",
+            chave,
+        )
+        is not None
+    )
+
+
+def _anonimizacoes(id_atendimento) -> dict:
+    """O que ocultar no PDF e a marca que vai na chave, tirados de uma leitura só.
+
+    ``marca`` é ``None`` se ninguém foi anonimizado, ``cliente`` diz se o cliente foi e ``usuarios``
+    traz os ids dos especialistas e assinantes que foram.
+    """
+    return _uma(
+        f"select {_MARCA} as marca,"  # noqa: S608
+        " coalesce(bool_or(z.entidade = 'cliente'), false) as cliente,"
+        " coalesce(array_agg(z.id_entidade) filter (where z.entidade = 'usuario'),"
+        " array[]::integer[]) as usuarios"
+        " from fn_anonimizacoes_do_atendimento(%s) z",
+        id_atendimento,
+    )
+
+
+def _assinatura_no_pdf(assinatura: dict, anonimizacoes: dict) -> dict:
+    """A assinatura como o PDF mostra: do titular anonimizado, sem o nome e sem o desenho.
+
+    A linha do banco não muda. Com ``titular_anonimizado``, ``pdf.py`` não lê o desenho, e por isso
+    a falta dele no armazenamento não impede a geração.
+    """
+    if assinatura["tipo_assinante"] == "cliente" and anonimizacoes["cliente"]:
+        nome = NOME_DO_CLIENTE_ANONIMIZADO
+    elif assinatura["id_usuario"] in anonimizacoes["usuarios"]:
+        nome = NOME_DO_USUARIO_ANONIMIZADO
+    else:
+        return assinatura
+    return {**assinatura, "nome_assinante": nome, "titular_anonimizado": True}
 
 
 def _impressao_do_pdf(dados: dict) -> str:
@@ -784,7 +873,8 @@ def _impressao_do_pdf(dados: dict) -> str:
 
     ``cliente`` e ``fazenda`` também ficam de fora: eles vêm de um join que o RLS filtra conforme
     quem lê, e a impressão não pode mudar conforme quem gera. Por isso corrigir o cadastro do
-    cliente não gera PDF novo, como já não gerava.
+    cliente não gera PDF novo, como já não gerava. A anonimização do cliente gera, porque muda a
+    marca que vai na chave ao lado da impressão.
     """
 
     def so(itens, *campos):
@@ -831,8 +921,11 @@ def _evidencias_pendentes(id_atendimento) -> bool:
     )
 
 
-def _dados_do_pdf(relatorio: dict) -> dict:
-    """Tudo o que o PDF mostra, lido com o ator da requisição (RLS)."""
+def _dados_do_pdf(relatorio: dict, anonimizacoes: dict) -> dict:
+    """Tudo o que o PDF mostra, lido com o ator da requisição (RLS).
+
+    ``anonimizacoes`` precisa ter sido lido antes desta chamada (veja ``_MARCA``).
+    """
     id_atendimento = relatorio["id_atendimento"]
     atendimento = _uma(
         "select a.numero_protocolo, a.motivo, a.tipo_atendimento, a.nome_produtor,"
@@ -850,7 +943,8 @@ def _dados_do_pdf(relatorio: dict) -> dict:
     # de visibilidade do atendimento e já devolve o responsável antes dos apoios, por nome. Um join
     # direto com usuario não serve: o RLS dessa tabela só mostra ao técnico a própria linha, e os
     # especialistas de apoio sumiriam do PDF. Sem a função no banco a geração falha e a rota
-    # responde 409 pdf_em_geracao até a migração ser aplicada.
+    # responde 409 pdf_em_geracao até a migração ser aplicada. O especialista anonimizado já vem com
+    # o nome trocado, porque fn_anonimizar_usuario troca o nome na própria tabela usuario.
     especialistas = _linhas(
         "select nome, papel from fn_especialistas_do_relatorio(%s)", relatorio["id_relatorio"]
     )
@@ -864,10 +958,14 @@ def _dados_do_pdf(relatorio: dict) -> dict:
         "protocolo": atendimento["numero_protocolo"],
         "motivo": atendimento["motivo"],
         "tipo_atendimento": atendimento["tipo_atendimento"],
-        "cliente": snapshot_cliente.get("nome")
+        "cliente": NOME_DO_CLIENTE_ANONIMIZADO
+        if anonimizacoes["cliente"]
+        else snapshot_cliente.get("nome")
         or atendimento["nome_cliente"]
         or atendimento["nome_produtor"],
-        "fazenda": snapshot_propriedade.get("nome_fazenda")
+        "fazenda": NOME_DA_FAZENDA_ANONIMIZADA
+        if anonimizacoes["cliente"]
+        else snapshot_propriedade.get("nome_fazenda")
         or atendimento["nome_fazenda"]
         or atendimento["nome_fazenda_informado"],
         "cidade": atendimento["cidade"],
@@ -878,7 +976,7 @@ def _dados_do_pdf(relatorio: dict) -> dict:
         "especialistas": especialistas,
         "tipos_treinamento": [t["nome"] for t in tipos],
         "evidencias": _evidencias(id_atendimento),
-        "assinaturas": _assinaturas(id_atendimento),
+        "assinaturas": [_assinatura_no_pdf(a, anonimizacoes) for a in _assinaturas(id_atendimento)],
         "gerado_em": timezone.now(),
     }
 
@@ -904,7 +1002,8 @@ def gerar_pdf_se_pronto(
 
     Só o PDF mais recente é reaproveitado, e só se for do conteúdo atual. Se o conteúdo voltou a
     um estado que já teve PDF (um apoio removido e incluído de novo, por exemplo), sai outro: o
-    mais recente precisa ser o atual, e o sinal precisa avisar quem envia ao cliente.
+    mais recente precisa ser o atual, e o sinal precisa avisar quem envia ao cliente. PDF vencido
+    por uma anonimização também não é reaproveitado, mesmo que o conteúdo fosse igual.
 
     Devolve a linha de relatorio_pdf do conteúdo atual, ou ``None`` quando o relatório não está
     finalizado, quando falta arquivo de evidência ou quando a geração falhou (inclusive recusada
@@ -933,7 +1032,10 @@ def gerar_pdf_se_pronto(
     a_descartar = None
     try:
         with transaction.atomic():
-            dados = _dados_do_pdf(relatorio)
+            # Uma leitura só, antes de qualquer nome ou assinatura: é a ordem que garante que um
+            # PDF com dados antigos nunca leve a marca nova.
+            anonimizacoes = _anonimizacoes(id_atendimento)
+            dados = _dados_do_pdf(relatorio, anonimizacoes)
             conteudo_atual = (id_atendimento, relatorio["versao"], _impressao_do_pdf(dados))
             do_conteudo = _pdfs_do_conteudo(*conteudo_atual)
             recente = pdf_mais_recente(id_atendimento)
@@ -941,7 +1043,9 @@ def gerar_pdf_se_pronto(
                 return recente
             if _evidencias_pendentes(id_atendimento):
                 return None
-            chave = chave_do_pdf(*conteudo_atual, ordem=len(do_conteudo) + 1)
+            chave = chave_do_pdf(
+                *conteudo_atual, ordem=len(do_conteudo) + 1, marca=anonimizacoes["marca"]
+            )
             conteudo = pdf.montar_pdf(dados, _ler_arquivo_obrigatorio)
             a_descartar = chave
             transacao.salvar(chave, ContentFile(conteudo))
@@ -969,6 +1073,9 @@ def gerar_pdf_se_pronto(
         if a_descartar:
             transacao.descartar(a_descartar)
         return None
+    # Se uma anonimização terminou durante a geração, o PDF recém-gravado já não vale e isto devolve
+    # None. Na leitura do PDF a resposta é 409 e a gravação é desfeita; nas alterações o registro
+    # fica, vencido. Nos dois casos a próxima leitura gera o certo.
     return pdf_mais_recente(id_atendimento)
 
 
@@ -995,8 +1102,9 @@ def obter_pdf(id_atendimento, transacao: armazenamento.TransacaoComArquivos) -> 
     404 se o atendimento não é visível ou o relatório não existe ou não foi finalizado; 409
     ``pdf_em_geracao`` se o PDF do conteúdo atual não existe e não pôde ser gerado agora (falta
     arquivo de evidência, a geração falhou ou quem pede não opera o atendimento). O PDF anterior
-    não é devolvido no lugar. 503 ``pdf_indisponivel`` se o PDF está registrado mas o arquivo dele
-    sumiu ou não bate com o hash gravado: um PDF já registrado não é refeito.
+    não é devolvido no lugar, nem quando venceu por uma anonimização. 503 ``pdf_indisponivel`` se
+    o PDF está registrado mas o arquivo dele sumiu ou não bate com o hash gravado: um PDF já
+    registrado não é refeito.
     """
     _exigir_atendimento_visivel(id_atendimento)
     relatorio = _relatorio_do_atendimento(id_atendimento)
@@ -1019,7 +1127,8 @@ def pdf_mais_recente(id_atendimento) -> dict | None:
 
     Devolve ``id_relatorio_pdf`` (a FK de envio_comunicacao), ``id_relatorio``, ``versao``,
     ``storage_key``, ``hash_arquivo``, ``tamanho_bytes`` e ``data_geracao``, ou ``None`` se o
-    atendimento ainda não tem PDF. Só lê: não gera. A leitura passa pelo RLS do ator atual.
+    atendimento ainda não tem PDF ou se todos venceram por uma anonimização. Só lê: não gera. A
+    leitura passa pelo RLS do ator atual.
 
     É o último PDF gravado. Toda alteração feita pelas rotas do relatório gera o PDF na hora, então
     ele costuma ser o do conteúdo atual, mesmo quando o conteúdo volta a um estado anterior. Fica
@@ -1030,7 +1139,7 @@ def pdf_mais_recente(id_atendimento) -> dict | None:
     return _uma(
         f"select {', '.join(f'p.{c}' for c in COLUNAS_PDF)} from relatorio_pdf p"  # noqa: S608
         " join relatorio_atendimento r on r.id_relatorio = p.id_relatorio"
-        " where r.id_atendimento = %s and r.deletado_em is null"
+        f" where r.id_atendimento = %s and r.deletado_em is null and {_PDF_VALIDO}"
         " order by p.versao desc, p.id_relatorio_pdf desc limit 1",
         id_atendimento,
     )
@@ -1039,11 +1148,14 @@ def pdf_mais_recente(id_atendimento) -> dict | None:
 def ler_pdf(id_relatorio_pdf: int) -> bytes:
     """Bytes do PDF, para anexar no e-mail ou mandar como documento no WhatsApp.
 
-    Confere o SHA-256 gravado; ``NotFound`` se o registro não existe ou o RLS não deixa ver, e
+    Confere o SHA-256 gravado; ``NotFound`` se o registro não existe, o RLS não deixa ver ou o PDF
+    venceu por uma anonimização (use ``pdf_mais_recente`` para achar o que vale), e
     ``ValueError`` se o arquivo guardado não bate com o hash ou não está no armazenamento.
     """
     registro = _uma(
-        "select storage_key, hash_arquivo from relatorio_pdf where id_relatorio_pdf = %s",
+        "select p.storage_key, p.hash_arquivo from relatorio_pdf p"  # noqa: S608
+        " join relatorio_atendimento r on r.id_relatorio = p.id_relatorio"
+        f" where p.id_relatorio_pdf = %s and {_PDF_VALIDO}",
         id_relatorio_pdf,
     )
     if registro is None:

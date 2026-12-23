@@ -42,6 +42,8 @@ def _imagem(formato: str, cor: str, tamanho=(2400, 1800)) -> bytes:
 
 FOTO = _imagem("JPEG", "green")
 DESENHO = _imagem("PNG", "white", (600, 200))
+# Diferente do desenho do cliente: o PDF guarda uma vez só duas imagens iguais.
+DESENHO_DO_ESPECIALISTA = _imagem("PNG", "yellow", (600, 200))
 
 
 # Hash de 64 caracteres que não pertence a arquivo nenhum: os testes de link que usam este valor
@@ -53,10 +55,19 @@ def url_pdf(id_atendimento):
     return f"{url_relatorio(id_atendimento)}/pdf"
 
 
-def preencher(api, atendimento, tecnico, *, enviar_foto=True, lista_de_especialistas=None):
+def preencher(
+    api,
+    atendimento,
+    tecnico,
+    *,
+    enviar_foto=True,
+    lista_de_especialistas=None,
+    especialista_desenha=False,
+):
     """Relatório de Dúvidas pronto para finalizar. Devolve o id da evidência.
 
-    Sem ``lista_de_especialistas``, o único especialista é o técnico, como responsável.
+    Sem ``lista_de_especialistas``, o único especialista é o técnico, como responsável. Ele assina
+    com o nome digitado, a não ser com ``especialista_desenha``. O cliente sempre desenha.
     """
     extra = {} if lista_de_especialistas is None else {"especialistas": lista_de_especialistas}
     criado = criar_relatorio(
@@ -72,7 +83,10 @@ def preencher(api, atendimento, tecnico, *, enviar_foto=True, lista_de_especiali
     assert api.post(f"/api/v1/atendimentos/{atendimento}/evidencias", meta, format="json")
     if enviar_foto:
         assert enviar_arquivo(api, meta["id_evidencia"], FOTO).status_code == 200
-    assert assinar(api, atendimento, "especialista")[0].status_code == 201
+    desenho = {}
+    if especialista_desenha:
+        desenho = {"imagem": DESENHO_DO_ESPECIALISTA, "forma": "desenho"}
+    assert assinar(api, atendimento, "especialista", **desenho)[0].status_code == 201
     cliente, _ = assinar(api, atendimento, "cliente", imagem=DESENHO, forma="desenho")
     assert cliente.status_code == 201, cliente.data
     return meta["id_evidencia"]
@@ -480,9 +494,9 @@ def test_link_alterado_ou_expirado_responde_404(como, tecnico, atendimento, api,
 def test_link_nao_serve_arquivo_fora_dos_pdfs(api, _armazenamento_temporario):
     (_armazenamento_temporario / "evidencias").mkdir(parents=True)
     (_armazenamento_temporario / "evidencias" / "x").write_bytes(b"foto")
-    token = armazenamento.token_do_link("evidencias/x", "x.pdf", HASH_QUALQUER)
+    token = armazenamento.token_do_link("evidencias/x", "x.pdf", HASH_QUALQUER, 1)
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
-    token = armazenamento.token_do_link("relatorios/nao-existe.pdf", "x.pdf", HASH_QUALQUER)
+    token = armazenamento.token_do_link("relatorios/nao-existe.pdf", "x.pdf", HASH_QUALQUER, 1)
     assert api.get(f"/api/v1/relatorios/pdf/arquivo?token={token}").status_code == 404
 
 
@@ -505,7 +519,7 @@ def test_link_so_serve_chave_no_formato_exato_do_pdf(
     arquivo = _armazenamento_temporario / gravado_em
     arquivo.parent.mkdir(parents=True)
     arquivo.write_bytes(b"conteudo reservado")
-    token = armazenamento.token_do_link(chave, "x.pdf", HASH_QUALQUER)
+    token = armazenamento.token_do_link(chave, "x.pdf", HASH_QUALQUER, 1)
     resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}")
     assert resposta.status_code == 404
 
@@ -1122,9 +1136,10 @@ def test_link_emitido_antes_do_hash_e_recusado(
     preencher(tecnico_api, atendimento, tecnico)
     finalizar(tecnico_api, atendimento)
     [(_, chave, _, _)] = pdfs(banco_sql, atendimento)
-    # O PDF existe e a chave é a certa: só falta o hash no token, que é o formato antigo.
+    # O PDF existe, a chave é a certa e quem pediu vê o atendimento: só falta o hash no token.
     token_antigo = signing.dumps(
-        {"chave": chave, "nome": "relatorio.pdf"}, salt="relatorios.link-temporario"
+        {"chave": chave, "nome": "relatorio.pdf", "ator": tecnico.pk},
+        salt="relatorios.link-temporario",
     )
 
     resposta = api.get(f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token_antigo})}")
@@ -1139,6 +1154,11 @@ def test_formato_da_chave_do_pdf():
         for ordem in (1, 2, 13):
             chave = servicos.chave_do_pdf(uuid4(), versao, imp, ordem)
             assert servicos.chave_e_de_pdf_do_relatorio(chave), chave
+            marcada = servicos.chave_do_pdf(uuid4(), versao, imp, ordem, marca=imp)
+            assert f"-a{imp}" in marcada
+            assert servicos.chave_e_de_pdf_do_relatorio(marcada), marcada
+    # Sem anonimização a chave é a de sempre, para os PDFs que já existem seguirem válidos.
+    assert servicos.chave_do_pdf("x", 1, imp) == f"relatorios/x/v1-{imp}.pdf"
 
     ident = "0f8fad5b-d9cb-469f-a165-70867728950e"
     for chave in (
@@ -1149,6 +1169,11 @@ def test_formato_da_chave_do_pdf():
         f"relatorios/{ident}/v1-{imp}-02.pdf",
         f"relatorios/{ident}/v1-{imp}-2-3.pdf",
         f"relatorios/{ident}/v1-{imp}-x.pdf",
+        f"relatorios/{ident}/v1-{imp}-a.pdf",
+        f"relatorios/{ident}/v1-{imp}-a{imp[:-1]}.pdf",
+        f"relatorios/{ident}/v1-{imp}-a{imp}-a{imp}.pdf",
+        f"relatorios/{ident}/v1-{imp}-2-a{imp}.pdf",  # a marca vem antes do número
+        f"relatorios/{ident}/v1-a{imp}.pdf",
         f"relatorios/{ident}/v1-{imp[:-1]}.pdf",
         f"relatorios/{ident}/v1-{imp}0.pdf",
         f"relatorios/{ident}/v1-{imp.upper()}.pdf",

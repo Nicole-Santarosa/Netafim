@@ -21,6 +21,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.contas import contexto
 from apps.relatorios import armazenamento, servicos
 from apps.relatorios.serializers import (
     AssinaturaEntradaSerializer,
@@ -193,7 +194,7 @@ class PdfDoRelatorioView(_ViewQueGravaArquivo):
     def get(self, request, id_atendimento):
         registro, nome = servicos.obter_pdf(id_atendimento, self.transacao)
         token = armazenamento.token_do_link(
-            registro["storage_key"], nome, registro["hash_arquivo"].strip()
+            registro["storage_key"], nome, registro["hash_arquivo"].strip(), request.user.pk
         )
         url = request.build_absolute_uri(
             f"/api/v1/relatorios/pdf/arquivo?{urlencode({'token': token})}"
@@ -207,10 +208,14 @@ class PdfDoRelatorioView(_ViewQueGravaArquivo):
 
 
 class ArquivoDoPdfView(APIView):
-    """Download pelo link temporário. Sem JWT: quem tem o link baixa até ele expirar, como numa
-    URL pré-assinada. O token não leva nada além da chave, do nome e do hash do arquivo, e expira
-    no tempo de RELATORIO_PDF_LINK_MINUTOS. Não consulta o banco: a integridade é conferida
-    contra o hash do próprio token."""
+    """Download pelo link temporário. Sem JWT: quem tem o link baixa até ele expirar, no tempo de
+    RELATORIO_PDF_LINK_MINUTOS. O token leva a chave, o nome e o hash do arquivo e o id de quem
+    pediu o link.
+
+    O link não vale mais do que o acesso de quem o pediu. A cada download o banco responde, com
+    esse usuário como ator, se ele ainda vê o atendimento e se o PDF não venceu por uma
+    anonimização. Qualquer dúvida é 404, igual a link inválido, sem dizer o motivo.
+    """
 
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -230,7 +235,12 @@ class ArquivoDoPdfView(APIView):
         # só entrega PDF de relatório, então a chave precisa ter o formato exato.
         if lido is None or not servicos.chave_e_de_pdf_do_relatorio(lido[0]):
             raise Http404("Link inválido ou expirado.")
-        chave, nome, hash_esperado = lido
+        chave, nome, hash_esperado, id_usuario = lido
+        # O id veio de um token assinado por esta API, então pode virar o ator, como o do JWT. Vale
+        # só na transação desta requisição (ATOMIC_REQUESTS). Sem ator o RLS esconderia tudo.
+        contexto.definir_ator(id_usuario)
+        if not servicos.pdf_pode_ser_baixado(chave):
+            raise Http404("Link inválido ou expirado.")
         # Link válido e arquivo que não pode ser entregue (sumiu ou não é o que foi gerado): não
         # é link inválido, então não é 404, e sim 503.
         conteudo = servicos.ler_arquivo_do_pdf(chave, hash_esperado)

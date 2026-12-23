@@ -23,6 +23,10 @@ Como o receptor roda:
   treinamento mudam sem ela subir. Se o conteúdo volta a um estado que já teve PDF,
   sai outro PDF e o sinal sai de novo. Ler o PDF sem nada ter mudado não grava nem avisa.
 
+Entre o sinal e o envio de verdade alguém do atendimento pode ser anonimizado, e aí o PDF vence:
+``servicos.ler_pdf`` recusa com ``NotFound``. Quem envia deve chamar ``ler_pdf`` na hora do envio,
+nunca guardar os bytes para depois, e na recusa usar ``servicos.pdf_mais_recente``.
+
 Argumentos: ``id_relatorio_pdf`` (int, a FK de envio_comunicacao), ``id_atendimento`` (UUID) e
 ``versao`` (int). Para ler o arquivo, use ``servicos.ler_pdf(id_relatorio_pdf)``.
 """

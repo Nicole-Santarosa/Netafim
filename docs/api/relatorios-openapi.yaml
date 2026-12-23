@@ -282,6 +282,15 @@ paths:
           repetir a chamada não resolve até o arquivo ser restaurado no servidor. O aparelho não
           deve repetir a chamada em laço; basta avisar que o PDF está indisponível e deixar o
           usuário tentar de novo mais tarde.
+
+        Depois da anonimização do cliente, de um especialista ou de um assinante, o PDF gerado
+        antes dela não é mais entregue. Esta rota gera outro, com "Cliente anonimizado",
+        "Fazenda anonimizada" ou "Usuário anonimizado" no lugar dos nomes e um aviso no lugar do
+        desenho da assinatura do titular. Quem não pode gerar recebe 409 `pdf_em_geracao`, nunca o
+        PDF antigo. É pseudonimização, não anonimização completa: textos livres, cidade e fotos
+        continuam no PDF. Se a anonimização terminar durante a geração, a resposta é 409
+        `pdf_em_geracao` e a chamada seguinte gera o PDF certo. O aparelho não deve reaproveitar um
+        PDF baixado antes.
       responses:
         '200':
           description: PDF disponível.
@@ -313,16 +322,20 @@ paths:
       description: |-
         É a `url` devolvida por `GET .../relatorio/pdf`; o aparelho não monta este endereço. Não
         usa JWT: o `token` assinado pelo servidor é a credencial, como numa URL pré-assinada, e
-        vale até `expira_em`. Quando o Object Storage definitivo for escolhido (ADR-004), a `url`
-        pode passar a apontar direto para o provedor, sem mudar `GET .../relatorio/pdf`.
+        vale até `expira_em`. O token guarda quem pediu o link, e a cada download o servidor
+        confere se essa pessoa ainda vê o atendimento e se o PDF não venceu por uma anonimização.
+        Quando o Object Storage definitivo for escolhido (ADR-004), a `url` só pode apontar direto
+        para o provedor se ele permitir recusar um PDF vencido.
 
         - 404 se o token é inválido, foi alterado ou expirou: peça um link novo. A rota só entrega
           PDF de relatório; um token com a chave de qualquer outro arquivo também recebe 404.
+        - 404 também se quem pediu o link perdeu o acesso ao atendimento ou teve a conta inativada,
+          ou se o PDF foi gerado antes de uma anonimização. A resposta é a mesma de link inválido.
         - 503 `pdf_indisponivel` se o token é válido, mas o arquivo não está no armazenamento ou o
           SHA-256 do conteúdo não bate com o `hash_arquivo` gravado: o link só vale se o hash do
           arquivo bate com o gravado, e nenhum byte é entregue. O PDF não é refeito, então o
-          aparelho não deve repetir a chamada em laço. O token emitido antes de o hash entrar no
-          link recebe 404.
+          aparelho não deve repetir a chamada em laço. O token emitido antes de o hash ou quem
+          pediu entrarem no link recebe 404.
       security: []
       parameters:
       - name: token
@@ -1011,7 +1024,7 @@ x-decisoes:
   - 'Leitura incremental: fica fora da v1. `sync_seq` continua só interno e as respostas não o devolvem.'
   - 'Catálogo de tipos de treinamento: vem por rota própria (`GET /api/v1/tipos-treinamento`), no mesmo padrão de `/culturas` e `/problemas`, e não pela sincronização. O aplicativo busca ao entrar e ao abrir o relatório e guarda uma cópia no aparelho; sem rede, usa a cópia. Sem cópia e sem rede, o relatório de Treinamento não avança.'
   - 'Tipos de treinamento: conjunto único em `atendimento_tipo_treinamento` (decisão do grupo). A abertura grava os solicitados (contrato de atendimentos) e o relatório ajusta pelo `tipos_treinamento` do `PUT`, antes de finalizar. O que estiver gravado na finalização vale como ministrado; a lista original só fica registrada pela exclusão lógica. Trocar o conjunto num relatório em rascunho exclui as assinaturas ativas do atendimento, que precisam ser refeitas; reenviar o mesmo conjunto não invalida nada.'
-  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão e conteúdo mostrado, em `relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`, com `-2`, `-3` e assim por diante quando o conteúdo volta a um estado que já teve PDF. A versão só sobe com mudança de texto; mudança nos especialistas, nas assinaturas ou nos tipos gera um PDF novo da mesma versão sem apagar o anterior. Cliente e fazenda não entram na impressão e o nome no PDF depende de quem o gera. A assinatura registrada em relatório finalizado também gera o PDF. O Cliente Admin recebe 409 `pdf_em_geracao` se o PDF atual ainda não foi gerado, até um operador pedir. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
+  - 'PDF do relatório: gerado pelo servidor quando o relatório está finalizado e todos os arquivos das evidências chegaram; um por versão e conteúdo mostrado, em `relatorios/{id_atendimento}/v{versao}-{impressao}.pdf`, com `-2`, `-3` e assim por diante quando o conteúdo volta a um estado que já teve PDF, e com `-a{marca}` depois da impressão quando há anonimização: o PDF só vale enquanto essa marca é igual à atual. A versão só sobe com mudança de texto; mudança nos especialistas, nas assinaturas ou nos tipos gera um PDF novo da mesma versão sem apagar o anterior. Cliente e fazenda não entram na impressão e o nome no PDF depende de quem o gera. A assinatura registrada em relatório finalizado também gera o PDF. O Cliente Admin recebe 409 `pdf_em_geracao` se o PDF atual ainda não foi gerado, até um operador pedir. Se uma edição administrativa exige nova assinatura segue em aberto (pendência 8 do MER/DER). As fotos entram reduzidas, para o PDF caber num e-mail. O envio ao cliente (`envio_comunicacao`) usa o `id_relatorio_pdf` e se liga pelo sinal `pdf_do_relatorio_gerado` (`backend/apps/relatorios/sinais.py`).'
 x-decisoes-em-aberto:
   - 'Antivírus (`varredura_status`): depende da escolha do armazenamento.'
   - 'Validade do link do PDF: 15 minutos por padrão (`RELATORIO_PDF_LINK_MINUTOS` no servidor), a confirmar com o grupo.'

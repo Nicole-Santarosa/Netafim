@@ -59,10 +59,14 @@ def apagar(chave: str) -> None:
 
 # ------------------------------------------------------------------ link temporário
 # Enquanto o arquivo fica numa pasta local, o link temporário é uma rota da própria API com um
-# token assinado pela SECRET_KEY (chave, nome do arquivo, hash esperado e hora de emissão). O
-# hash vai no token porque a rota do download não consulta o banco: é com ele que ela confere
-# que o arquivo entregue é o que foi gerado. Com o Object Storage definitivo, estas duas
-# funções passam a devolver a URL pré-assinada do provedor.
+# token assinado pela SECRET_KEY (chave, nome do arquivo, hash esperado, quem pediu e hora de
+# emissão). O hash é o que a rota do download confere contra o arquivo. Quem pediu vai no token
+# porque a rota não tem login: é com esse usuário que ela pergunta ao banco, na hora do download,
+# se o atendimento ainda está visível e se o PDF não venceu por uma anonimização.
+#
+# Atenção para quando o Object Storage definitivo for escolhido: uma URL pré-assinada do provedor
+# não passa pela API e entregaria um PDF vencido até expirar. O download precisa continuar passando
+# por aqui, ou a URL precisa ser revogada na anonimização.
 _SAL_DO_LINK = "relatorios.link-temporario"
 
 
@@ -70,26 +74,26 @@ def validade_do_link() -> timedelta:
     return timedelta(minutes=settings.RELATORIO_PDF_LINK_MINUTOS)
 
 
-def token_do_link(chave: str, nome_arquivo: str, hash_arquivo: str) -> str:
-    """Token do link: chave, nome do arquivo e o SHA-256 que o conteúdo precisa ter."""
-    dados = {"chave": chave, "nome": nome_arquivo, "hash": hash_arquivo}
+def token_do_link(chave: str, nome_arquivo: str, hash_arquivo: str, id_usuario: int) -> str:
+    """Token do link: chave, nome do arquivo, o SHA-256 que o conteúdo precisa ter e quem pediu."""
+    dados = {"chave": chave, "nome": nome_arquivo, "hash": hash_arquivo, "ator": id_usuario}
     return signing.dumps(dados, salt=_SAL_DO_LINK)
 
 
-def ler_token_do_link(token: str) -> tuple[str, str, str] | None:
-    """Chave, nome e hash de um token ainda válido.
+def ler_token_do_link(token: str) -> tuple[str, str, str, int] | None:
+    """Chave, nome, hash e id de quem pediu, de um token ainda válido.
 
-    Devolve ``None`` se o token expirou, foi alterado ou não traz o hash. Token sem hash é o de um
-    link emitido antes de o hash entrar no payload: aceitá-lo entregaria o arquivo sem conferir a
-    integridade, então ele é tratado como inválido e o aparelho pede um link novo.
+    Devolve ``None`` se o token expirou, foi alterado ou não traz o hash ou quem pediu. Token sem
+    um dos dois é o de um link emitido antes de eles entrarem no payload: aceitá-lo entregaria o
+    arquivo sem conferir a integridade ou o acesso, então o aparelho precisa pedir um link novo.
     """
     try:
         dados = signing.loads(token, salt=_SAL_DO_LINK, max_age=validade_do_link())
     except signing.BadSignature:  # inclui SignatureExpired
         return None
-    if "hash" not in dados:
+    if "hash" not in dados or not isinstance(dados.get("ator"), int):
         return None
-    return dados["chave"], dados["nome"], dados["hash"]
+    return dados["chave"], dados["nome"], dados["hash"], dados["ator"]
 
 
 def expiracao_do_link(agora: datetime) -> datetime:
