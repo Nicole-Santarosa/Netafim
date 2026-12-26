@@ -130,3 +130,20 @@ class TipoTreinamentoSerializer(serializers.Serializer):
 
     id_tipo_treinamento = serializers.IntegerField(read_only=True)
     nome = serializers.CharField(read_only=True)
+
+
+class RelatorioPdfSerializer(serializers.Serializer):
+    """Metadados do PDF da versão atual e o link temporário de download (RelatorioPdf)."""
+
+    versao = serializers.IntegerField(read_only=True)
+    hash_arquivo = serializers.CharField(read_only=True)
+    tamanho_bytes = serializers.IntegerField(read_only=True)
+    data_geracao = serializers.DateTimeField(read_only=True)
+    url = serializers.URLField(read_only=True)
+    expira_em = serializers.DateTimeField(read_only=True)
+
+    def to_representation(self, instance):
+        dados = super().to_representation(instance)
+        # char(64) no banco: sem espaço sobrando, para bater com o padrão do contrato.
+        dados["hash_arquivo"] = dados["hash_arquivo"].strip()
+        return dados

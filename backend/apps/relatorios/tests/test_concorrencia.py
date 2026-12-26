@@ -12,6 +12,15 @@ import time
 import pytest
 from django.db import connections
 
+from apps.relatorios import pdf
+from apps.relatorios.tests.test_pdf_relatorio import (
+    FOTO as FOTO_REAL,
+)
+from apps.relatorios.tests.test_pdf_relatorio import (
+    finalizar,
+    preencher,
+    url_pdf,
+)
 from apps.relatorios.tests.test_relatorio_api import (
     FOTO,
     PNG,
@@ -20,6 +29,7 @@ from apps.relatorios.tests.test_relatorio_api import (
     enviar_arquivo,
     metadados_foto,
 )
+from apps.relatorios.tests.test_responsavel import atualizar
 
 
 def ao_mesmo_tempo(banco_sql, tabela, *chamadas):
@@ -158,3 +168,117 @@ def test_limpeza_de_um_envio_que_falhou_nao_apaga_o_arquivo_do_outro(
     chave, situacao = banco_sql.um("select storage_key, status_upload from evidencia")
     assert situacao == "enviado"
     assert (_armazenamento_temporario / chave).read_bytes() == FOTO
+
+
+# --------------------------------------------------------------------------- ordem das travas
+# Quem salva ou finaliza trava a linha do relatório; quem gera o PDF usa a trava do relatório e, ao
+# inserir em relatorio_pdf, precisa da mesma linha por causa da chave estrangeira. Se cada fluxo
+# pegar as duas numa ordem, um espera o outro e o PostgreSQL derruba uma das requisições.
+def _preparar_leitura(como, tecnico, netafim_admin, atendimento, banco_sql):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    finalizado = finalizar(api, atendimento)
+    # O nome novo muda o que o PDF mostra sem passar pela API: a próxima leitura gera outro.
+    banco_sql.executar(
+        "update usuario set nome = 'Nome corrigido' where id_usuario = %s", tecnico.pk
+    )
+    return finalizado, lambda: api.get(url_pdf(atendimento)), 200
+
+
+def _preparar_assinatura(como, tecnico, netafim_admin, atendimento, banco_sql):
+    api = como(tecnico)
+    preencher(api, atendimento, tecnico)
+    admin_api = como(netafim_admin)
+    # A versão nova libera outra assinatura do cliente (o banco aceita uma ativa por versão).
+    alterado = atualizar(
+        admin_api, atendimento, finalizar(api, atendimento), conclusao_visita="Segunda visita"
+    )
+    assert alterado.status_code == 200, alterado.data
+    return alterado, lambda: assinar(admin_api, atendimento, "cliente")[0], 201
+
+
+def _preparar_arquivo(como, tecnico, netafim_admin, atendimento, banco_sql):
+    api = como(tecnico)
+    id_evidencia = preencher(api, atendimento, tecnico, enviar_foto=False)
+    finalizado = finalizar(api, atendimento)
+    return finalizado, lambda: enviar_arquivo(api, id_evidencia, FOTO_REAL), 200
+
+
+@pytest.mark.parametrize("quem_trava_o_relatorio", ["salvar", "finalizar"])
+@pytest.mark.parametrize(
+    "preparar",
+    [_preparar_leitura, _preparar_assinatura, _preparar_arquivo],
+    ids=["leitura", "assinatura", "arquivo"],
+)
+def test_gerar_o_pdf_e_alterar_o_relatorio_ao_mesmo_tempo_nao_trava(
+    como,
+    tecnico,
+    netafim_admin,
+    atendimento,
+    banco_sql,
+    monkeypatch,
+    caplog,
+    preparar,
+    quem_trava_o_relatorio,
+):
+    relatorio, gerar, esperado = preparar(como, tecnico, netafim_admin, atendimento, banco_sql)
+    api_que_altera = como(netafim_admin)
+    api_que_altera.raise_request_exception = False
+
+    def alterar():
+        if quem_trava_o_relatorio == "salvar":
+            return atualizar(
+                api_que_altera, atendimento, relatorio, conclusao_visita="Texto novo do admin"
+            )
+        return api_que_altera.post(f"/api/v1/atendimentos/{atendimento}/relatorio/finalizar")
+
+    # A geração para dentro do desenho do PDF, já com a trava dele e antes do insert, até a outra
+    # requisição ficar esperando uma trava. Assim a corrida acontece sempre na mesma ordem.
+    gerando, pode_inserir = threading.Event(), threading.Event()
+    montar_original = pdf.montar_pdf
+
+    def montar_e_esperar(dados, ler_arquivo):
+        conteudo = montar_original(dados, ler_arquivo)
+        if not gerando.is_set():
+            gerando.set()
+            assert pode_inserir.wait(timeout=20)
+        return conteudo
+
+    monkeypatch.setattr(pdf, "montar_pdf", montar_e_esperar)
+    respostas = {}
+
+    def executar(nome, chamada):
+        try:
+            respostas[nome] = chamada()
+        except BaseException as erro:  # devolvido ao teste, que falha com ele
+            respostas[nome] = erro
+        finally:
+            connections.close_all()
+
+    threads = [
+        threading.Thread(target=executar, args=("gerar", gerar)),
+        threading.Thread(target=executar, args=("alterar", alterar)),
+    ]
+    try:
+        threads[0].start()
+        assert gerando.wait(timeout=20), respostas
+        threads[1].start()
+        limite = time.monotonic() + 15
+        while not banco_sql.um(
+            "select count(*) from pg_locks l join pg_database d on d.oid = l.database"
+            " where d.datname = current_database() and not l.granted"
+        ):
+            assert time.monotonic() < limite, f"a alteração não chegou a esperar: {respostas}"
+            time.sleep(0.02)
+    finally:
+        pode_inserir.set()
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join(timeout=30)
+
+    assert not any(thread.is_alive() for thread in threads)
+    assert "deadlock detected" not in caplog.text
+    assert {nome: getattr(r, "status_code", r) for nome, r in respostas.items()} == {
+        "gerar": esperado,
+        "alterar": 200,
+    }
