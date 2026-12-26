@@ -253,6 +253,38 @@ def test_media_e_nps_consideram_respostas_do_ano_e_nps_ignora_pesquisas_pendente
     assert dados["nps"] == 0
 
 
+def test_pesquisa_de_atendimento_excluido_nao_altera_satisfacao_nem_nps(
+    banco_sql, como, cliente, cliente_admin, cliente_usuario
+):
+    _, inicio, _ = _periodo_ano_atual()
+    data_abertura = inicio + timedelta(days=1)
+    data_resposta = inicio + timedelta(days=3)
+    atendimentos = [
+        _criar_atendimento(banco_sql, cliente_usuario, cliente, data_abertura=data_abertura),
+        _criar_atendimento(banco_sql, cliente_usuario, cliente, data_abertura=data_abertura),
+        _criar_atendimento(
+            banco_sql,
+            cliente_usuario,
+            cliente,
+            data_abertura=data_abertura,
+            deletado_em=inicio + timedelta(days=2),
+        ),
+    ]
+    for id_atendimento, nota in zip(atendimentos, (10, 6, 0), strict=True):
+        banco_sql.executar(
+            "insert into pesquisa_satisfacao "
+            "(id_atendimento, nota_geral, data_resposta) values (%s, %s, %s)",
+            id_atendimento,
+            nota,
+            data_resposta,
+        )
+
+    dados = como(cliente_admin).get(URL).data
+
+    assert dados["satisfacao_media"] == pytest.approx(8)
+    assert dados["nps"] == 0
+
+
 def test_motivo_mais_recorrente_exclui_cancelados_deletados_e_empates_sao_nulos(
     banco_sql, como, cliente, cliente_admin, cliente_usuario
 ):

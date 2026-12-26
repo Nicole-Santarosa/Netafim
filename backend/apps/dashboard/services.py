@@ -103,11 +103,15 @@ def montar_resumo_gerencial() -> dict:
     ).aggregate(media=Avg(duracao))["media"]
     sla_horas = None if sla_timedelta is None else sla_timedelta.total_seconds() / 3600
 
+    atendimentos_nao_excluidos = Atendimento.objects.filter(deletado_em__isnull=True).values(
+        "id_atendimento"
+    )
     pesquisas_respondidas = PesquisaSatisfacao.objects.filter(
         data_resposta__gte=inicio,
         data_resposta__lt=fim,
         data_resposta__isnull=False,
         nota_geral__isnull=False,
+        id_atendimento__in=Subquery(atendimentos_nao_excluidos),
     )
     pesquisa_agregada = pesquisas_respondidas.aggregate(
         media=Avg("nota_geral"),
