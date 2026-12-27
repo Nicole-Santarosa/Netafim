@@ -2,7 +2,7 @@
 
 - **Status:** Aceito.
 - **Data da decisão:** setembro/2026 (Documento de Requisitos).
-- **Última revisão:** 17/12/2026.
+- **Última revisão:** 27/12/2026.
 - **Escopo:** persistência local do aplicativo Android e sua integração com a sincronização.
 
 ## Contexto
@@ -88,15 +88,17 @@ O banco local deve persistir os dados necessários à operação offline, respei
 
 Arquivos binários (fotos, vídeos, assinaturas e anexos) devem permanecer no armazenamento privado do aplicativo. O Room guarda os caminhos/referências e metadados necessários, sem tratar o conteúdo binário como substituto de uma referência persistente. O arquivo deve continuar recuperável após falhas de rede e reinício do aplicativo.
 
-A documentação técnica de 11/12/2026 ainda registra como pendentes de comprovação a persistência Room de relatório/assinaturas e a persistência do caminho local das evidências; a integração definitiva de evidências depende do fechamento da issue #57 e dos contratos entre backend, interface, HTTP e persistência. Esta ADR não declara esses itens concluídos.
+O PR #98 grava os rascunhos, os participantes, as assinaturas, os tipos de treinamento e as referências de evidências na mesma transação. A implementação Room fica no módulo `:app`. O formulário mantém o contrato de repositório e a recuperação por atendimento.
+
+O contrato de evidências foi definido nos PRs #57 e #85 e implementado no servidor pelo #86. A integração da fila, a verificação dos bytes e a retenção de arquivos permanecem na próxima entrega.
 
 ## Migrações
 
-Migrations Room devem preservar os dados existentes. O plano original previa a migração Room 7 → 8 para o catálogo de problemas e para classificar operações de abertura pendentes incompatíveis com as regras de validação atuais; essa migração está implementada nesta branch.
+A migração 7 → 8 do #87 está integrada à `main`. A migração 8 → 9 do #98 adiciona quatro tabelas e a coluna opcional `EVIDENCIA_SYNC.caminhoLocal`. As duas preservam os registros existentes.
 
 A regra especificada é preservar atendimento, operação, payload e UUID, marcar a operação incompatível com erro e registrar diagnóstico explicativo, sem inventar campos ausentes nem reenviar automaticamente até que os dados sejam corrigidos.
 
-**Estado na branch `feature/p4-abertura-offline`, em 17/12/2026:** `MIGRATION_7_8` cria as tabelas de categorias e subcategorias, seus índices e a chave estrangeira, sem recriar as tabelas existentes. A migração examina aberturas pendentes e em processamento e classifica como `ERRO` os payloads incompatíveis com o contrato atual, preservando o UUID, proprietário, payload, tentativas e vínculo com o atendimento. O callback recupera para pendente somente as operações que não foram classificadas como incompatíveis. `AtendimentoAberturaMigrationTest` passou na execução instrumentada desta revisão; a suíte completa do app também passou (134 testes, 0 falhas).
+**Histórico na branch `feature/p4-abertura-offline`, em 17/12/2026:** `MIGRATION_7_8` cria as tabelas de categorias e subcategorias, seus índices e a chave estrangeira, sem recriar as tabelas existentes. A migração examina aberturas pendentes e em processamento e classifica como `ERRO` os payloads incompatíveis com o contrato atual, preservando o UUID, proprietário, payload, tentativas e vínculo com o atendimento. O callback recupera para pendente somente as operações que não foram classificadas como incompatíveis. `AtendimentoAberturaMigrationTest` passou na execução instrumentada desta revisão; a suíte completa do app também passou (134 testes, 0 falhas).
 
 O aplicativo implementa a tela **Corrigir abertura** e o botão correspondente nos detalhes do atendimento para aberturas incompatíveis corrigíveis. O protótipo original consultado inclui uma tela genérica **Edição de atendimento**, mas não representa especificamente a tela nem o botão **Corrigir abertura** nos detalhes; a implementação desenvolve essa funcionalidade além da representação visual original.
 
@@ -118,17 +120,11 @@ O aplicativo implementa a tela **Corrigir abertura** e o botão correspondente n
 - Arquivos locais exigem gerenciamento de ciclo de vida, integridade e política de remoção alinhada ao contrato de upload.
 - Isolamento por usuário deve ser preservado nas consultas locais, na fila e na troca de sessão.
 
-## Estado atual e pontos ainda não comprovados
+## Estado da integração
 
-A revisão do código na branch `feature/p4-abertura-offline` confirmou a migration Room 7 → 8, as tabelas de categorias e subcategorias, a consulta offline e a classificação de aberturas antigas incompatíveis. A interface e o mapeamento de campos do formulário continuam sob responsabilidade de P3.
-
-Permanecem como itens de implementação/validação ou dependências, conforme as fontes:
-
-1. **Validado nesta revisão:** regressão instrumentada de PUSH/PULL, conflitos, retry, tombstones, cursor e isolamento entre usuários; 134 testes passaram em `:app:connectedDebugAndroidTest` no Moto G60, Android 12.
-2. Mapeamento dos novos campos no formulário e na tela de abertura, sob responsabilidade de P3; a camada local deste PR valida e persiste os campos recebidos.
-3. Persistência Room de relatórios, respostas condicionais, tipos de treinamento, evidências e assinaturas, no segundo PR.
-4. Persistência do caminho privado dos arquivos de evidência e fechamento da issue #57.
-5. Definição do contrato dos tipos de treinamento e respectiva exposição pela API, pendente de P1/P2; o schema SQL atual não distingue tipos `solicitados` de `ministrados`.
+- **Main:** o #87 entrega o Room 8 e a classificação das aberturas antigas. O #92 fornece o catálogo de treinamento e o #94 define a confirmação e a recuperação dos rascunhos. O #96 gera o PDF no servidor.
+- **PR #98:** o Room 9 recupera a seleção local por atendimento, inclusive antes de existir um rascunho. Uma tela só atualiza um relatório existente depois de recuperar ou gravar a revisão correspondente.
+- **Integrações pendentes:** a abertura e o PULL ainda precisam fornecer os tipos. O envio e a confirmação remota do relatório dependem da comunicação HTTP. O fluxo definitivo dos arquivos depende da próxima entrega de evidências.
 
 A existência de implementação em uma branch, contrato ou plano não equivale a merge, execução de testes, implantação ou validação no ambiente compartilhado. Esses estados devem continuar sendo registrados separadamente.
 
@@ -152,4 +148,4 @@ A existência de implementação em uma branch, contrato ou plano não equivale 
 
 ---
 
-**Nota de revisão:** esta revisão descreve o estado do código e os testes executados na branch em 17/12/2026. As pendências listadas não foram implementadas; a execução local não equivale à integração na `main` nem à validação no ambiente compartilhado.
+**Histórico:** a validação do Room 8 em 17/12/2026 registrou 134 testes instrumentados no Moto G60 com Android 12. A evidência do Room 9 acompanha o PR #98.

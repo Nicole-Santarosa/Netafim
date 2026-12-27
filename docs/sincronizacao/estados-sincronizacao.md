@@ -1,9 +1,9 @@
 # Estados de sincronização
 
 > **Escopo:** estados locais do aplicativo Android/Room e estados das operações da fila.  
-> **Referência de implementação:** branch `feature/p4-abertura-offline`, conforme os arquivos revistos em 17/12/2026.
+> **Referência de implementação:** Room 8 na `main` e alterações do PR #98 para o Room 9.
 >
-> **Última revisão documental:** 16/12/2026.
+> **Última revisão documental:** 27/12/2026.
 >
 > Este documento descreve os estados que já possuem representação no código Android. Ele não define nem substitui a máquina de estados de negócio do atendimento, controlada pelo backend e pelo banco central.
 
@@ -154,9 +154,17 @@ Falha de transporte não equivale a `rejeitado`:
 
 O contador `tentativas` da fila conta as devoluções de `em_processamento` para `pendente` feitas pelo coordenador (`devolverParaPendente`, que soma 1 no mesmo `UPDATE`). A recuperação feita ao abrir o banco também volta a operação para `pendente`, mas não soma tentativa. A política exata de backoff, limites, retomada e classificação de falhas deve seguir o coordenador de sincronização e a documentação técnica vigente, sem inventar novos valores de estado.
 
-## 11. Escopo e limitações conhecidas
+## 11. Estados de relatórios e evidências
 
-O modelo local consultado cobre o atendimento e a fila de operações. A representação da fila inclui `entidade` e admite outros tipos, mas isso não comprova que todas as entidades (como evidências, relatórios ou agendamentos) estejam integradas ao mesmo contrato de sincronização.
+O PR #98 grava `RASCUNHO` em `statusServidor` e `LOCAL` em `statusSincronizacao` ao criar um relatório. Uma edição de conteúdo sincronizado retorna a `LOCAL`. O servidor precisa confirmar a finalização para que o aplicativo grave `FINALIZADO`. A edição local de conteúdo finalizado é bloqueada. A exceção administrativa depende da autorização do servidor.
+
+`PENDENTE_ENVIO`, `EM_PROCESSAMENTO`, `ERRO`, `SINCRONIZADO` e `CONFLITO` existem na modelagem do relatório. O fluxo HTTP que aplica esses resultados permanece pendente. Assinaturas locais podem ser invalidadas por uma mudança de conteúdo, especialistas ou tipos. Uma troca real do conjunto de tipos marca as associações alteradas com `alteradoLocalmente = true`.
+
+Tombstones e a reconciliação após full-PULL completo só removem a cópia sincronizada do proprietário. A remoção exige ausência de operações e conflitos, relatório sincronizado, assinaturas sincronizadas, associações sem alterações e evidências com registro confirmado e upload enviado. A aplicação remove dependentes e atendimento na mesma transação. A ausência no full-PULL indica perda de visibilidade local.
+
+O PULL atual considera o `sync_seq` do atendimento. O alinhamento do #91 prevê selecionar e paginar pelo maior `sync_seq` do atendimento e de suas associações de treinamento, inclusive exclusões lógicas. A versão de negócio do atendimento permanece independente. Essa alteração depende do contrato de detalhe e PULL.
+
+O PUSH v1 processa atendimentos. O [contrato de relatório](../api/relatorios-openapi.yaml) define rotas próprias para relatório, assinaturas e evidências. A confirmação dos metadados e o estado do upload têm controles independentes.
 
 Também não se deve inferir que:
 
