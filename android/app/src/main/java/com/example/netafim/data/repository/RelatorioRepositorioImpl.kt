@@ -27,6 +27,8 @@ import com.example.netafim.feature.relatorio.model.TipoAtendimento
 import com.example.netafim.feature.relatorio.model.TipoEvidencia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,94 +51,147 @@ class RelatorioRepositorioImpl(
     private val atendimentoDao = banco.atendimentoDao()
     private val tipoTreinamentoDao = banco.atendimentoTipoTreinamentoLocalDao()
 
-    override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> = salvarRelatorio(rascunho)
+    // Cada tela recebe seu próprio repositório. Só ela conhece a última revisão que conseguiu ler ou gravar.
+    private val acesso = Mutex()
+    private val revisoes = mutableMapOf<Pair<Int, String>, Long>()
 
-    override suspend fun salvarRelatorio(rascunho: RelatorioRascunho): Result<Unit> {
+    override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> =
+        salvar(rascunho, completo = false)
+
+    override suspend fun salvarRelatorio(rascunho: RelatorioRascunho): Result<Unit> =
+        salvar(rascunho, completo = true)
+
+    private suspend fun salvar(rascunho: RelatorioRascunho, completo: Boolean): Result<Unit> {
         return try {
             val usuarioDonoId = usuarioDonoIdAtual()
                 ?.takeIf { it > 0 }
                 ?: throw IllegalStateException("Não há um usuário ativo para salvar o relatório.")
             validarRascunho(rascunho)
-            validarNovasAssinaturas(rascunho)
-
-            val arquivosAntigos = banco.withTransaction {
-                val atendimento = atendimentoDao.buscarPorId(usuarioDonoId, rascunho.idAtendimento)
-                    ?: throw IllegalStateException("O atendimento não está salvo neste aparelho.")
-                val existente = relatorioDao.buscarPorAtendimento(usuarioDonoId, rascunho.idAtendimento)
-                if (existente != null && rascunho.idRelatorio.isNotBlank()) {
-                    check(existente.idRelatorio == rascunho.idRelatorio) {
-                        "O atendimento já possui outro identificador local de relatório."
-                    }
+            if (completo && rascunho.motivo == MotivoAtendimento.TREINAMENTO) {
+                require(rascunho.tiposTreinamentoIds.isNotEmpty() && rascunho.tiposTreinamentoConfirmados) {
+                    "Selecione e confirme os tipos de treinamento antes de salvar o relatório."
                 }
-
-                val idRelatorio = existente?.idRelatorio ?: gerarOuValidarId(rascunho.idRelatorio)
-                val colisao = relatorioDao.buscarPorId(usuarioDonoId, idRelatorio)
-                check(colisao == null || colisao.idAtendimento == rascunho.idAtendimento) {
-                    "O identificador do relatório já pertence a outro atendimento."
-                }
-
-                val dadosJson = codificarDados(rascunho, atendimento)
-                val especialistasAtuais = existente?.let {
-                    especialistaDao.listarDoRelatorio(usuarioDonoId, idRelatorio)
-                }.orEmpty()
-                val especialistasNovos = rascunho.especialistas
-                    .map { it.paraEntidade(usuarioDonoId, idRelatorio) }
-                    .sortedWith(compareBy({ it.papel }, { it.idEspecialista }))
-                val tiposAtuais = tipoTreinamentoDao.listar(usuarioDonoId, rascunho.idAtendimento)
-                val tiposAtivos = tiposAtuais.filter { it.ativo }.map { it.idTipoTreinamento }.toSet()
-                val conteudoAlterado = existente != null &&
-                    (existente.dadosJson != dadosJson || especialistasAtuais != especialistasNovos ||
-                        tiposAtivos != rascunho.tiposTreinamentoIds)
-                val agora = relogio()
-
-                val registro = RelatorioLocalEntity(
-                    usuarioDonoId = usuarioDonoId,
-                    idRelatorio = idRelatorio,
-                    idAtendimento = rascunho.idAtendimento,
-                    dadosJson = dadosJson,
-                    statusServidor = existente?.statusServidor ?: StatusServidorRelatorio.RASCUNHO,
-                    statusSincronizacao = if (conteudoAlterado &&
-                        existente?.statusSincronizacao == StatusSincronizacaoRelatorio.SINCRONIZADO
-                    ) {
-                        StatusSincronizacaoRelatorio.LOCAL
-                    } else existente?.statusSincronizacao ?: StatusSincronizacaoRelatorio.LOCAL,
-                    versaoBase = existente?.versaoBase,
-                    syncSeqServidor = existente?.syncSeqServidor,
-                    dataCriacaoLocal = existente?.dataCriacaoLocal ?: agora,
-                    dataAtualizacaoLocal = agora,
-                )
-                if (existente == null) {
-                    relatorioDao.inserir(registro)
-                } else {
-                    check(relatorioDao.atualizar(registro) == 1) {
-                        "Não foi possível atualizar o rascunho local."
-                    }
-                }
-
-                salvarEvidenciasLocais(usuarioDonoId, rascunho)
-                salvarTiposTreinamento(usuarioDonoId, rascunho, tiposAtuais, agora)
-
-                if (especialistasAtuais != especialistasNovos) {
-                    especialistaDao.removerDoRelatorio(usuarioDonoId, idRelatorio)
-                    if (especialistasNovos.isNotEmpty()) {
-                        especialistaDao.inserirTodos(especialistasNovos)
-                    }
-                }
-
-                salvarAssinaturas(
-                    usuarioDonoId = usuarioDonoId,
-                    rascunho = rascunho,
-                    conteudoAlterado = conteudoAlterado,
-                )
             }
-
-            withContext(Dispatchers.IO) { removerArquivosSubstituidos(arquivosAntigos) }
+            validarNovasAssinaturas(rascunho)
+            acesso.withLock { gravarNaSessao(usuarioDonoId, rascunho, completo) }
             Result.success(Unit)
         } catch (erro: CancellationException) {
             throw erro
         } catch (erro: Exception) {
             Result.failure(erro)
         }
+    }
+
+    private suspend fun gravarNaSessao(usuarioDonoId: Int, rascunho: RelatorioRascunho, completo: Boolean) {
+        val chave = usuarioDonoId to rascunho.idAtendimento
+        val (revisao, arquivosAntigos) = banco.withTransaction {
+            conferirSessao(usuarioDonoId)
+            val atendimento = atendimentoDao.buscarPorId(usuarioDonoId, rascunho.idAtendimento)
+                ?: throw IllegalStateException("O atendimento não está salvo neste aparelho.")
+            val existente = relatorioDao.buscarPorAtendimento(usuarioDonoId, rascunho.idAtendimento)
+            // Até um UUID coincidente pode vir de uma tela cuja leitura falhou.
+            check(existente?.dataAtualizacaoLocal == revisoes[chave] &&
+                (existente == null || existente.idRelatorio == rascunho.idRelatorio)
+            ) {
+                "Recupere o rascunho salvo antes de gravar o relatório. Os dados existentes foram preservados."
+            }
+            validarVinculos(rascunho, atendimento, usuarioDonoId)
+
+            val idRelatorio = existente?.idRelatorio ?: gerarOuValidarId(rascunho.idRelatorio)
+            val colisao = relatorioDao.buscarPorId(usuarioDonoId, idRelatorio)
+            check(colisao == null || colisao.idAtendimento == rascunho.idAtendimento) {
+                "O identificador do relatório já pertence a outro atendimento."
+            }
+
+            val dadosJson = codificarDados(rascunho, atendimento)
+            val especialistasAtuais = existente?.let {
+                especialistaDao.listarDoRelatorio(usuarioDonoId, idRelatorio)
+            }.orEmpty()
+            val especialistasNovos = rascunho.especialistas
+                .map { it.paraEntidade(usuarioDonoId, idRelatorio) }
+                .sortedWith(compareBy({ it.papel }, { it.idEspecialista }))
+            val tiposAtuais = tipoTreinamentoDao.listar(usuarioDonoId, rascunho.idAtendimento)
+            val tiposAtivos = tiposAtuais.filter { it.ativo }.map { it.idTipoTreinamento }.toSet()
+            if (existente == null && tiposAtivos.isNotEmpty() && !rascunho.tiposTreinamentoConfirmados) {
+                check(rascunho.tiposTreinamentoIds == tiposAtivos) {
+                    "Recupere a seleção de treinamento do atendimento antes de gravar o relatório."
+                }
+            }
+            val conteudoAlterado = existente != null &&
+                (conteudoAssinado(existente.dadosJson) != conteudoAssinado(dadosJson) ||
+                    especialistasAtuais != especialistasNovos ||
+                    tiposAtivos != rascunho.tiposTreinamentoIds)
+            val assinaturas = assinaturaDao.listarPorAtendimento(usuarioDonoId, rascunho.idAtendimento)
+                .associateBy { it.tipoAssinante }
+            val entradas = listOf(rascunho.assinaturaEspecialista, rascunho.assinaturaCliente)
+            if (completo) {
+                entradas.filter { it.confirmada }.forEach { entrada ->
+                    val anterior = assinaturas[entrada.tipoAssinante]
+                    check(anterior?.caminhoImagemLocal != entrada.caminhoImagemLocal ||
+                        (!conteudoAlterado && anterior?.status != StatusAssinaturaLocal.INVALIDADA)
+                    ) { "O conteúdo foi alterado. Capture novamente as assinaturas invalidadas." }
+                }
+            }
+            if (existente?.statusServidor == StatusServidorRelatorio.FINALIZADO) {
+                val assinaturasAlteradas = entradas.any { entrada ->
+                    val atual = assinaturas[entrada.tipoAssinante]
+                    entrada.confirmada != (atual != null && atual.status != StatusAssinaturaLocal.INVALIDADA) ||
+                        (entrada.confirmada && entrada.caminhoImagemLocal != atual?.caminhoImagemLocal)
+                }
+                check(!conteudoAlterado && !assinaturasAlteradas) {
+                    "Relatório finalizado. A edição exige autorização do Administrador Netafim no servidor."
+                }
+                conferirSessao(usuarioDonoId)
+                return@withTransaction existente.dataAtualizacaoLocal to emptyList<String>()
+            }
+            // A revisão local avança inclusive em gravações no mesmo milissegundo.
+            val agora = maxOf(relogio(), (existente?.dataAtualizacaoLocal ?: 0L) + 1)
+
+            val registro = RelatorioLocalEntity(
+                usuarioDonoId = usuarioDonoId,
+                idRelatorio = idRelatorio,
+                idAtendimento = rascunho.idAtendimento,
+                dadosJson = dadosJson,
+                statusServidor = existente?.statusServidor ?: StatusServidorRelatorio.RASCUNHO,
+                statusSincronizacao = if (conteudoAlterado &&
+                    existente?.statusSincronizacao == StatusSincronizacaoRelatorio.SINCRONIZADO
+                ) {
+                    StatusSincronizacaoRelatorio.LOCAL
+                } else existente?.statusSincronizacao ?: StatusSincronizacaoRelatorio.LOCAL,
+                versaoBase = existente?.versaoBase,
+                syncSeqServidor = existente?.syncSeqServidor,
+                dataCriacaoLocal = existente?.dataCriacaoLocal ?: agora,
+                dataAtualizacaoLocal = agora,
+            )
+            if (existente == null) {
+                relatorioDao.inserir(registro)
+            } else {
+                check(relatorioDao.atualizar(registro) == 1) {
+                    "Não foi possível atualizar o rascunho local."
+                }
+            }
+
+            salvarEvidenciasLocais(usuarioDonoId, rascunho)
+            salvarTiposTreinamento(usuarioDonoId, rascunho, tiposAtuais, agora)
+
+            if (especialistasAtuais != especialistasNovos) {
+                especialistaDao.removerDoRelatorio(usuarioDonoId, idRelatorio)
+                if (especialistasNovos.isNotEmpty()) {
+                    especialistaDao.inserirTodos(especialistasNovos)
+                }
+            }
+
+            val substituidos = salvarAssinaturas(
+                usuarioDonoId = usuarioDonoId,
+                rascunho = rascunho,
+                conteudoAlterado = conteudoAlterado,
+                existentes = assinaturas,
+            )
+            conferirSessao(usuarioDonoId)
+            agora to substituidos
+        }
+        revisoes[chave] = revisao
+        removerArquivosSubstituidos(arquivosAntigos)
     }
 
     override suspend fun recuperarRelatorio(idAtendimento: String): Result<RelatorioRascunho?> {
@@ -146,25 +201,54 @@ class RelatorioRepositorioImpl(
                 ?: throw IllegalStateException("Não há um usuário ativo para recuperar o relatório.")
             require(idAtendimento.isNotBlank()) { "O ID do atendimento não pode ser vazio." }
 
-            val rascunho = banco.withTransaction {
-                val relatorio = relatorioDao.buscarPorAtendimento(usuarioDonoId, idAtendimento)
-                    ?: return@withTransaction null
-                val atendimento = atendimentoDao.buscarPorId(usuarioDonoId, idAtendimento)
-                    ?: throw IllegalStateException("O atendimento associado ao relatório não foi encontrado.")
-                val especialistas = especialistaDao.listarDoRelatorio(usuarioDonoId, relatorio.idRelatorio)
-                val tipos = tipoTreinamentoDao.listar(usuarioDonoId, idAtendimento)
-                    .filter { it.ativo }.map { it.idTipoTreinamento }.toSet()
-                val assinaturas = assinaturaDao.listarPorAtendimento(usuarioDonoId, idAtendimento)
-                    .associateBy { it.tipoAssinante }
-                val evidenciasPorId = evidenciaDao.listarPorAtendimento(usuarioDonoId, idAtendimento)
-                    .associateBy { it.idEvidencia }
-                decodificarRascunho(relatorio, atendimento, especialistas, tipos, assinaturas, evidenciasPorId)
+            val rascunho = acesso.withLock {
+                val chave = usuarioDonoId to idAtendimento
+                revisoes.remove(chave)
+                val recuperado = banco.withTransaction {
+                    conferirSessao(usuarioDonoId)
+                    val relatorio = relatorioDao.buscarPorAtendimento(usuarioDonoId, idAtendimento)
+                        ?: return@withTransaction null
+                    val atendimento = atendimentoDao.buscarPorId(usuarioDonoId, idAtendimento)
+                        ?: throw IllegalStateException("O atendimento associado ao relatório não foi encontrado.")
+                    val especialistas = especialistaDao.listarDoRelatorio(usuarioDonoId, relatorio.idRelatorio)
+                    val tipos = tipoTreinamentoDao.listarIdsAtivos(usuarioDonoId, idAtendimento).toSet()
+                    val assinaturas = assinaturaDao.listarPorAtendimento(usuarioDonoId, idAtendimento)
+                        .associateBy { it.tipoAssinante }
+                    val evidenciasPorId = evidenciaDao.listarPorAtendimento(usuarioDonoId, idAtendimento)
+                        .associateBy { it.idEvidencia }
+                    val dados = decodificarRascunho(relatorio, atendimento, especialistas, tipos, assinaturas, evidenciasPorId)
+                    relatorio.dataAtualizacaoLocal to dados
+                }
+                conferirSessao(usuarioDonoId)
+                recuperado?.let { (revisao, dados) ->
+                    revisoes[chave] = revisao
+                    dados
+                }
             }
             Result.success(rascunho)
         } catch (erro: CancellationException) {
             throw erro
         } catch (erro: Exception) {
             Result.failure(erro)
+        }
+    }
+
+    private fun conferirSessao(usuarioDonoId: Int) {
+        check(usuarioDonoIdAtual() == usuarioDonoId) { "A sessão mudou durante a operação do relatório." }
+    }
+
+    private fun validarVinculos(rascunho: RelatorioRascunho, atendimento: AtendimentoEntity, usuarioDonoId: Int) {
+        val dados = JSONObject(atendimento.dadosJson)
+        val motivo = dados.stringOrNull("motivo")
+        require(motivo == null || rascunho.motivo == null || motivo == rascunho.motivo?.codigoBanco) {
+            "O motivo do relatório diverge do atendimento."
+        }
+        if (rascunho.assinaturaEspecialista.confirmada) {
+            val responsavel = rascunho.especialistas.singleOrNull { it.papel == PapelEspecialistaRelatorio.RESPONSAVEL }
+            val designado = dados.optInt("id_tecnico_responsavel").takeIf { it > 0 }
+            require(responsavel?.idEspecialista == usuarioDonoId && (designado == null || designado == usuarioDonoId)) {
+                "Só o especialista responsável pode assinar o relatório."
+            }
         }
     }
 
@@ -185,6 +269,12 @@ class RelatorioRepositorioImpl(
         require(rascunho.tiposTreinamentoIds.all { it > 0 }) {
             "O ID do tipo de treinamento deve ser positivo."
         }
+        require(rascunho.tiposTreinamentoIds.isEmpty() || rascunho.motivo == MotivoAtendimento.TREINAMENTO) {
+            "Os tipos de treinamento só se aplicam ao motivo Treinamento."
+        }
+        require(rascunho.assinaturaEspecialista.tipoAssinante == "especialista" &&
+            rascunho.assinaturaCliente.tipoAssinante == "cliente"
+        ) { "Tipo de assinatura incompatível com o assinante." }
         require(rascunho.evidencias.map { it.id }.distinct().size == rascunho.evidencias.size) {
             "A lista de evidências contém identificadores repetidos."
         }
@@ -194,6 +284,9 @@ class RelatorioRepositorioImpl(
         listOf(rascunho.assinaturaEspecialista, rascunho.assinaturaCliente)
             .filter { it.confirmada }
             .forEach { assinatura ->
+                require(assinatura.nomeAssinante.isNotBlank() && assinatura.dataHoraCaptura != null) {
+                    "A assinatura precisa do nome e da data de captura."
+                }
                 val caminho = assinatura.caminhoImagemLocal
                     ?.takeIf { it.isNotBlank() }
                     ?: throw IllegalArgumentException("A assinatura confirmada não possui arquivo local.")
@@ -269,9 +362,8 @@ class RelatorioRepositorioImpl(
         usuarioDonoId: Int,
         rascunho: RelatorioRascunho,
         conteudoAlterado: Boolean,
+        existentes: Map<String, AssinaturaLocalEntity>,
     ): List<String> {
-        val existentes = assinaturaDao.listarPorAtendimento(usuarioDonoId, rascunho.idAtendimento)
-            .associateBy { it.tipoAssinante }
         val caminhosAntigos = mutableListOf<String>()
 
         listOf(rascunho.assinaturaEspecialista, rascunho.assinaturaCliente).forEach { entrada ->
@@ -279,6 +371,9 @@ class RelatorioRepositorioImpl(
             val caminhoNovo = entrada.caminhoImagemLocal?.takeIf { it.isNotBlank() }
 
             if (caminhoNovo != null && entrada.confirmada && existente?.caminhoImagemLocal != caminhoNovo) {
+                require(!assinaturaDao.arquivoDeOutroUsuario(caminhoNovo, usuarioDonoId)) {
+                    "O arquivo da assinatura pertence a outro usuário."
+                }
                 if (existente != null) caminhosAntigos += existente.caminhoImagemLocal
                 assinaturaDao.substituir(
                     AssinaturaLocalEntity(
@@ -308,11 +403,20 @@ class RelatorioRepositorioImpl(
         return caminhosAntigos
     }
 
-    private fun removerArquivosSubstituidos(caminhos: List<String>) {
+    private suspend fun removerArquivosSubstituidos(caminhos: List<String>) {
         caminhos.distinct().forEach { caminho ->
-            runCatching {
-                val arquivo = File(caminho).canonicalFile
-                if (arquivo.parentFile == diretorioAssinaturas.canonicalFile) arquivo.delete()
+            try {
+                // Uma referência pode ter sido criada entre o commit e a limpeza.
+                banco.withTransaction {
+                    val arquivo = File(caminho).canonicalFile
+                    if (arquivo.parentFile == diretorioAssinaturas.canonicalFile &&
+                        !assinaturaDao.arquivoEmUso(caminho)
+                    ) arquivo.delete()
+                }
+            } catch (erro: CancellationException) {
+                throw erro
+            } catch (_: Exception) {
+                // A gravação já foi confirmada. Na dúvida, preserve o arquivo.
             }
         }
     }
@@ -332,6 +436,12 @@ class RelatorioRepositorioImpl(
             PapelEspecialistaRelatorio.APOIO -> PapelEspecialistaLocal.APOIO
         },
     )
+
+    private fun conteudoAssinado(json: String): String = JSONObject(json).apply {
+        remove("tipos_treinamento_confirmados")
+        remove("numero_os_local")
+        remove("data_conclusao_local")
+    }.toString()
 
     private fun codificarDados(rascunho: RelatorioRascunho, atendimento: AtendimentoEntity): String {
         val idsEvidencias = JSONArray()
@@ -371,7 +481,7 @@ class RelatorioRepositorioImpl(
         .put("tamanho_bytes", item.tamanhoBytes)
         .toString()
 
-    private fun decodificarRascunho(
+    private suspend fun decodificarRascunho(
         relatorio: RelatorioLocalEntity,
         atendimento: AtendimentoEntity,
         especialistas: List<RelatorioEspecialistaLocalEntity>,
@@ -445,16 +555,19 @@ class RelatorioRepositorioImpl(
         )
     }
 
-    private fun AssinaturaLocalEntity?.paraRegistro(tipo: String): AssinaturaRegistro {
+    private suspend fun AssinaturaLocalEntity?.paraRegistro(tipo: String): AssinaturaRegistro {
         if (this == null) return AssinaturaRegistro(tipoAssinante = tipo, caminhoImagemLocal = null)
         val forma = FormaAssinatura.entries.firstOrNull { it.codigoBanco == formaAssinatura }
             ?: FormaAssinatura.DESENHO
         val dataHora = dataHoraCaptura?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+        val valida = status != StatusAssinaturaLocal.INVALIDADA && dataHora != null &&
+            nomeAssinante.isNotBlank() && arquivoPngValido(caminhoImagemLocal) &&
+            !assinaturaDao.arquivoDeOutroUsuario(caminhoImagemLocal, usuarioDonoId)
         return AssinaturaRegistro(
             tipoAssinante = tipo,
-            caminhoImagemLocal = caminhoImagemLocal,
+            caminhoImagemLocal = caminhoImagemLocal.takeIf { valida || status == StatusAssinaturaLocal.INVALIDADA },
             nomeAssinante = nomeAssinante,
-            confirmada = status != StatusAssinaturaLocal.INVALIDADA,
+            confirmada = valida,
             dataHoraCaptura = dataHora,
             forma = forma,
         )
@@ -463,7 +576,9 @@ class RelatorioRepositorioImpl(
     private fun arquivoPngValido(caminho: String): Boolean {
         val assinaturaPng = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
         val arquivo = runCatching { File(caminho).canonicalFile }.getOrNull() ?: return false
+        // O Android pode expor a mesma pasta por /data/user/0 e /data/data.
         if (arquivo.parentFile != diretorioAssinaturas.canonicalFile) return false
+        if (File(caminho).parentFile != diretorioAssinaturas.absoluteFile && arquivo.absolutePath != caminho) return false
         if (!arquivo.isFile || arquivo.length() < assinaturaPng.size) return false
         return runCatching {
             val cabecalhoValido = arquivo.inputStream().use { entrada ->

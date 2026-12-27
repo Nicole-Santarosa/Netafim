@@ -36,7 +36,7 @@ interface EvidenciaSyncDao {
     // Atualiza somente a referência ao arquivo; o JSON pode já refletir um registro confirmado no servidor.
     @Query("""
         UPDATE EVIDENCIA_SYNC
-        SET caminhoLocal = :caminhoLocal
+        SET caminhoLocal = COALESCE(:caminhoLocal, caminhoLocal)
         WHERE usuarioDonoId = :usuarioDonoId
         AND idAtendimento = :idAtendimento
         AND idEvidencia = :idEvidencia

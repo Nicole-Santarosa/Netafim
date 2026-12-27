@@ -141,6 +141,7 @@ class RelatorioViewModel(
                     motivo = motivo
                 ),
                 erroMotivo = erroDoMotivo,
+                salvando = false,
                 salvoComSucesso = false,
                 mensagemErro = null,
                 mensagemAviso = null,
@@ -172,7 +173,10 @@ class RelatorioViewModel(
         }
     }
 
-    fun carregarRascunhoExistente(idAtendimento: String): Job {
+    fun carregarRascunhoExistente(
+        idAtendimento: String,
+        tiposDaAbertura: suspend () -> Collection<Int> = { emptyList() },
+    ): Job {
         jobDaRecuperacao?.cancel()
         rascunhoCarregado.value = false
         _uiState.update { it.copy(salvamentoAutomaticoBloqueado = true) }
@@ -181,6 +185,13 @@ class RelatorioViewModel(
                 val recuperado = repositorio.recuperarRelatorio(idAtendimento).getOrThrow()
                 val atendimentoAtual = _uiState.value.rascunho.idAtendimento
                 if (!isActive || (atendimentoAtual.isNotBlank() && atendimentoAtual != idAtendimento)) return@launch
+                // Rascunhos antigos podem ter sido gravados antes de a abertura fornecer a seleção.
+                val precisaDeSelecao = recuperado == null ||
+                    (recuperado.tiposTreinamentoIds.isEmpty() && !recuperado.tiposTreinamentoConfirmados)
+                val tiposIniciais = if (precisaDeSelecao &&
+                    _uiState.value.rascunho.motivo == MotivoAtendimento.TREINAMENTO
+                ) tiposDaAbertura() else emptyList()
+                if (!isActive) return@launch
                 if (recuperado != null) {
                     val espValida = verificadorArquivo(recuperado.assinaturaEspecialista.caminhoImagemLocal)
                     val cliValida = verificadorArquivo(recuperado.assinaturaCliente.caminhoImagemLocal)
@@ -205,20 +216,17 @@ class RelatorioViewModel(
                                 assinaturaCliente = saneado.assinaturaCliente.copy(confirmada = false),
                             )
                         } else saneado
-                        val (tiposValidos, descartou) = filtrarPeloCatalogo(
-                            comResponsavel.tiposTreinamentoIds, atual.catalogoTiposTreinamento
-                        )
-                        atual.copy(
+                        val filtrado = atual.copy(rascunho = comResponsavel)
+                            .filtrarTiposDoCatalogo(atual.catalogoTiposTreinamento)
+                        filtrado.copy(
                             etapaAtual = etapaValida(atual.etapaAtual, comResponsavel.motivo),
-                            rascunho = comResponsavel.copy(
+                            rascunho = filtrado.rascunho.copy(
                                 idRelatorio = comResponsavel.idRelatorio.ifBlank { atual.rascunho.idRelatorio },
                                 numeroOs = comResponsavel.numeroOs.ifBlank { atual.rascunho.numeroOs },
                                 dataConclusao = comResponsavel.dataConclusao.ifBlank { atual.rascunho.dataConclusao },
-                                tiposTreinamentoIds = tiposValidos,
                             ),
                             erroMotivo = if (comResponsavel.motivo != null) null else atual.erroMotivo,
-                            mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO
-                                else avisoSemFalhaDeRecuperacao(atual.mensagemAviso),
+                            mensagemAviso = avisoSemFalhaDeRecuperacao(filtrado.mensagemAviso),
                             mensagemErro = null,
                             salvoComSucesso = false,
                             rascunhoRecuperado = true,
@@ -235,6 +243,8 @@ class RelatorioViewModel(
                         )
                     }
                 }
+                // O autosave só é liberado depois da leitura da seleção inicial.
+                definirTiposDaAbertura(tiposIniciais)
                 rascunhoCarregado.value = true
             } catch (erro: CancellationException) {
                 throw erro
@@ -313,13 +323,18 @@ class RelatorioViewModel(
 
     // Preserva os IDs enquanto o catálogo não estiver disponível.
     fun definirCatalogoTiposTreinamento(catalogo: EstadoCatalogoTiposTreinamento) {
-        _uiState.update { atual ->
-            val (tiposValidos, descartou) = filtrarPeloCatalogo(atual.rascunho.tiposTreinamentoIds, catalogo)
-            atual.atualizarRascunho { it.copy(tiposTreinamentoIds = tiposValidos) }.copy(
-                catalogoTiposTreinamento = catalogo,
-                mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso
-            )
-        }
+        _uiState.update { it.filtrarTiposDoCatalogo(catalogo) }
+    }
+
+    private fun RelatorioUiState.filtrarTiposDoCatalogo(catalogo: EstadoCatalogoTiposTreinamento): RelatorioUiState {
+        val (tiposValidos, descartou) = filtrarPeloCatalogo(rascunho.tiposTreinamentoIds, catalogo)
+        if (!descartou) return copy(catalogoTiposTreinamento = catalogo)
+        return atualizarRascunho {
+            it.copy(tiposTreinamentoIds = tiposValidos, tiposTreinamentoConfirmados = false)
+        }.copy(
+            catalogoTiposTreinamento = catalogo,
+            mensagemAviso = MENSAGEM_TIPO_TREINAMENTO_DESCARTADO,
+        )
     }
 
     // Atalho para quem já tem a lista pronta. Lista vazia equivale a catálogo indisponível.
@@ -363,13 +378,13 @@ class RelatorioViewModel(
     fun definirTiposDaAbertura(ids: Collection<Int>) {
         if (ids.isEmpty()) return
         _uiState.update { atual ->
-            if (atual.salvamentoAutomaticoBloqueado || atual.rascunhoRecuperado ||
-                atual.rascunho.tiposTreinamentoIds.isNotEmpty()
+            if (atual.salvamentoAutomaticoBloqueado || atual.rascunho.motivo != MotivoAtendimento.TREINAMENTO ||
+                atual.rascunho.tiposTreinamentoConfirmados || atual.rascunho.tiposTreinamentoIds.isNotEmpty()
             ) return@update atual
-            val (validos, _) = filtrarPeloCatalogo(ids.toSet(), atual.catalogoTiposTreinamento)
+            val (validos, descartou) = filtrarPeloCatalogo(ids.toSet(), atual.catalogoTiposTreinamento)
             atual.atualizarRascunho {
                 it.copy(tiposTreinamentoIds = validos, tiposTreinamentoConfirmados = false)
-            }
+            }.copy(mensagemAviso = if (descartou) MENSAGEM_TIPO_TREINAMENTO_DESCARTADO else atual.mensagemAviso)
         }
     }
 
@@ -684,7 +699,7 @@ class RelatorioViewModel(
     }
 
     fun salvarRelatorio() {
-        if (_uiState.value.salvando) return
+        if (_uiState.value.salvando || jobDaRecuperacao?.isActive == true) return
         // Sem motivo válido o repositório nem é chamado e nada é marcado como salvo.
         if (recusarSemMotivo()) return
         // Treinamento sem a lista de tipos também não chega ao repositório.
@@ -720,37 +735,26 @@ class RelatorioViewModel(
 
         scope().launch {
             try {
-                val resultado = gravacaoMutex.withLock { repositorio.salvarRelatorio(snapshot.rascunho) }
-                resultado
-                    .onSuccess {
-                        _uiState.update {
-                            it.copy(
-                                salvando = false,
-                                salvoComSucesso = true,
-                                mensagemErro = null
-                            )
-                        }
+                gravacaoMutex.withLock {
+                    if (_uiState.value.rascunho == snapshot.rascunho) {
+                        repositorio.salvarRelatorio(snapshot.rascunho).getOrThrow()
                     }
-                    .onFailure { erro ->
-                        _uiState.update {
-                            it.copy(
-                                salvando = false,
-                                salvoComSucesso = false,
-                                mensagemErro = erro.message ?: "Falha ao salvar o relatório."
-                            )
-                        }
-                    }
+                }
+                concluirSalvamento(snapshot.rascunho, null)
             } catch (e: CancellationException) {
+                concluirSalvamento(snapshot.rascunho, "Salvamento interrompido.")
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        salvando = false,
-                        salvoComSucesso = false,
-                        mensagemErro = e.message ?: "Erro inesperado ao salvar o relatório."
-                    )
-                }
+                concluirSalvamento(snapshot.rascunho, e.message ?: "Falha ao salvar o relatório.")
             }
+        }
+    }
+
+    private fun concluirSalvamento(snapshot: RelatorioRascunho, erro: String?) {
+        _uiState.update { atual ->
+            if (atual.rascunho.idAtendimento != snapshot.idAtendimento || !atual.salvando) return@update atual
+            if (atual.rascunho != snapshot) return@update atual.copy(salvando = false, salvoComSucesso = false)
+            atual.copy(salvando = false, salvoComSucesso = erro == null, mensagemErro = erro)
         }
     }
 

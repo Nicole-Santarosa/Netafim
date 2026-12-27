@@ -32,6 +32,19 @@ interface AssinaturaLocalDao {
         idAtendimento: String,
     ): List<AssinaturaLocalEntity>
 
+    // A pasta de assinaturas é comum às contas. A verificação de referências não expõe dados de outra conta.
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM ASSINATURA_LOCAL WHERE caminhoImagemLocal = :caminho)
+            OR EXISTS (SELECT 1 FROM EVIDENCIA_SYNC WHERE caminhoLocal = :caminho)
+    """)
+    suspend fun arquivoEmUso(caminho: String): Boolean
+
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM ASSINATURA_LOCAL
+            WHERE caminhoImagemLocal = :caminho AND usuarioDonoId != :usuarioDonoId)
+    """)
+    suspend fun arquivoDeOutroUsuario(caminho: String, usuarioDonoId: Int): Boolean
+
     // A restrição UNIQUE por atendimento e tipo faz a nova captura substituir a vigente.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun substituir(assinatura: AssinaturaLocalEntity)

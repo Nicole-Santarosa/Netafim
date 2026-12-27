@@ -91,8 +91,9 @@ fun RelatorioRota(
                 motivoCodigo = motivoCodigo,
             )
             if (idAtendimento.isNotBlank()) {
-                viewModel.carregarRascunhoExistente(idAtendimento).join()
-                viewModel.definirTiposDaAbertura(tiposTreinamentoIds + tiposTreinamentoDaAbertura(idAtendimento))
+                viewModel.carregarRascunhoExistente(idAtendimento) {
+                    tiposTreinamentoDaAbertura(idAtendimento).ifEmpty { tiposTreinamentoIds.toList() }
+                }.join()
             }
         }
     }

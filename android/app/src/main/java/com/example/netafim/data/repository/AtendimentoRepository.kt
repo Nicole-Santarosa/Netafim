@@ -74,6 +74,16 @@ class AtendimentoRepository(
     private val conflitoDao = banco.syncConflictDao()
     private val catalogoDao = banco.catalogoDao()
 
+    /** A seleção inicial pode existir antes do primeiro rascunho. */
+    suspend fun tiposTreinamentoDaAbertura(usuarioDonoId: Int, idAtendimento: String): List<Int> {
+        check(usuarioDonoId > 0 && usuarioDonoIdAtual() == usuarioDonoId) {
+            "A sessão mudou durante a leitura dos tipos de treinamento."
+        }
+        val ids = banco.atendimentoTipoTreinamentoLocalDao().listarIdsAtivos(usuarioDonoId, idAtendimento)
+        check(usuarioDonoIdAtual() == usuarioDonoId) { "A sessão mudou durante a leitura dos tipos de treinamento." }
+        return ids
+    }
+
     private data class DadosErroPush(
         val estadoOperacao: String,
         val codigoErro: String?,
@@ -2016,14 +2026,12 @@ class AtendimentoRepository(
                 "Não é possível excluir: o atendimento possui conflito de sincronização."
             }
 
-            check(atendimentoDao.contarComDadosDeRelatorio(usuarioDonoId, idAtendimento) == 0) {
-                "Não é possível excluir: o atendimento possui dados de relatório locais."
-            }
-
-            atendimentoDao.excluirPorId(
+            val removidos = atendimentoDao.excluirSeSincronizado(
                 usuarioDonoId = usuarioDonoId,
                 idAtendimento = idAtendimento
             )
+            check(removidos == 1) { "Não é possível excluir: existem dados locais pendentes." }
+            removidos
         }
     }
 
@@ -2066,11 +2074,12 @@ class AtendimentoRepository(
                 "Não é possível excluir todos: existem conflitos de sincronização."
             }
 
-            check(atendimentoDao.contarComDadosDeRelatorio(usuarioDonoId) == 0) {
-                "Não é possível excluir todos: existem atendimentos com dados de relatório locais."
+            val ids = atendimentoDao.listarIdsSincronizados(usuarioDonoId)
+            val removidos = ids.sumOf { atendimentoDao.excluirSeSincronizado(usuarioDonoId, it) }
+            check(removidos == ids.size) {
+                "Não é possível excluir todos: existem atendimentos com dados locais pendentes."
             }
-
-            atendimentoDao.excluirTodosDoUsuario(usuarioDonoId) // Exclui todos os atendimentos do usuário, já que todas as condições foram atendidas.
+            removidos
         }
     }
 
