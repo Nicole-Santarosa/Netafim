@@ -393,6 +393,9 @@ class RelatorioViewModelTest {
             RelatorioViewModel.MENSAGEM_TIPO_TREINAMENTO_DESCARTADO,
             vm.uiState.value.mensagemAviso
         )
+        assertFalse(vm.uiState.value.rascunho.tiposTreinamentoConfirmados)
+        assertFalse(vm.avancarEtapa())
+        vm.confirmarTiposTreinamento()
         assertTrue(vm.avancarEtapa())
     }
 

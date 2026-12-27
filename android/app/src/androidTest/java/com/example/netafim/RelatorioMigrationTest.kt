@@ -3,11 +3,13 @@ package com.example.netafim
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.netafim.data.local.NetafimDatabase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,10 +47,44 @@ class RelatorioMigrationTest {
                     assertTrue(it.isNull(2))
                 }
             }
+            db.query("SELECT nome FROM CULTURA_LOCAL WHERE id = 1").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Café", it.getString(0))
+            }
+            validarTabelasDoRelatorio(db)
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         } finally {
             room.close()
             contexto.deleteDatabase(nomeBanco)
+        }
+    }
+
+    private fun validarTabelasDoRelatorio(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            INSERT INTO RELATORIO_LOCAL VALUES (7, 'rel-1', 'at-1', '{}', 'RASCUNHO', 'LOCAL', NULL, NULL, 1, 1)
+        """.trimIndent())
+        db.execSQL("INSERT INTO RELATORIO_ESPECIALISTA_LOCAL VALUES (7, 'rel-1', 23, 'responsavel')")
+        db.execSQL("""
+            INSERT INTO ASSINATURA_LOCAL VALUES
+            (7, 'ass-1', 'at-1', 'especialista', 'assinatura.png', 'Técnico', 'LOCAL', NULL, 'desenho', 1)
+        """.trimIndent())
+        db.execSQL("INSERT INTO ATENDIMENTO_TIPO_TREINAMENTO_LOCAL VALUES (7, 'at-1', 71, 1, 0, 1)")
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            db.execSQL("""
+                INSERT INTO RELATORIO_LOCAL VALUES (7, 'rel-2', 'at-1', '{}', 'RASCUNHO', 'LOCAL', NULL, NULL, 1, 1)
+            """.trimIndent())
+        }
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            db.execSQL("INSERT INTO RELATORIO_ESPECIALISTA_LOCAL VALUES (8, 'rel-1', 23, 'apoio')")
+        }
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            db.execSQL("INSERT INTO ATENDIMENTO_TIPO_TREINAMENTO_LOCAL VALUES (7, 'at-1', 71, 0, 1, 2)")
+        }
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            db.execSQL("""
+                INSERT INTO ASSINATURA_LOCAL VALUES
+                (7, 'ass-2', 'at-1', 'especialista', 'outra.png', 'Técnico', 'LOCAL', NULL, 'desenho', 1)
+            """.trimIndent())
         }
     }
 
@@ -88,6 +124,7 @@ class RelatorioMigrationTest {
                 (7, 'at-1', 'ev-1', 'op-ev-1', '{"etapa":"geral"}', 0, NULL, 'pendente', 0),
                 (7, 'at-ausente', 'ev-2', 'op-ev-2', '{"etapa":"geral"}', 0, NULL, 'pendente', 2)
             """.trimIndent())
+            db.execSQL("INSERT INTO CULTURA_LOCAL (id, nome) VALUES (1, 'Café')")
             db.version = 8
         } finally {
             db.close()
