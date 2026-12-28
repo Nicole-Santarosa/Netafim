@@ -29,7 +29,7 @@ backend/db/testes/                scripts de teste das migrações e dados de te
 - `base/` é o retrato inicial do banco do grupo, já aplicado no Supabase. Os testes do back-end montam o banco a partir dele.
 - `migracoes/` tem os scripts numerados depois da base: **uma sequência só para todos os integrantes**, no formato `NNN_descricao_em_minusculas.sql`.
 - `verificar_migracoes.py` roda na CI do back-end (`.github/workflows/backend.yml`). Ele falha se dois arquivos da mesma pasta tiverem o mesmo número e, com `--checksums`, mostra o SHA-256 de cada arquivo (quebras de linha normalizadas para LF).
-- Os números não precisam ser contínuos. Hoje não existem na `main` 002, 003, 006, 009, 028 e 031: são propostas citadas em `infra/db/README.md` ou em PRs (por exemplo, a 006 criaria a tabela `migracao_aplicada`; a 028 e a 031 vão no PR #96 e já foram aplicadas no Supabase, e a 030 foi indicada no PR #100 para os envios). Um número citado sem arquivo não está reservado nem aplicado.
+- Os números não precisam ser contínuos. Hoje não existem na `main` 002, 003, 006, 009 e 030: são propostas citadas em `infra/db/README.md` ou em PRs (por exemplo, a 006 criaria a tabela `migracao_aplicada`, e a 030 foi indicada no PR #100 para os envios). A falta do arquivo na `main` não diz se o número está livre nem se o script foi aplicado: a 002 e a 003, por exemplo, foram aplicadas em 18/11/2026 (veja `docs/modulos/acesso.md`), e a 028 e a 031 foram aplicadas antes de o PR #96 levar os arquivos para a `main`. Confira a tabela da seção 7 e combine o número com a Pessoa 1.
 - Não existe pasta `scripts-pendentes/`. Script em elaboração fica na branch de quem escreve, com o número combinado antes com a Pessoa 1 (regra 2 de `infra/db/README.md`).
 
 ## 3. Nomenclatura e numeração
@@ -157,12 +157,12 @@ Uma validação isolada em PostgreSQL local não deve ser descrita como aplicaç
 | 026 | ✅ aplicada em 13/12/2026 | Aplicada pela Pessoa 1, a pedido da Nicole, do arquivo da `main` (SHA-256 `6d1b1fba16ed2f698653663dbd1dd5162e63e9af6d73d74698ee46f52213711f`). Gatilhos `trg_relatorio_final_exclusao`, `trg_evidencia_final` e `trg_assinatura_final` ativos. Registro no PR #86. |
 | 027 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `4767b0c967b3548612995fc8f79852957b0e5f94f3152259f28246712fa6406c`). Gatilho `trg_atend_tipo_trein_final` ativo e função igual. Registro no PR #91. |
 | 028 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1, com o de acordo do grupo, do arquivo do PR #96 (SHA-256 `623e75d40388d54878e4ca85f649abe40c42ecbb9e3faa95e395cb94111b36ca`), antes do merge dele. `fn_especialistas_do_relatorio` igual, EXECUTE só para `app_django`. Registro no PR #96. |
-| 031 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1, com o de acordo do grupo, do arquivo da branch `db/031-anonimizacoes-do-atendimento` (SHA-256 `c10789f82a64fc5feb229148260c119b564d9436777f56431025fd28553b575e`), para o PR #96. `fn_anonimizacoes_do_atendimento` igual, EXECUTE só para `app_django`. Registro no PR #96. |
 | 029 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1 do arquivo da `main` (SHA-256 `1ab24313d0c33dc376eef6d29c04e174c7090d4307c30ca2f760b132452b09c7`). `fn_evidencia_final_protege` igual. Registro no PR #101. |
+| 031 | ✅ aplicada em 23/12/2026 | Aplicada pela Pessoa 1, com o de acordo do grupo, do arquivo da branch `db/031-anonimizacoes-do-atendimento` (SHA-256 `c10789f82a64fc5feb229148260c119b564d9436777f56431025fd28553b575e`), para o PR #96. `fn_anonimizacoes_do_atendimento` igual, EXECUTE só para `app_django`. Registro no PR #96. |
 
-Não existem na `main` arquivos 002, 003, 006, 009, 028 e 031 (veja a seção 2).
+Não existem na `main` arquivos 002, 003, 006, 009 e 030 (veja a seção 2).
 
-Cada migration que falta só entra com o de acordo do grupo, aplicada pela Pessoa 1. O Rafael pediu 012, 021, 022 e 024 depois da demonstração. A 015, a 017 e a 018 vão juntas, nessa ordem. Antes de aplicar qualquer uma, confira de novo o Supabase: esta tabela é um retrato de 13/12/2026.
+Cada migration que falta só entra com o de acordo do grupo, aplicada pela Pessoa 1. O Rafael pediu 012, 021, 022 e 024 depois da demonstração. A 015, a 017 e a 018 vão juntas, nessa ordem. Antes de aplicar qualquer uma, confira de novo o Supabase: a conferência completa desta tabela é de 13/12/2026, e só as linhas 025, 027, 028, 029 e 031 foram atualizadas depois, com a aplicação de 23/12/2026.
 
 Para registrar uma aplicação, use o SHA-256 de `python infra/db/verificar_migracoes.py --checksums` e anote ambiente, data, quem aplicou e a conferência feita (seção 6).
 
