@@ -212,6 +212,7 @@ class HistoricoMigrationTest {
                 // Completa a cadeia de migrations ate a versao atual do banco.
                 NetafimDatabase.MIGRATION_6_7,
                 NetafimDatabase.MIGRATION_7_8,
+                NetafimDatabase.MIGRATION_8_9,
             )
             .build()
 
@@ -233,8 +234,8 @@ class HistoricoMigrationTest {
     }
 
     @Test
-    // Testa se o banco migra da versão 2 até a versão 8 preservando dados, PUSH e catálogos.
-    fun deveMigrarVersao2Para8PreservandoDados() {
+    // A cadeia completa preserva os dados antigos até a versão atual.
+    fun deveMigrarVersao2Para9PreservandoDados() {
         // Arrange: cria um banco antigo, na versão 2.
         criarBancoVersao2()
 
@@ -243,7 +244,7 @@ class HistoricoMigrationTest {
 
         // Verifica se o Room atualizou a versão.
         assertEquals(
-            8,
+            9,
             database.openHelper.readableDatabase.version
         )
 

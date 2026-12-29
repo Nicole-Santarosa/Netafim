@@ -41,12 +41,13 @@ class CatalogoMigrationTest {
             .addMigrations(
                 NetafimDatabase.MIGRATION_6_7,
                 NetafimDatabase.MIGRATION_7_8,
+                NetafimDatabase.MIGRATION_8_9,
             )
             .build()
 
         try {
             val banco = bancoRoom.openHelper.writableDatabase
-            assertEquals(8, banco.version)
+            assertEquals(9, banco.version)
 
             banco.query("PRAGMA table_info(CULTURA_LOCAL)").use {
                 assertEquals(2, it.count)
@@ -145,13 +146,13 @@ class CatalogoMigrationTest {
             NetafimDatabase::class.java,
             nomeBanco,
         )
-            .addMigrations(NetafimDatabase.MIGRATION_7_8)
+            .addMigrations(NetafimDatabase.MIGRATION_7_8, NetafimDatabase.MIGRATION_8_9)
             .build()
 
         try {
             val banco = bancoRoom.openHelper.writableDatabase
 
-            assertEquals(8, banco.version)
+            assertEquals(9, banco.version)
 
             // Confirma a criação das duas tabelas.
             banco.query("PRAGMA table_info(CATEGORIA_PROBLEMA_LOCAL)").use {

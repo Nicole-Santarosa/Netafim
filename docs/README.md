@@ -14,7 +14,7 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 |---|---|
 | [`api/acesso-openapi.yaml`](api/acesso-openapi.yaml) | Contrato do acesso (login, tokens, MFA, cadastro, usuários, perfis, aparelhos, domínios e LGPD) e das rotas de clientes, distribuidores, agendamentos, notificações e pesquisas de satisfação. |
 | [`api/atendimentos-openapi.yaml`](api/atendimentos-openapi.yaml) | Contrato dos atendimentos (abertura, consulta e alteração), dos catálogos de culturas e problemas e das rotas de sincronização (`sync/pull` e `sync/push`). |
-| [`api/relatorios-openapi.yaml`](api/relatorios-openapi.yaml) | Contrato do relatório, das evidências e das assinaturas (v0.2.0). |
+| [`api/relatorios-openapi.yaml`](api/relatorios-openapi.yaml) | Contrato do relatório, evidências, assinaturas, tipos de treinamento e PDF (v0.5.0). |
 
 ## 2. API: guias de uso
 
@@ -39,7 +39,7 @@ O contrato é a referência das rotas. Quando um texto divergir do OpenAPI, vale
 |---|---|
 | [Segurança e permissões](arquitetura/seguranca-e-permissoes.md) | Autenticação, autorização, perfis e proteção dos dados, com o que está na base e em cada migração. |
 | [ADR-001: PostgreSQL](arquitetura/decisoes-arquiteturais/ADR-001-postgresql.md) | PostgreSQL como banco central. |
-| [ADR-003: Room offline](arquitetura/decisoes-arquiteturais/ADR-003-room-offline.md) | Decisões e estado da persistência local da abertura e da sincronização. |
+| [ADR-003: Room offline](arquitetura/decisoes-arquiteturais/ADR-003-room-offline.md) | Decisões e estado da persistência local da abertura, dos relatórios e da sincronização. |
 | [ADR-005: Autenticação JWT](arquitetura/decisoes-arquiteturais/ADR-005-autenticacao-jwt.md) | Tokens Bearer: access JWT e refresh opaco. |
 
 ## 5. Sincronização e operação offline
@@ -65,7 +65,7 @@ Os scripts do banco ficam fora de `docs/`: a base em `infra/db/base/` e as migra
 
 | Documento | Conteúdo |
 |---|---|
-| [Modelo do banco local Room](banco-de-dados/modelo-banco-local-room.md) | Entidades locais, relacionamentos, catálogo de problemas, snapshots e fila de operações. |
+| [Modelo do banco local Room](banco-de-dados/modelo-banco-local-room.md) | Room 8 na `main` e migração 8 → 9 do PR #98, com rascunhos, especialistas, assinaturas, tipos e referências de evidências. |
 
 ## 8. Fora deste diretório
 

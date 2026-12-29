@@ -25,5 +25,7 @@ data class EvidenciaSyncEntity(
     val registroConfirmadoNoServidor: Boolean = false,
     val registroServidorJson: String? = null,
     val statusUpload: String = EvidenciaUploadStatus.PENDENTE,
-    val tentativasUpload: Int = 0
+    val tentativasUpload: Int = 0,
+    // Mantém o arquivo privado local sem depender do formato dos metadados JSON.
+    val caminhoLocal: String? = null
 )

@@ -1,7 +1,6 @@
 package com.example.netafim.feature.relatorio
 
 import com.example.netafim.feature.relatorio.data.RelatorioRepositorio
-import com.example.netafim.feature.relatorio.data.RelatorioRepositorioImpl
 import com.example.netafim.feature.relatorio.model.EstadoCatalogoTiposTreinamento
 import com.example.netafim.feature.relatorio.model.EtapaEvidencia
 import com.example.netafim.feature.relatorio.model.EtapaRelatorio
@@ -40,11 +39,17 @@ class RascunhoDoRelatorioTest {
     private class Repositorio(var recuperado: RelatorioRascunho? = null) : RelatorioRepositorio {
         val rascunhos = mutableListOf<RelatorioRascunho>()
         var completos = 0
+        var segurarGravacao: CompletableDeferred<Unit>? = null
+        var erroGravacao: IOException? = null
+
         override suspend fun salvarRelatorio(rascunho: RelatorioRascunho): Result<Unit> {
+            segurarGravacao?.await()
             completos++
             return Result.success(Unit)
         }
         override suspend fun salvarRascunho(rascunho: RelatorioRascunho): Result<Unit> {
+            segurarGravacao?.await()
+            erroGravacao?.let { return Result.failure(it) }
             rascunhos += rascunho
             return Result.success(Unit)
         }
@@ -334,6 +339,73 @@ class RascunhoDoRelatorioTest {
         localTreinamento = "Fazenda Boa Vista",
         qtdPessoasTreinadas = "8"
     )
+
+    @Test
+    fun rascunhoAntigoRecebePreSelecaoSomenteDepoisDaLeituraDosTipos() = runBlocking {
+        val repo = Repositorio(rascunhoGravadoSemTipos().copy(tiposTreinamentoConfirmados = false))
+        val vm = vm(repo)
+        vm.treinamentoPreenchido()
+        val tipos = CompletableDeferred<List<Int>>()
+        val job = vm.carregarRascunhoExistente("at-1") { tipos.await() }
+        assertTrue(vm.uiState.value.salvamentoAutomaticoBloqueado)
+        vm.salvarRascunho()
+        assertTrue(repo.rascunhos.isEmpty())
+        tipos.complete(listOf(20))
+        job.join()
+        assertEquals(setOf(20), vm.uiState.value.rascunho.tiposTreinamentoIds)
+        assertFalse(vm.uiState.value.rascunho.tiposTreinamentoConfirmados)
+        assertTrue(vm.uiState.value.rascunhoRecuperado)
+    }
+
+    @Test
+    fun erroNaLeituraDosTiposMantemGravacaoBloqueada() = runBlocking {
+        val repo = Repositorio()
+        val vm = vm(repo)
+        vm.treinamentoPreenchido()
+        vm.carregarRascunhoExistente("at-1") { throw IOException("Tipos indisponíveis") }.join()
+        assertTrue(vm.uiState.value.salvamentoAutomaticoBloqueado)
+        assertEquals("Tipos indisponíveis", vm.uiState.value.mensagemErro)
+        vm.salvarRascunho()
+        assertTrue(repo.rascunhos.isEmpty())
+    }
+
+    @Test
+    fun gravacoesEmEsperaDescartamSnapshotsAntigosEExibemFalhas() {
+        val sinal = CompletableDeferred<Unit>()
+        val repo = Repositorio().apply { segurarGravacao = sinal }
+        val vm = vm(repo)
+        vm.treinamentoPreenchido()
+        vm.salvarRascunho()
+        vm.atualizarLocalTreinamento("Intermediário")
+        vm.salvarRascunho()
+        vm.atualizarLocalTreinamento("Mais recente")
+        vm.salvarRascunho()
+        sinal.complete(Unit)
+        assertEquals(listOf("Fazenda Boa Vista", "Mais recente"), repo.rascunhos.map { it.localTreinamento })
+        repo.erroGravacao = IOException("Falha na gravação")
+        vm.salvarRascunho()
+        assertEquals("Falha na gravação", vm.uiState.value.mensagemErro)
+        assertFalse(vm.uiState.value.salvoComSucesso)
+    }
+
+    @Test
+    fun resultadoDoSalvamentoFinalNaoConfirmaUmaEdicaoPosterior() {
+        val sinal = CompletableDeferred<Unit>()
+        val repo = Repositorio().apply { segurarGravacao = sinal }
+        val vm = vm(repo)
+        vm.definirUsuario(UsuarioDoRelatorio(1, "Ana Souza", true), null)
+        vm.treinamentoComTipoMarcado()
+        vm.planoDeAcaoPreenchido()
+        vm.confirmarAssinaturaEspecialista(arquivoValido("esp.png").absolutePath, "Ana Souza")
+        vm.confirmarAssinaturaCliente(arquivoValido("cli.png").absolutePath, "Cliente")
+        vm.salvarRelatorio()
+        assertTrue(vm.uiState.value.salvando)
+        vm.atualizarConclusaoVisita("Mudança durante a gravação")
+        sinal.complete(Unit)
+        assertFalse(vm.uiState.value.salvando)
+        assertFalse(vm.uiState.value.salvoComSucesso)
+        assertEquals("Mudança durante a gravação", vm.uiState.value.rascunho.conclusaoVisita)
+    }
 
     @Test
     fun rascunhoRecuperadoComSelecaoVaziaNaoReaplicaOsTiposDaAbertura() = runBlocking {
@@ -658,11 +730,4 @@ class RascunhoDoRelatorioTest {
         assertEquals("at-2", vm.uiState.value.rascunho.idAtendimento)
     }
 
-    @Test
-    fun repositorioProvisorioNaoTemRascunhoEFalhaAoGravar() = runBlocking {
-        val repo = RelatorioRepositorioImpl()
-        assertNull(repo.recuperarRelatorio("at-1").getOrThrow())
-        assertTrue(repo.salvarRascunho(RelatorioRascunho()).isFailure)
-        assertTrue(repo.salvarRelatorio(RelatorioRascunho()).isFailure)
-    }
 }

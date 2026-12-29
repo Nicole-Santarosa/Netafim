@@ -102,6 +102,12 @@ Falhas de comunicação ou de lote inteiro não são rejeições individuais: se
 - **Tabela `sync_operacao`:** a migração 020 está versionada na main, mas, conforme o estado registrado em `docs/api/sync.md` em 10/12/2026, não foi aplicada e o `push.py` não usa a tabela. Portanto, não se deve documentar `operacao_reutilizada` como resultado efetivamente retornado hoje.
 - **Cursor e PULL:** as limitações de entrega incremental, sobreposição de cursor e resincronização completa estão descritas em `docs/api/sync.md`; não são resolvidas pela política de conflitos deste arquivo.
 
+### Relatórios no PR #98
+
+A proteção de rascunhos compara o UUID e a revisão local dentro da transação Room. Uma tela com leitura malsucedida ou revisão antiga recebe erro e precisa recuperar a versão gravada antes de substituir o registro. Esse controle local preserva o conteúdo e a versão base.
+
+O [contrato de relatórios](../api/relatorios-openapi.yaml) exige a versão conhecida no PUT de atualização. A resposta 409 com `versao_atual` depende do futuro tratamento HTTP. O estado `CONFLITO` do relatório está previsto no Room. A gravação da resposta remota e a resolução do conflito ainda estão pendentes.
+
 ## 7. Referências e precedência
 
 - `docs/api/sync.md`: contrato vigente do PUSH/PULL, formatos de requisição e resposta, comparação de duplicados, idempotência, comportamento Android e limitações conhecidas.

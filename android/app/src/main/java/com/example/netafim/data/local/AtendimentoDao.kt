@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 // Camada responsável pelas operações de acesso aos atendimentos locais.
@@ -178,23 +179,72 @@ interface AtendimentoDao {
     // EXCLUSÕES CONTROLADAS
     // ---------------------------------------------------------
 
-    // Remove somente um atendimento pertencente ao usuário informado.
+    /** Uma associação inativa também pode representar uma exclusão ainda não enviada. */
     @Query("""
-        DELETE FROM ATENDIMENTO_LOCAL
-        WHERE usuarioDonoId = :usuarioDonoId
-        AND idAtendimento = :idAtendimento
+        SELECT COUNT(*) FROM ATENDIMENTO_LOCAL a
+        WHERE a.usuarioDonoId = :usuarioDonoId
+        AND a.idAtendimento = :idAtendimento
+        AND (
+            EXISTS (SELECT 1 FROM RELATORIO_LOCAL r
+                WHERE r.usuarioDonoId = a.usuarioDonoId AND r.idAtendimento = a.idAtendimento
+                AND r.statusSincronizacao != 'SINCRONIZADO')
+            OR EXISTS (SELECT 1 FROM EVIDENCIA_SYNC e
+                WHERE e.usuarioDonoId = a.usuarioDonoId AND e.idAtendimento = a.idAtendimento
+                AND (e.registroConfirmadoNoServidor = 0 OR e.statusUpload != 'enviado'))
+            OR EXISTS (SELECT 1 FROM ASSINATURA_LOCAL s
+                WHERE s.usuarioDonoId = a.usuarioDonoId AND s.idAtendimento = a.idAtendimento
+                AND s.status != 'SINCRONIZADA')
+            OR EXISTS (SELECT 1 FROM ATENDIMENTO_TIPO_TREINAMENTO_LOCAL t
+                WHERE t.usuarioDonoId = a.usuarioDonoId AND t.idAtendimento = a.idAtendimento
+                AND t.alteradoLocalmente = 1)
+        )
     """)
-    suspend fun excluirPorId(
-        usuarioDonoId: Int,
-        idAtendimento: String
-    ): Int
+    suspend fun contarComPendenciasDeRelatorio(usuarioDonoId: Int, idAtendimento: String): Int
 
-    // Remove somente os atendimentos do usuário informado.
     @Query("""
-        DELETE FROM ATENDIMENTO_LOCAL
-        WHERE usuarioDonoId = :usuarioDonoId
+        SELECT EXISTS (
+            SELECT 1 FROM ATENDIMENTO_LOCAL a
+            WHERE a.usuarioDonoId = :usuarioDonoId AND a.idAtendimento = :idAtendimento
+            AND a.statusLocal = 'sincronizado'
+            AND NOT EXISTS (SELECT 1 FROM OPERACAO_SYNC o
+                WHERE o.usuarioDonoId = a.usuarioDonoId AND
+                (o.idAtendimento = a.idAtendimento OR (o.entidade = 'atendimento' AND o.id = a.idAtendimento)))
+            AND NOT EXISTS (SELECT 1 FROM CONFLITO_SYNC c
+                WHERE c.usuarioDonoId = a.usuarioDonoId AND c.idAtendimento = a.idAtendimento)
+        )
     """)
-    suspend fun excluirTodosDoUsuario(usuarioDonoId: Int): Int
+    suspend fun podeRemoverAtendimento(usuarioDonoId: Int, idAtendimento: String): Boolean
+
+    @Query("""
+        DELETE FROM RELATORIO_ESPECIALISTA_LOCAL
+        WHERE usuarioDonoId = :usuarioDonoId
+        AND idRelatorio IN (
+            SELECT idRelatorio FROM RELATORIO_LOCAL
+            WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento
+        )
+    """)
+    suspend fun excluirEspecialistas(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("DELETE FROM RELATORIO_LOCAL WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento")
+    suspend fun excluirRelatorio(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("DELETE FROM ASSINATURA_LOCAL WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento")
+    suspend fun excluirAssinaturas(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("""
+        DELETE FROM ATENDIMENTO_TIPO_TREINAMENTO_LOCAL
+        WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento
+    """)
+    suspend fun excluirTiposTreinamento(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("DELETE FROM EVIDENCIA_SYNC WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento")
+    suspend fun excluirEvidencias(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("DELETE FROM HISTORICO_LOCAL WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento")
+    suspend fun excluirHistorico(usuarioDonoId: Int, idAtendimento: String)
+
+    @Query("DELETE FROM ATENDIMENTO_LOCAL WHERE usuarioDonoId = :usuarioDonoId AND idAtendimento = :idAtendimento")
+    suspend fun excluirAtendimentoSincronizado(usuarioDonoId: Int, idAtendimento: String): Int
 
     // Conta os atendimentos do usuário que ainda não estão sincronizados.
     @Query("""
@@ -206,22 +256,19 @@ interface AtendimentoDao {
         usuarioDonoId: Int
     ): Int
 
-    /**
-     * Aplica um tombstone recebido do servidor.
-     *
-     * Remove somente o atendimento do usuário informado
-     * que esteja com status SINCRONIZADO.
-     *
-     * Registros pendentes, em conflito ou com erro são preservados.
-     */
-    @Query("""
-        DELETE FROM ATENDIMENTO_LOCAL
-        WHERE usuarioDonoId = :usuarioDonoId
-        AND idAtendimento = :idAtendimento
-        AND statusLocal = 'sincronizado'
-    """)
-    suspend fun excluirSeSincronizado(
-        usuarioDonoId: Int,
-        idAtendimento: String
-    ): Int
+    /** Tombstone e full-PULL removem a cópia local na ordem das chaves estrangeiras. */
+    @Transaction
+    suspend fun excluirSeSincronizado(usuarioDonoId: Int, idAtendimento: String): Int {
+        if (!podeRemoverAtendimento(usuarioDonoId, idAtendimento) ||
+            contarComPendenciasDeRelatorio(usuarioDonoId, idAtendimento) != 0
+        ) return 0
+
+        excluirEspecialistas(usuarioDonoId, idAtendimento)
+        excluirRelatorio(usuarioDonoId, idAtendimento)
+        excluirAssinaturas(usuarioDonoId, idAtendimento)
+        excluirTiposTreinamento(usuarioDonoId, idAtendimento)
+        excluirEvidencias(usuarioDonoId, idAtendimento)
+        excluirHistorico(usuarioDonoId, idAtendimento)
+        return excluirAtendimentoSincronizado(usuarioDonoId, idAtendimento)
+    }
 }

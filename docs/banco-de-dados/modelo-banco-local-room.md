@@ -2,7 +2,7 @@
 
 > **Escopo:** documentação do modelo local de persistência do App Netafim, distinguindo o modelo conceitual apresentado no MER/DER da estrutura efetivamente encontrada no código Android.
 >
-> **Referência da implementação:** `NetafimDatabase.kt` e `8.json` conferidos nesta revisão, correspondentes aos caminhos `android/app/src/main/java/com/example/netafim/data/local/NetafimDatabase.kt` e `android/app/schemas/com.example.netafim.data.local.NetafimDatabase/8.json` (17/12/2026).
+> **Referência da implementação:** a `main` contém a versão 8 do Room (#87). O PR #98 acrescenta a versão 9 em `NetafimDatabase.kt` e no [schema exportado](../../android/app/schemas/com.example.netafim.data.local.NetafimDatabase/9.json).
 >
 > **Importante:** este documento não substitui o esquema Room exportado nem os contratos da API. Quando houver divergência, o código e o JSON de schema representam a estrutura Room; `docs/api/sync.md` representa o contrato de sincronização vigente.
 
@@ -22,9 +22,9 @@ Princípios adotados:
 
 ## 2. Estado implementado do Room
 
-A implementação fornecida declara `NetafimDatabase` na **versão 8**, com `exportSchema = true` e as migrações sequenciais `MIGRATION_1_2` até `MIGRATION_7_8`.
+O PR #98 declara `NetafimDatabase` na **versão 9**, com `exportSchema = true` e as migrações sequenciais `MIGRATION_1_2` até `MIGRATION_8_9`.
 
-O banco registra atualmente estas dez entidades Room:
+O banco registra estas 14 entidades Room.
 
 | Tabela | Entidade Kotlin | Finalidade |
 |---|---|---|
@@ -33,13 +33,17 @@ O banco registra atualmente estas dez entidades Room:
 | `CONFLITO_SYNC` | `SyncConflictEntity` | Preserva as cópias local e do servidor quando há conflito. |
 | `HISTORICO_LOCAL` | `HistoricoEntity` | Eventos do histórico recebidos do servidor. |
 | `EVIDENCIA_SYNC` | `EvidenciaSyncEntity` | Metadados de evidências e estado do upload separado. |
+| `RELATORIO_LOCAL` | `RelatorioLocalEntity` | Rascunho, vínculo com o atendimento e controle local. |
+| `RELATORIO_ESPECIALISTA_LOCAL` | `RelatorioEspecialistaLocalEntity` | Responsável e profissionais de apoio. |
+| `ASSINATURA_LOCAL` | `AssinaturaLocalEntity` | Assinatura vigente por tipo de assinante. |
+| `ATENDIMENTO_TIPO_TREINAMENTO_LOCAL` | `AtendimentoTipoTreinamentoLocalEntity` | Seleção única de tipos por atendimento. |
 | `RESULTADO_PUSH_APLICADO` | `ResultadoPushAplicadoEntity` | Registro durável dos resultados PUSH já aplicados. |
 | `CULTURA_LOCAL` | `CulturaLocalEntity` | Catálogo local de culturas. |
 | `DISTRIBUIDOR_LOCAL` | `DistribuidorLocalEntity` | Catálogo local de distribuidores. |
 | `CATEGORIA_PROBLEMA_LOCAL` | `CategoriaProblemaLocalEntity` | Catálogo local de categorias de problemas. |
 | `SUBCATEGORIA_PROBLEMA_LOCAL` | `SubcategoriaProblemaLocalEntity` | Catálogo local de subcategorias vinculadas a uma categoria. |
 
-A lista acima é a estrutura efetivamente declarada em `@Database(entities = [...])` e no schema Room versão 8. Não corresponde literalmente às nove tabelas conceituais do Anexo A.6 do MER/DER.
+A lista acima é a estrutura efetivamente declarada em `@Database(entities = [...])` e no schema Room versão 9. Não corresponde literalmente às nove tabelas conceituais do Anexo A.6 do MER/DER.
 
 ### 2.1 ATENDIMENTO_LOCAL
 
@@ -135,14 +139,15 @@ Entidade `EvidenciaSyncEntity`, com chave primária composta por `usuarioDonoId`
 | `registroServidorJson` | TEXT | NULL | Representação do registro confirmado pelo servidor. |
 | `statusUpload` | TEXT | NOT NULL | Estado do envio do arquivo binário. |
 | `tentativasUpload` | INTEGER | NOT NULL | Quantidade de tentativas de upload. |
+| `caminhoLocal` | TEXT | NULL | Referência ao arquivo usado pelo rascunho. |
 
-**Limitação confirmada:** a entidade e o schema versão 8 não possuem coluna `caminhoArquivoLocal`. A classe `EvidenciaArmazenamentoLocal` já grava arquivos em diretórios privados (`relatorio/evidencias` e `relatorio/assinaturas`), mas a auditoria do plano da Pessoa 4 registra que o caminho local ainda não está persistido junto à evidência. Portanto, não afirmar que a recuperação do caminho após reinício está resolvida.
+A versão 9 acrescenta `caminhoLocal` com valor inicial nulo nas linhas antigas. O relatório salva os IDs em `dadosJson` e recupera o caminho por ID e proprietário. A tabela admite registros antigos sem atendimento local.
 
 ### 2.6 RESULTADO_PUSH_APLICADO
 
 Entidade `ResultadoPushAplicadoEntity`. A tabela mantém registro durável dos resultados já aplicados, independente da remoção de operações concluídas da fila.
 
-A estrutura exportada versão 8 contém `usuarioDonoId`, `idOperacao`, `idAtendimento`, `tipoResultado`, `fingerprint` e `aplicadoEm`. A chave primária é composta por proprietário e identificador da operação; há índice por proprietário/atendimento.
+A estrutura exportada versão 9 contém `usuarioDonoId`, `idOperacao`, `idAtendimento`, `tipoResultado`, `fingerprint` e `aplicadoEm`. A chave primária é composta por proprietário e identificador da operação; há índice por proprietário/atendimento.
 
 ### 2.7 CULTURA_LOCAL e DISTRIBUIDOR_LOCAL
 
@@ -151,7 +156,7 @@ Catálogos atualmente declarados no Room:
 - `CULTURA_LOCAL`: `id` (INTEGER, PK) e `nome` (TEXT, NOT NULL).
 - `DISTRIBUIDOR_LOCAL`: `id` (INTEGER, PK), `nome` (TEXT, NOT NULL) e `ativo` (INTEGER, NOT NULL).
 
-Essas tabelas foram introduzidas pela migração 6→7. As categorias e subcategorias de problemas são adicionadas na migração 7→8 e estão presentes no schema versão 8. Não há uma tabela genérica `CATALOGO_LOCAL` no Room atual.
+Essas tabelas foram introduzidas pela migração 6→7. As categorias e subcategorias de problemas são adicionadas na migração 7→8 e estão presentes no schema versão 9. Não há uma tabela genérica `CATALOGO_LOCAL` no Room atual.
 
 ### 2.8 CATEGORIA_PROBLEMA_LOCAL e SUBCATEGORIA_PROBLEMA_LOCAL
 
@@ -179,6 +184,25 @@ Possui índice não único em (`aplicavelA`, `ordem`).
 
 A chave primária é composta por (`categoriaId`, `id`). A foreign key referencia `CATEGORIA_PROBLEMA_LOCAL(id)` com `ON DELETE CASCADE`; portanto, a exclusão de uma categoria remove suas subcategorias. Há índice não único em (`categoriaId`, `ordem`).
 
+
+### 2.9 Relatórios, especialistas, assinaturas e treinamento
+
+| Tabela | Chave e vínculo |
+|---|---|
+| `RELATORIO_LOCAL` | Chave `(usuarioDonoId, idRelatorio)` e índice único `(usuarioDonoId, idAtendimento)`. |
+| `RELATORIO_ESPECIALISTA_LOCAL` | Chave `(usuarioDonoId, idRelatorio, idEspecialista)` e índice por proprietário e relatório. |
+| `ASSINATURA_LOCAL` | Chave `(usuarioDonoId, idAssinatura)` e índice único `(usuarioDonoId, idAtendimento, tipoAssinante)`. |
+| `ATENDIMENTO_TIPO_TREINAMENTO_LOCAL` | Chave `(usuarioDonoId, idAtendimento, idTipoTreinamento)`. |
+
+As três tabelas vinculadas ao atendimento usam a chave composta de `ATENDIMENTO_LOCAL`. Especialistas referenciam `RELATORIO_LOCAL`. As chaves estrangeiras exigem remover os dependentes antes do registro principal.
+
+`RelatorioRepositorioImpl` grava respostas de resolução, confirmação dos tipos e IDs de evidências em `dadosJson`. Identidade, estados, versão base, sequência do servidor e datas locais têm colunas próprias. O protocolo e a data de conclusão vêm do atendimento quando disponíveis. A resolução mantém suas respostas separadas da abertura.
+
+O formulário usa os IDs ativos da tabela de associações. A abertura pode fornecer a seleção inicial antes do primeiro rascunho. Desmarcar mantém a linha inativa e remarcar reativa a mesma chave. O catálogo oficial do #92 usa JSON privado e fornece as opções. `tipos_treinamento_confirmados` registra a confirmação do especialista, inclusive quando ele removeu todos os tipos.
+
+O mesmo commit local grava relatório, especialistas, associações, referências de evidências e assinaturas. A tela precisa conhecer o UUID e a revisão local para alterar um registro existente. Uma leitura malsucedida bloqueia a substituição. Os PNGs substituídos só são removidos após o commit e a conferência de referências.
+
+O Anexo A.6 do MER/DER prevê `especialistas_json`, `EVIDENCIA_LOCAL` e uma assinatura com versão e hash. O Room 9 usa a tabela de especialistas e reaproveita `EVIDENCIA_SYNC`. A versão assinada e o hash do conteúdo são calculados pelo servidor. O dispositivo conserva a captura atual e o servidor mantém o histórico por versão.
 
 ## 3. Relacionamentos e integridade
 
@@ -229,11 +253,11 @@ A aplicação local precisa ser idempotente, não sobrescrever alterações loca
 
 O registro dos metadados da evidência e o upload do binário são etapas distintas. A tabela `EVIDENCIA_SYNC` controla a confirmação do registro no servidor e o estado/tentativas do upload. Os arquivos são mantidos no armazenamento privado do aplicativo.
 
-A persistência durável do caminho local e o contrato completo de integração das evidências ainda aparecem como pendências no plano da Pessoa 4 e dependem do fechamento da issue #57. Não inventar endpoint, payload ou política de retry além do que estiver aprovado em `docs/api/sync.md` e no contrato específico de evidências.
+O [contrato de relatórios](../api/relatorios-openapi.yaml) define rotas próprias para metadados e bytes. A cópia definitiva, a verificação de SHA-256, o envio e a política de retenção pertencem à próxima entrega de evidências.
 
 ## 5. Migrações e versionamento
 
-A versão Room conferida é **8**. As migrações implementadas são:
+A versão Room conferida é **9**. As migrações implementadas são:
 
 | Migração | Alteração principal |
 |---|---|
@@ -244,6 +268,7 @@ A versão Room conferida é **8**. As migrações implementadas são:
 | 5 → 6 | Cria `RESULTADO_PUSH_APLICADO`. |
 | 6 → 7 | Cria `CULTURA_LOCAL` e `DISTRIBUIDOR_LOCAL`. |
 | 7 → 8 | Cria `CATEGORIA_PROBLEMA_LOCAL` e `SUBCATEGORIA_PROBLEMA_LOCAL`, seus índices e a chave estrangeira; também classifica operações antigas de criação de atendimento incompatíveis com o contrato atual. |
+| 8 → 9 | Adiciona `caminhoLocal` a `EVIDENCIA_SYNC` e as quatro tabelas do relatório, com índices e chaves estrangeiras. |
 
 Na parte de classificação de operações, a migração consulta registros de `OPERACAO_SYNC` com `entidade = 'atendimento'`, `tipo = 'criar'` e estado `PENDENTE` ou `EM_PROCESSAMENTO`. Ela interpreta `campos` como JSON e verifica os requisitos associados ao campo `motivo`:
 
@@ -256,20 +281,13 @@ Quando encontra incompatibilidade, a operação é marcada como `ERRO`, com `cod
 O fluxo de correção só reativa uma operação `ERRO` com esse código e diagnóstico composto por campos corrigíveis para o motivo. A correção atualiza atendimento e payload da operação na mesma transação, mantendo seu UUID e `data_abertura`; um payload estruturalmente inválido ou com identificador/motivo incompatível não é reconstruído automaticamente.
 
 
-## 6. Componentes ainda não persistidos no Room
+## 6. Integrações pendentes
 
-O MER/DER apresenta tabelas conceituais `RELATORIO_LOCAL`, `ASSINATURA_LOCAL`, `CLIENTE_LOCAL` e `PROPRIEDADE_LOCAL`, além de um `CATALOGO_LOCAL` genérico e um `SYNC_ESTADO` por entidade. Elas ajudam a explicar o domínio, mas não aparecem como entidades no Room versão 8 conferido.
-
-O estado de desenvolvimento encontrado/documentado é:
-
-- **Relatórios e assinaturas:** os modelos e a interface existem, mas `RelatorioRepositorioImpl` ainda retorna falha para salvar/recuperar; o Room para relatório e assinaturas está pendente e pertence ao segundo PR. O modelo do formulário contém respostas, tipos de treinamento selecionados, local, quantidade de pessoas, evidências e assinaturas, mas esses dados ainda não têm persistência Room.
-- **Tipos de treinamento:** o banco central declara `tipo_treinamento` e `atendimento_tipo_treinamento`, com chave primária `(id_atendimento, id_tipo_treinamento)`. Essa associação não distingue tipos solicitados dos ministrados. O OpenAPI de relatórios ainda marca o contrato dos tipos como pendente, e não há endpoint de catálogo nem exposição confirmada desses vínculos na API atual. A persistência offline e o catálogo com IDs recebidos da API dependem do fechamento do contrato por P1/P2; não fixar IDs nem inferir a semântica apenas pela tabela SQL.
-- **Arquivos:** há armazenamento privado e geração de arquivos de assinatura, mas falta persistir o caminho local da evidência na base conforme o plano da Pessoa 4.
-- **Catálogo de problemas:** `CATEGORIA_PROBLEMA_LOCAL` e `SUBCATEGORIA_PROBLEMA_LOCAL` estão implementadas no Room versão 8. A migração também classifica operações antigas de criação de atendimento cujo payload não atende aos campos obrigatórios verificados.
-- **Clientes e propriedades:** as tabelas conceituais do Anexo A.6 não fazem parte da lista de entidades Room versão 8. Os catálogos locais atualmente declarados são culturas, distribuidores, categorias e subcategorias de problemas.
-- **Cursor:** não é uma das dez entidades Room do schema 8; o estado do cursor é tratado pelo DataStore/coordenador de sincronização, conforme documentação técnica.
-
-Esses itens só devem ser marcados como implementados depois que a entidade, migração, repositório e testes correspondentes forem conferidos.
+- **Abertura, detalhe e PULL de treinamento:** falta transportar o conjunto completo de tipos e aplicar as associações na mesma transação da página. A seleção local pode existir sem relatório. O contrato de atendimento ainda precisa fornecer esses dados.
+- **Relatórios:** o salvamento local preserva o rascunho. O envio, a confirmação da finalização e a resolução de conflitos remotos dependem da integração HTTP.
+- **Arquivos:** as referências permitem reabrir o rascunho. O controle de registro, upload, retomada e limpeza definitiva depende da próxima entrega.
+- **Clientes e propriedades:** o MER/DER conceitual inclui essas tabelas. Os catálogos do Room são culturas, distribuidores, categorias e subcategorias de problemas.
+- **Cursor:** o DataStore mantém o cursor por usuário. O coordenador avança após o commit da página.
 
 ## 7. Segurança e cuidados de implementação
 
@@ -287,7 +305,7 @@ Esses itens só devem ser marcados como implementados depois que a entidade, mig
 
 - `MER e DER.pdf`: seção “Banco local do aplicativo Android (offline)” (página 16) e Anexo A.6 (páginas 45–47). Fonte do modelo conceitual de nove tabelas.
 - `android/app/src/main/java/com/example/netafim/data/local/NetafimDatabase.kt`: declaração das entidades, versão Room e migrações.
-- `android/app/schemas/com.example.netafim.data.local.NetafimDatabase/8.json`: esquema Room exportado da versão 8.
+- `android/app/schemas/com.example.netafim.data.local.NetafimDatabase/9.json`: esquema Room exportado da versão 9.
 - `android/app/src/main/java/com/example/netafim/data/local/AtendimentoEntity.kt`.
 - `android/app/src/main/java/com/example/netafim/data/local/HistoricoEntity.kt` e `EvidenciaSyncEntity.kt`.
 - `android/app/src/main/java/com/example/netafim/data/sync/SyncOperationEntity.kt` e `SyncConflictEntity.kt`.

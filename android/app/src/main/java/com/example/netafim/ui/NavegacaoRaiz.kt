@@ -197,7 +197,12 @@ fun NavegacaoRaiz(iniciarLogado: Boolean, navController: NavHostController = rem
         // Registra a tela do relatório de resolução no grafo do app, com o catálogo oficial de
         // tipos de treinamento (GET /api/v1/tipos-treinamento, com cópia no aparelho).
         telaRelatorio(
+            criarRepositorio = PersistenciaGrafo::criarRepositorioRelatorio,
             fonteTiposTreinamento = tiposTreinamento,
+            tiposTreinamentoDaAbertura = { idAtendimento ->
+                PersistenciaGrafo.repositorioAtendimentoLocal
+                    .tiposTreinamentoDaAbertura(checkNotNull(idDoUsuario), idAtendimento)
+            },
             usuarioLogado = {
                 sessao?.usuario?.let {
                     // Conta ainda sem organização definida não conta como Netafim nem distribuidor.

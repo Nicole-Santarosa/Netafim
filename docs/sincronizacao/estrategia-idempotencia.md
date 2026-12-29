@@ -11,7 +11,7 @@ Idempotência significa que repetir a mesma operação lógica, por exemplo depo
 1. **Idempotência da criação:** usa o UUID do atendimento como chave estável e compara o conteúdo quando o UUID já existe.
 2. **Idempotência de operações de atualização:** usa `id_operacao` para reconhecer a mesma operação mesmo quando a primeira execução foi confirmada pelo servidor, mas a resposta não chegou ao aparelho. Esta segunda garantia completa ainda não está ativa no backend.
 
-O escopo atual do PUSH é `atendimento`. Evidências e outras entidades não são aceitas pelo PUSH atual; o envio binário de evidências é um fluxo separado e ainda depende do contrato/endpoint correspondente.
+O PUSH v1 processa `atendimento`. Os relatórios, as assinaturas e as evidências usam as rotas próprias do [contrato de relatórios](../api/relatorios-openapi.yaml).
 
 ## 2. Dois identificadores com responsabilidades diferentes
 
@@ -117,11 +117,13 @@ A especificação atual da API descreve que o hash deve considerar a operação,
 
 Quando o mesmo `id_operacao` for apresentado com conteúdo diferente, o comportamento desejado é `operacao_reutilizada` (409). Enquanto o backend não implementa a tabela, o aplicativo não deve assumir que o servidor já detecta esse cenário por `id_operacao`.
 
-## 7. Upload de evidências
+## 7. Relatórios e evidências
 
-O documento de sincronização da API informa que a evidência binária é separada dos metadados e que o envio do arquivo depende de endpoint/contrato próprio. A estratégia preliminar propõe conferir `tamanho_bytes` e SHA-256 (`hash_arquivo`) antes de armazenar o binário.
+O PR #98 mantém um UUID por relatório e proprietário. Atualizar uma cópia exige o UUID do registro e a revisão local conhecida pela tela. Repetir a seleção de tipos mantém as associações e as assinaturas vigentes. A versão do servidor continua independente da data de atualização local.
 
-A regra de repetição para mesmo identificador e mesmo hash, e especialmente o comportamento para mesmo identificador com hash divergente, precisa estar definida no contrato do endpoint e validada por testes antes de ser considerada garantia. O PUSH atualmente documentado aceita somente `entidade = atendimento`; portanto, não documentar evidências como entidade já suportada por ele.
+O contrato 0.5.0 prevê `POST /api/v1/evidencias` com `id_evidencia` estável. O registro idempotente retorna 200 para os mesmos dados. A confirmação local exige a resposta compatível com o identificador e os metadados enviados. O `PUT /api/v1/evidencias/{id_evidencia}/arquivo` envia o arquivo inteiro. O servidor confere tamanho e SHA-256 e aceita a repetição dos mesmos bytes.
+
+A aplicação dessas respostas, o controle das tentativas e a verificação dos bytes no dispositivo pertencem à integração de evidências. O rascunho do #98 guarda a referência e o identificador local da operação.
 
 ## 8. Limitações e riscos conhecidos
 
@@ -130,7 +132,7 @@ A regra de repetição para mesmo identificador e mesmo hash, e especialmente o 
 3. **Retenção:** a decisão registrada para a futura tabela prevê retenção de 90 dias. Esse prazo ainda não está operacional e não é necessariamente o tempo máximo que uma operação pode permanecer pendente no aparelho. Após expurgo, uma atualização antiga pode voltar como conflito de versão.
 4. **Concorrência:** a serialização por `id_operacao` depende do fluxo transacional no backend e da confirmação do desenho de isolamento; a tabela sozinha não resolve corridas.
 5. **Pull:** a aplicação local do PULL também precisa ser idempotente, comparando versão/sequência e preservando registros com operações locais pendentes. Isso é uma garantia de persistência local, distinta do dedupe de PUSH.
-6. **Evidências:** sem endpoint e regra final de upload, hash não basta para afirmar que o upload é idempotente em todos os cenários.
+6. **Evidências:** o contrato prevê até cinco tentativas automáticas de upload em falhas temporárias. Erros definitivos exigem intervenção antes de novo envio.
 
 ## 9. Testes necessários
 
@@ -143,7 +145,7 @@ A validação completa deve cobrir, no mínimo:
 - enviar simultaneamente a mesma operação em dois lotes;
 - reutilizar `id_operacao` com payload diferente ou por outro usuário;
 - falhar ao persistir a resposta no Room e reaplicar a resposta depois;
-- repetir upload após a gravação do arquivo e perda da resposta, quando o contrato de evidências estiver fechado.
+- repetir o upload após a gravação do arquivo e a perda da resposta, conforme o contrato de evidências.
 
 Os testes devem distinguir o que já é coberto pelo backend atual, pelo Room e pelo fluxo futuro com `sync_operacao`. Não marcar como validado um cenário que depende de migration ainda não aplicada ou código ausente.
 

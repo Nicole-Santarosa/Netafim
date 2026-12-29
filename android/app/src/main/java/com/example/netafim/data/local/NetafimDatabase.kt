@@ -24,13 +24,17 @@ import org.json.JSONObject
         SyncConflictEntity::class,
         HistoricoEntity::class,
         EvidenciaSyncEntity::class,
+        RelatorioLocalEntity::class,
+        RelatorioEspecialistaLocalEntity::class,
+        AssinaturaLocalEntity::class,
+        AtendimentoTipoTreinamentoLocalEntity::class,
         ResultadoPushAplicadoEntity::class,
         CulturaLocalEntity::class,
         DistribuidorLocalEntity::class,
         CategoriaProblemaLocalEntity::class,
         SubcategoriaProblemaLocalEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class NetafimDatabase : RoomDatabase() {
@@ -48,6 +52,14 @@ abstract class NetafimDatabase : RoomDatabase() {
 
     // DAO responsável pelo registro remoto e pelo upload separado das evidências.
     abstract fun evidenciaSyncDao(): EvidenciaSyncDao
+
+    abstract fun relatorioLocalDao(): RelatorioLocalDao
+
+    abstract fun relatorioEspecialistaLocalDao(): RelatorioEspecialistaLocalDao
+
+    abstract fun assinaturaLocalDao(): AssinaturaLocalDao
+
+    abstract fun atendimentoTipoTreinamentoLocalDao(): AtendimentoTipoTreinamentoLocalDao
 
     // DAO que identifica respostas de PUSH já aplicadas de forma durável.
     abstract fun resultadoPushAplicadoDao(): ResultadoPushAplicadoDao
@@ -440,6 +452,95 @@ abstract class NetafimDatabase : RoomDatabase() {
             }
         }
 
+        /** Cria a persistência local de relatórios sem reconstruir tabelas existentes. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE EVIDENCIA_SYNC ADD COLUMN caminhoLocal TEXT")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `RELATORIO_LOCAL` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idRelatorio` TEXT NOT NULL,
+                        `idAtendimento` TEXT NOT NULL,
+                        `dadosJson` TEXT NOT NULL,
+                        `statusServidor` TEXT NOT NULL,
+                        `statusSincronizacao` TEXT NOT NULL,
+                        `versaoBase` INTEGER,
+                        `syncSeqServidor` INTEGER,
+                        `dataCriacaoLocal` INTEGER NOT NULL,
+                        `dataAtualizacaoLocal` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idRelatorio`),
+                        FOREIGN KEY(`usuarioDonoId`, `idAtendimento`)
+                            REFERENCES `ATENDIMENTO_LOCAL`(`usuarioDonoId`, `idAtendimento`)
+                            ON UPDATE NO ACTION ON DELETE NO ACTION
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    `index_RELATORIO_LOCAL_usuarioDonoId_idAtendimento`
+                    ON `RELATORIO_LOCAL` (`usuarioDonoId`, `idAtendimento`)
+                """.trimIndent())
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `RELATORIO_ESPECIALISTA_LOCAL` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idRelatorio` TEXT NOT NULL,
+                        `idEspecialista` INTEGER NOT NULL,
+                        `papel` TEXT NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idRelatorio`, `idEspecialista`),
+                        FOREIGN KEY(`usuarioDonoId`, `idRelatorio`)
+                            REFERENCES `RELATORIO_LOCAL`(`usuarioDonoId`, `idRelatorio`)
+                            ON UPDATE NO ACTION ON DELETE NO ACTION
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE INDEX IF NOT EXISTS
+                    `index_RELATORIO_ESPECIALISTA_LOCAL_usuarioDonoId_idRelatorio`
+                    ON `RELATORIO_ESPECIALISTA_LOCAL` (`usuarioDonoId`, `idRelatorio`)
+                """.trimIndent())
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ASSINATURA_LOCAL` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idAssinatura` TEXT NOT NULL,
+                        `idAtendimento` TEXT NOT NULL,
+                        `tipoAssinante` TEXT NOT NULL,
+                        `caminhoImagemLocal` TEXT NOT NULL,
+                        `nomeAssinante` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `dataHoraCaptura` TEXT,
+                        `formaAssinatura` TEXT NOT NULL,
+                        `dataCriacaoLocal` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idAssinatura`),
+                        FOREIGN KEY(`usuarioDonoId`, `idAtendimento`)
+                            REFERENCES `ATENDIMENTO_LOCAL`(`usuarioDonoId`, `idAtendimento`)
+                            ON UPDATE NO ACTION ON DELETE NO ACTION
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    `index_ASSINATURA_LOCAL_usuarioDonoId_idAtendimento_tipoAssinante`
+                    ON `ASSINATURA_LOCAL` (`usuarioDonoId`, `idAtendimento`, `tipoAssinante`)
+                """.trimIndent())
+
+                // A chave inclui o dono porque o atendimento local também é identificado por ele.
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ATENDIMENTO_TIPO_TREINAMENTO_LOCAL` (
+                        `usuarioDonoId` INTEGER NOT NULL,
+                        `idAtendimento` TEXT NOT NULL,
+                        `idTipoTreinamento` INTEGER NOT NULL,
+                        `ativo` INTEGER NOT NULL,
+                        `alteradoLocalmente` INTEGER NOT NULL,
+                        `dataAtualizacaoLocal` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuarioDonoId`, `idAtendimento`, `idTipoTreinamento`),
+                        FOREIGN KEY(`usuarioDonoId`, `idAtendimento`)
+                            REFERENCES `ATENDIMENTO_LOCAL`(`usuarioDonoId`, `idAtendimento`)
+                            ON UPDATE NO ACTION ON DELETE NO ACTION
+                    )
+                """.trimIndent())
+            }
+        }
+
         @Volatile // Publica a instância do banco entre threads.
         private var INSTANCE: NetafimDatabase? = null
 
@@ -480,6 +581,7 @@ abstract class NetafimDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
+                        MIGRATION_8_9,
                     )
                     .build().also { INSTANCE = it }
             }
