@@ -38,7 +38,7 @@ passagem manual para `encerrado_sem_avaliacao`. Não há verificação diária: 
 (PR #13, 30/11 e 01/12/2026) e a elegibilidade da avaliação é verificada no registro da resposta, em
 `fn_registrar_resposta_pesquisa` (migração 022), com o prazo de `fn_prazo_avaliacao_dias()`. A retirada do
 `EXECUTE` de `fn_encerrar_atendimentos_vencidos()` de `app_django` está na migração 025
-(`025_revoga_encerrar_atendimentos_vencidos.sql`, **não aplicada**).
+(`025_revoga_encerrar_atendimentos_vencidos.sql`, aplicada em 23/12/2026).
 
 ## 023: o banco autoriza a anonimização (aplicada em 29/11/2026)
 
@@ -71,14 +71,14 @@ operações simultâneas vale em `READ COMMITTED`).
 
 O que o gatilho alcança: desativar, bloquear, excluir logicamente (`deletado_em`), trocar o perfil e `DELETE`. A anonimização (`fn_anonimizar_usuario`) também, porque marca a conta como inativa e excluída. Mas, pela 023, quem anonimiza precisa ser outro Netafim Admin ativo, então o último nunca é alcançado em sequência: o gatilho age como rede de segurança na corrida entre dois administradores que se anonimizam ao mesmo tempo (coberta por teste).
 
-## 027: tipos de treinamento travados depois da finalização (não aplicada)
+## 027: tipos de treinamento travados depois da finalização (aplicada em 23/12/2026)
 
 `027_protege_tipos_treinamento_finalizado.sql` cria um gatilho em `atendimento_tipo_treinamento` que recusa
 (`23514`), com o relatório do atendimento finalizado, tipo novo, desmarcar ou remarcar e mover a linha de
 atendimento ou de tipo. Passam só o Netafim Admin e a ação do sistema, o mesmo critério da 026 (RN15 e RF24).
 Na abertura e com o relatório em rascunho os tipos continuam livres. **Depende da 026**: usa
-`fn_atendimento_com_relatorio_finalizado` e `fn_pode_alterar_documento_final`. Ainda não foi aplicada no
-banco compartilhado. Testes: `backend/apps/contas/tests/test_tipos_treinamento_banco.py`.
+`fn_atendimento_com_relatorio_finalizado` e `fn_pode_alterar_documento_final`. Aplicada no Supabase em
+23/12/2026 (registro no PR #91). Testes: `backend/apps/contas/tests/test_tipos_treinamento_banco.py`.
 
 ## 022: quem responde a pesquisa é conferido pelo banco
 
